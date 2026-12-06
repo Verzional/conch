@@ -18,5 +18,15 @@ struct ConchApp: App {
             ContentView(appState: appState)
         }
         .windowStyle(.hiddenTitleBar)
+        .commands {
+            CommandGroup(replacing: .sidebar) {
+                Button(appState.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar") {
+                    withAnimation(ConchTheme.sidebarAnimation) {
+                        appState.isSidebarVisible.toggle()
+                    }
+                }
+                .keyboardShortcut("b", modifiers: .command)
+            }
+        }
     }
 }

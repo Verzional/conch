@@ -36,7 +36,8 @@ struct TerminalLeafView: View {
             backend: .exec,
             workingDirectory: workingDirectory.path,
             command: tab.initialCommand,
-            waitAfterCommand: tab.initialCommand != nil ? true : nil
+            waitAfterCommand: tab.initialCommand != nil ? true : nil,
+            resizeThrottleMilliseconds: 40
         )
     }
 }
