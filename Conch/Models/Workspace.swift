@@ -1,0 +1,74 @@
+import Foundation
+import Observation
+
+@Observable
+@MainActor
+final class Workspace: Identifiable {
+    let id: UUID
+    let rootURL: URL
+    var tabs: [TerminalTab]
+    var activeTabID: UUID?
+    var gitBranch: String?
+    var linesAdded: Int = 0
+    var linesRemoved: Int = 0
+    var unstagedFileCount: Int = 0
+
+    var name: String {
+        rootURL.lastPathComponent
+    }
+
+    var activeTab: TerminalTab? {
+        tabs.first { $0.id == activeTabID } ?? tabs.first
+    }
+
+    var hasError: Bool {
+        tabs.contains { $0.hasError }
+    }
+
+    var hasLineDiff: Bool {
+        linesAdded > 0 || linesRemoved > 0
+    }
+
+    init(id: UUID = UUID(), rootURL: URL, tabs: [TerminalTab]? = nil) {
+        self.id = id
+        self.rootURL = rootURL
+        let initialTabs = tabs ?? [TerminalTab(name: "Shell", kind: .shell)]
+        self.tabs = initialTabs
+        self.activeTabID = initialTabs.first?.id
+    }
+
+    @discardableResult
+    func addTab(name: String? = nil, kind: TerminalTab.Kind = .shell, command: String? = nil)
+        -> TerminalTab
+    {
+        let resolvedName: String
+        if let name {
+            resolvedName = name
+        } else {
+            let shellCount = tabs.filter { $0.kind == .shell }.count
+            resolvedName = shellCount == 0 ? "Shell" : "Shell \(shellCount + 1)"
+        }
+
+        let tab = TerminalTab(name: resolvedName, kind: kind, initialCommand: command)
+        tabs.append(tab)
+        activeTabID = tab.id
+        return tab
+    }
+
+    func closeTab(id: UUID) {
+        guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }) else {
+            return
+        }
+        tabs.remove(at: index)
+        if activeTabID == id {
+            let nextIndex = min(index, tabs.count - 1)
+            activeTabID = tabs[nextIndex].id
+        }
+    }
+
+    func selectTab(at oneBasedIndex: Int) {
+        let index = oneBasedIndex - 1
+        guard tabs.indices.contains(index) else { return }
+        activeTabID = tabs[index].id
+    }
+}
