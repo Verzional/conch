@@ -21,6 +21,6 @@ struct TerminalHostView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Color(red: 17 / 255, green: 18 / 255, blue: 22 / 255))  // #111216
+        .background(ConchTheme.canvas)
     }
 }

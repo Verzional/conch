@@ -11,9 +11,9 @@ struct ContentView: View {
 
     private var toggleLeadingOffset: CGFloat {
         if appState.isSidebarVisible {
-            return ConchTheme.sidebarWidth - 14 - 24  // directly above `+`
+            return ConchTheme.sidebarWidth - 14 - 24
         }
-        return isFullScreen ? 10 : 76  // far-left in full screen, beside traffic lights in windowed
+        return isFullScreen ? 10 : 76
     }
 
     var body: some View {
@@ -29,7 +29,6 @@ struct ContentView: View {
             .accessibilityHidden(!appState.isSidebarVisible)
 
             VStack(spacing: 0) {
-                // Header strip (Commit 4 replaces this with TabBarView)
                 Color.clear
                     .frame(height: ConchTheme.headerHeight)
                     .background(ConchTheme.canvas)
@@ -40,7 +39,7 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            SidebarIconButton(
+            IconButton(
                 symbol: "sidebar.left",
                 help: appState.isSidebarVisible ? "Hide Sidebar (⌘B)" : "Show Sidebar (⌘B)"
             ) {
