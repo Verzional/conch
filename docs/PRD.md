@@ -1,0 +1,141 @@
+# Conch — Product Requirements Document (PRD)
+
+## 1. Overview & Problem Statement
+**Conch** is a minimalistic, native macOS developer terminal built around a **Workspace Sidebar (Project Containers)** and a **Horizontal Tab Bar**.
+
+Modern polyglot workflows (Next.js/TS, Go, Tauri, Rust) routinely require 2–3 concurrent terminal sessions per project—typically an **AI CLI Agent** (e.g., Antigravity CLI), a **Dev Server**, and a **Command Shell** (`git`, `pnpm`, `go`). Standard terminals treat project grouping as an afterthought, forcing developers into `tmux` keybindings, sprawling config files, or messy window juggling.
+
+Conch delivers **Ghostty-level rendering fluidity** tailored specifically to this multi-tab, project-container workflow—with zero visual clutter and no bloated configuration.
+
+---
+
+## 2. Target Platform & Principles
+- **Platform:** macOS 15+ (Apple Silicon / Intel, native SwiftUI + AppKit + Metal via `libghostty-spm`).
+- **Design Philosophy:**
+  - **Calm Monochrome:** Deep charcoal canvas, hairline borders, zero gratuitous color. Color is reserved strictly for errors (muted rose) and git diff deltas (muted green/red).
+  - **Zero Chrome Bloat:** No app title text, no sidebar footer, no redundant badges, no visible tab scrollbars.
+  - **Keyboard-First:** Every workspace, tab, drawer, and copy action is reachable without leaving the keyboard.
+  - **Minimal Config:** Works out of the box with automatic state persistence; optional lightweight TOML for preferences and per-repo tab recipes.
+
+---
+
+## 3. Visual & Layout Specification (Locked)
+
+### 3.1 Color & Typography Tokens
+| Token | Value | Usage |
+| :--- | :--- | :--- |
+| `canvas` | `#111216` | Main terminal & tab bar background |
+| `sidebar` | `#16181E` | Workspace sidebar background |
+| `hairline` | `rgba(255, 255, 255, 0.07)` | 1pt structural dividers & active tab border |
+| `activeRow` | `rgba(255, 255, 255, 0.065)` | Selected workspace / active tab pill |
+| `hoverRow` | `rgba(255, 255, 255, 0.035)` | Hover highlight |
+| `errorRose` | `#F43F5E` | Error state tint on folder/tab icons ONLY |
+| `diffGreen` / `diffRed` | `#4ADE80` / `#F87171` (85%) | Git line deltas (`+N -M`) |
+| Typography | Monospaced (`SF Mono` / `JetBrains Mono`) | Workspace names, branches, tabs, terminal |
+
+### 3.2 Window Chrome
+- `.windowStyle(.hiddenTitleBar)` with **zero "Conch" title text** anywhere in the window.
+- Unified **32pt** top header strip extending behind the macOS traffic lights.
+- Single persistent sidebar toggle button (`sidebar.left`) anchored in the top-leading overlay:
+  - **Expanded:** Aligned directly above the `+` button (`sidebarWidth - 14 - 24`).
+  - **Collapsed (Windowed):** Glides smoothly to `76pt` (beside the green traffic light).
+  - **Collapsed (Full Screen):** Glides smoothly to `10pt` (far-left edge, since traffic lights hide).
+
+### 3.3 Workspace Sidebar (Left, 224pt)
+- Collapsible via `⌘B` or `[|` button with a smooth, zero-bounce `.snappy(duration: 0.22)` slide transition (no text squish, no flicker).
+- **Zero bottom footer** (no Settings button; Settings is accessed strictly via `⌘,` or the macOS menu bar).
+- **Section Header:** `WORKSPACES` label (no count) + `+` button (opens `NSOpenPanel` to add a project directory).
+- **Workspace Rows:**
+  - **Line 1:** Monochrome folder icon + directory name (`lastPathComponent`). No status dots, no green folders, no left accent bars. Tint the folder icon muted rose **only** when a tab inside that workspace has an error.
+  - **Line 2 (Git repositories only):** Muted branch (`⎇ main`) on the left + line diff delta (`+18 -6`) on the right. Omit Line 2 completely with zero empty gap for non-Git directories.
+  - **Context Menu:** *Reveal in Finder*, *Remove Workspace* (disabled when only 1 workspace remains).
+
+### 3.4 Horizontal Tab Bar (Top, 32pt, Scoped to Active Workspace)
+- Switching workspaces swaps the visible tab bar while keeping all background tabs and PTYs alive.
+- **Collapsed Sidebar Clearance:** Shifts cleanly right of the traffic lights + `[|` button (`108pt` windowed, `42pt` full screen).
+- **Content-Hugging Shrinking Tabs:**
+  - Tabs hug their content naturally (`min-width: 84pt`, `max-width: 170pt`) with the `+` button tucked immediately after the last tab.
+  - **Zero visible scrollbar.** When space gets tight, hide `⌘1–9` hint labels first to preserve tab names (shortcuts remain active). Only if tabs overflow `min-width`, allow silent horizontal scrolling with a subtle right-edge fade mask.
+  - Monochrome tab icons (`sparkles` for Agent, `server.rack` for Server, `terminal` for Shell); tint muted rose **only** on error.
+- **Far Right Diff Pill:**
+  - Single minimal `± N` pill showing **unstaged file count ONLY** (no duplicate `+N -M` line counts; hidden when count is `0`).
+  - Clicking opens a compact *Unstaged Changes* popover (`⌘⇧D`) listing modified files with per-file `+N -M` stats; clicking a file opens the Mini Editor Drawer.
+
+---
+
+## 4. Core Features
+
+### 4.1 Persistent Multi-Workspace Terminal Engine
+- Powered by `GhosttyTerminal` (`Lakr233/libghostty-spm`, `.exec` backend) for native Metal rendering, CoreText font shaping, and bundled zsh/bash shell integration (OSC 7 & OSC 133).
+- Background tabs and inactive workspaces remain alive in memory with rendering paused (`isSurfaceVisible = false`) so dev servers and AI agents never die on switch.
+
+### 4.2 Cmd + Click Navigation
+- URLs and file paths remain **plain, un-underlined text** by default to keep terminal output calm.
+- Holding `⌘` and hovering reveals underlines and pointer affordances:
+  - `http(s)://...` URLs → open in default browser (`NSWorkspace.shared.open`).
+  - Relative or absolute file paths with optional line/column (`src/app/page.tsx:42:10`) → resolved against the tab's live working directory (OSC 7) and opened directly in the **Mini Editor Drawer** at that line.
+
+### 4.3 Block Copy (OSC 133)
+- Uses Ghostty's bundled shell integration (`OSC 133 A/B/C/D`) to track exact prompt, command, and output boundaries.
+- `⌘⇧C` copies the output of the latest (or selected) command block directly to `NSPasteboard`, supplemented by a subtle hover pill (`Copy Cmd` / `Copy Output`).
+
+### 4.4 Mini Editor Drawer with AI Diffs (CodeMirror 6)
+- **Zero Terminal Reflow:** Slides over the right ~55% of the terminal as a floating `ZStack` overlay (with a subtle left shadow and `Esc` to close). Opening or closing the drawer **never** triggers a PTY `SIGWINCH` resize.
+- **Tech:** Clean, self-contained Vite + TypeScript + **CodeMirror 6** (`@codemirror/merge` unified diff view) bundle hosted inside a persistent `WKWebView`.
+- **Git-Driven AI Diffs:** Decoupled from any specific CLI agent. `WorkspaceWatcher` (`FSEvents` + background `git status --porcelain` / `git diff --numstat`) detects edits made by Antigravity CLI or any tool on disk and updates the sidebar line deltas and `± N` pill automatically.
+- **Drawer Controls:**
+  - Header: File path, `+N -M` stats, `Diff | Edit` mode toggle, line-wrap toggle, and changed-file sub-tabs.
+  - Footer (real Git/disk semantics):
+    - **Revert:** Discards working-tree changes (`git checkout -- <file>`).
+    - **Stage:** Stages file into Git index (`git add <file>`) and removes it from the unstaged review queue.
+    - **Save `⌘S`:** Disabled/dimmed unless the user has made manual unsaved edits in `Edit` mode.
+
+### 4.5 Warp-Style Autocomplete & Bottom-Pinned Flow (Pass 3)
+- **Bottom-Pinned Input & Bottom-Up Output:** In `Shell` and `Agent` tabs, anchor the prompt at the bottom and stack output upward so the user's focal point stays fixed. Automatically drop into raw full-screen passthrough when an alternate-screen TUI (`vim`, `htop`, `fzf`) is active.
+- **Floating Autocomplete Popover:** Borderless, non-activating `NSPanel` anchored **upward** above the prompt cursor. Merges three fast sources: `~/.zsh_history`, local filesystem paths relative to live `pwd`, and a curated set of `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`). Automatically dismissed when the Mini Editor Drawer opens or takes focus.
+
+---
+
+## 5. Configuration Model
+- **Automatic State Persistence:** Open workspace paths and active selections persist automatically via `UserDefaults` / local state.
+- **Global Config (`~/.config/conch/config.toml`):** Strictly minimal—font family/size, theme preset (Ghostty Dark, Catppuccin Mocha, Tokyo Night), default shell, and preferred external editor. Editable via `⌘,` Settings sheet.
+- **Optional Workspace Recipe (`.conch.toml` in repo root):** Auto-spawns a project's default tabs when opened:
+  ```toml
+  [[tabs]]
+  name = "Agent"
+  kind = "agent"
+  cmd = "antigravity"
+
+  [[tabs]]
+  name = "Server"
+  kind = "server"
+  cmd = "pnpm dev"
+
+  [[tabs]]
+  name = "Shell"
+  kind = "shell"
+  ```
+
+---
+
+## 6. Keyboard Shortcuts
+| Shortcut | Action |
+| :--- | :--- |
+| `⌘T` / `⌘W` | New tab / Close active tab |
+| `⌘1` – `⌘9` | Switch to tab 1–9 in active workspace |
+| `⌘⌥↑` / `⌘⌥↓` | Switch to previous / next workspace |
+| `⌘K` | Workspace Quick Switcher |
+| `⌘B` | Toggle Workspace Sidebar |
+| `⌘⇧D` | Toggle Mini Editor Diff Drawer / Unstaged popover |
+| `⌘⇧C` | Copy last command block output (OSC 133) |
+| `⌘,` | Open minimal Settings sheet |
+| `⌘S` | Save manual edits in Mini Editor Drawer |
+| `Esc` | Dismiss autocomplete popover or Mini Editor Drawer |
+
+---
+
+## 7. Delivery Roadmap
+- **Baseline (Completed):** Swift 6 + `libghostty-spm` (2.2.20) live PTY, `@Observable` core models, persistent multi-workspace `TerminalHostView`, animated `WorkspaceSidebar` with full-screen-aware toggle, VSA folder structure.
+- **Pass 1 (Commits 4–6):** Shrinking `TabBarView` + keyboard shortcuts, `.conch.toml` & `~/.config/conch/config.toml` + `⌘,` Settings, `Cmd + Click` link/file resolution, `⌘⇧C` OSC 133 block copy.
+- **Pass 2 (Commits 7–9):** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`), `± N` unstaged popover, fresh Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.
+- **Pass 3 (Commits 10+):** Warp-style bottom-pinned prompt mode + cursor-anchored autocomplete `NSPanel`.

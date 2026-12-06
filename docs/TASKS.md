@@ -1,0 +1,153 @@
+# Conch Tasks & Build Board
+
+> **Purpose:** Living Kanban board and granular execution checklist for **Conch** (macOS 15+, Swift 6, SwiftUI + `libghostty-spm`), taking the app from native PTY baseline to full daily-driver terminal.
+> **Rule of Thumb:** Pull one atomic ticket at a time (`[ ]` -> `[~]` -> `[x]`), keep `Xcode ⌘B` green with zero Swift 6 concurrency warnings, and respect the VSA dependency rules in `docs/ARCHITECTURE.md`.
+
+---
+
+## Kanban Overview
+
+| Phase | Focus | Status | Tasks | Exit Gate |
+| :--- | :--- | :--- | :---: | :--- |
+| **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green |
+| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config | `TODO` | 0 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`, `.conch.toml`, & `⌘,` Settings work |
+| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy | `TODO` | 0 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work |
+| **Phase 3** | Git Workspace Watcher & Unstaged Popover | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly |
+| **Phase 4** | Mini Editor Drawer (Vite + CodeMirror 6) | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow |
+| **Phase 5** | Warp-Style Bottom Prompt & Autocomplete | `TODO` | 0 / 4 | Cursor-anchored `NSPanel` + bottom-pinned flow auto-suppress on TUIs |
+
+**Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
+
+---
+
+## Phase 0: Foundation, Live PTY, Sidebar & VSA Baseline (`DONE`)
+
+Goal: Establish the native macOS Swift 6 + `libghostty-spm` (`2.2.20`) baseline, centralized `@Observable` state tree, persistent background PTYs, animated sidebar chrome, and VSA directory structure.
+
+- [x] **P0-01 — Project Bootstrap & `libghostty-spm` Setup**
+  - Create macOS 15+ Swift 6 Xcode project, disable App Sandbox, add `.gitignore`, link `Lakr233/libghostty-spm` (`2.2.20` `GhosttyTerminal`), and verify live `.exec` zsh PTY.
+
+- [x] **P0-02 — Centralized `@Observable` Core Models (`Conch/Core/`, `Conch/App/AppState.swift`)**
+  - Implement `Workspace`, `TerminalTab` (with `@ObservationIgnored let terminalState = TerminalViewState()`), and `AppState` with `UserDefaults` workspace path persistence.
+
+- [x] **P0-03 — Persistent Multi-Workspace Terminal Host (`Conch/Features/Terminal/`)**
+  - Isolate `@ObservedObject` inside `TerminalLeafView`, mount all workspaces/tabs in `TerminalHostView` with `isSurfaceVisible` toggling, configure 40ms resize throttle, and clean up `TerminalFileStaging.removeAllFiles()` on quit.
+
+- [x] **P0-04 — Hidden-Titlebar Chrome & Animated Sidebar (`Conch/Features/Workspaces/`, `Conch/Utilities/`)**
+  - Build footerless `WorkspaceSidebar` (`NSOpenPanel` + context menu), `WindowFullScreenReader`, GPU-offset `[|` toggle synced with `ConchTheme.sidebarAnimation`, and `⌘B` shortcut.
+
+- [x] **P0-05 — VSA Structure & Specifications (`docs/PRD.md`, `docs/ARCHITECTURE.md`, `docs/TASKS.md`)**
+  - Adopt `App/`, `Core/`, `Features/`, `Components/`, and `Utilities/` layout, extract `IconButton`, and lock product + architecture specs outside the Xcode target.
+
+---
+
+## Phase 1: Shrinking Tab Bar, Shortcuts & Config (`TODO`)
+
+Goal: Complete the daily-driver multi-tab workspace shell with content-hugging shrinking tabs, full keyboard navigation, `.conch.toml` auto-spawning, and minimal `⌘,` Settings.
+
+- [ ] **P1-01 — Shrinking Tab Bar (`Conch/Features/Tabs/TabBarView.swift`)**
+  - Build content-hugging shrinkable tabs (`min-width: 84pt`, `max-width: 170pt`) with `+` tucked immediately after the last tab.
+  - Shift leading padding cleanly when sidebar is collapsed (`108pt` windowed, `42pt` full screen).
+  - Hide `⌘1–9` hint labels first when crowded; fall back to invisible horizontal scroll + right-edge fade mask only on `min-width` overflow (zero visible scrollbar).
+  - Use monochrome tab icons (`sparkles`, `server.rack`, `terminal`); tint `ConchTheme.errorRose` only when `tab.hasError == true`.
+  - Anchor far-right `± N` diff pill (hidden when `workspace.unstagedFileCount == 0`).
+
+- [ ] **P1-02 — Wire Tab Bar into Root Layout (`Conch/App/ContentView.swift`)**
+  - Replace the top header placeholder with `TabBarView(appState: appState, isFullScreen: isFullScreen)`.
+
+- [ ] **P1-03 — Core Keyboard Shortcuts (`Conch/App/ConchApp.swift`)**
+  - Bind `⌘T` (New Tab), `⌘W` (Close active tab without closing window), `⌘1`–`⌘9` (Select tab in active workspace), and `⌘⌥↑` / `⌘⌥↓` (Previous / Next workspace).
+
+- [ ] **P1-04 — Workspace Quick Switcher (`⌘K`)**
+  - Add minimal floating `⌘K` overlay to filter and jump between open workspaces without leaving the keyboard.
+
+- [ ] **P1-05 — Global Config & `.conch.toml` Recipes (`Conch/Core/ConchConfig.swift`)**
+  - Parse optional `~/.config/conch/config.toml` (font family/size, theme preset, default shell, external editor) and match Ghostty surface background to `#111216` by default.
+  - Parse optional repo-root `.conch.toml` (`[[tabs]] name, kind, cmd`) to auto-spawn project tabs when adding/restoring a workspace.
+
+- [ ] **P1-06 — Minimal Settings Sheet (`Conch/Features/Settings/SettingsView.swift`)**
+  - Bind `⌘,` via SwiftUI `Settings` scene / macOS menu bar (zero Settings button in sidebar) for font, theme preset, default shell, and external editor.
+  - **Verify:** `⌘B` green, `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`/`⌘,` all work, and `.conch.toml` spawns `Agent`, `Server`, `Shell` cleanly.
+
+---
+
+## Phase 2: `Cmd + Click` Links & OSC 133 Block Copy (`TODO`)
+
+Goal: Unlock fast navigation from terminal output to browser/editor and one-keystroke command output copying via Ghostty's bundled shell integration.
+
+- [ ] **P2-01 — Link & File Path Resolver (`Conch/Features/Terminal/LinkResolver.swift`)**
+  - Hook `TerminalViewState.onOpenURL` for native OSC 8 links.
+  - Route `http(s)://...` to `NSWorkspace.shared.open`.
+  - Resolve relative/absolute `path/to/file:line:col` against the tab's live working directory (OSC 7) and route to `MiniEditorDrawer` (with external editor fallback until Phase 4).
+
+- [ ] **P2-02 — Calm `Cmd`-Hold Affordance**
+  - Ensure URLs and file paths render as plain, un-underlined text by default and only reveal underlines/pointer affordances while `⌘` is held and hovered.
+
+- [ ] **P2-03 — OSC 133 Block Copy (`⌘⇧C`)**
+  - Wire `⌘⇧C` to copy the output of the latest command block to `NSPasteboard` using `GhosttyTerminal`'s bundled OSC 133 shell integration (verify exact 2.2 block text extraction API).
+  - Add subtle hover pill (`Copy Cmd` / `Copy Output`) if surface geometry allows clean anchoring.
+
+- [ ] **P2-04 — Phase 2 Gatekeeper Check**
+  - **Verify:** `Cmd + Click` opens `http://localhost:3000` in browser, resolves relative stack traces against live `pwd`, and `⌘⇧C` copies clean command output without prompt chrome.
+
+---
+
+## Phase 3: Git Workspace Watcher & Unstaged Popover (`TODO`)
+
+Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surface line deltas in the sidebar, and expose a quick unstaged file list in the tab bar.
+
+- [ ] **P3-01 — `FSEvents` Watcher Actor (`Conch/Features/Workspaces/WorkspaceWatcher.swift`)**
+  - Implement off-`@MainActor` Swift `actor` attaching an `FSEvents` stream per workspace root with debouncing and ignore filters (`.git/`, `node_modules/`, `DerivedData/`, `target/`, `dist/`).
+
+- [ ] **P3-02 — Background Git Status & Diff Engine (`WorkspaceWatcher.swift`)**
+  - Run background `git rev-parse --abbrev-ref HEAD`, `git status --porcelain`, and `git diff --numstat`.
+  - Publish `gitBranch`, `linesAdded`, `linesRemoved`, and unstaged file list back to `Workspace` on `@MainActor` (keep `gitBranch = nil` for non-Git directories so Line 2 stays omitted).
+
+- [ ] **P3-03 — Real Git Actions (`WorkspaceWatcher.swift`)**
+  - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
+
+- [ ] **P3-04 — Unstaged Changes Popover (`⌘⇧D`) (`Conch/Features/Tabs/TabBarView.swift`)**
+  - Wire clicking the `± N` pill (or pressing `⌘⇧D`) to open a compact *Unstaged Changes* popover listing modified files with per-file `+N -M` stats; clicking a file opens `MiniEditorDrawer`.
+  - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
+
+---
+
+## Phase 4: Mini Editor Drawer (Vite + CodeMirror 6) (`TODO`)
+
+Goal: Ship the floating, zero-reflow CodeMirror 6 diff & edit drawer powered by a clean standalone Vite + TypeScript bundle inside a persistent `WKWebView`.
+
+- [ ] **P4-01 — Clean `mini-editor/` Bundle (`mini-editor/`)**
+  - Scaffold Vite + TypeScript + CodeMirror 6 (`@codemirror/merge` unified diff view) outside the Xcode source tree.
+  - Match Conch `#111216` dark theme, add `Diff | Edit` mode toggle, line-wrap toggle, and changed-file sub-tabs.
+
+- [ ] **P4-02 — Typed WebView Bridge (`Conch/Features/DiffDrawer/EditorWebBridge.swift`)**
+  - Implement `WKScriptMessageHandler` bridging `openDiff(path, original, modified, line)` (Swift -> JS) and `saveFile(path, content)`, `revertFile(path)`, `stageFile(path)` (JS -> Swift).
+
+- [ ] **P4-03 — Floating `MiniEditorDrawer` (`Conch/Features/DiffDrawer/MiniEditorDrawer.swift`)**
+  - Mount inside a right-side `ZStack` overlay (~55% width, subtle left shadow, `Esc` to close) so opening/closing **never** triggers a PTY `SIGWINCH` resize.
+  - Keep the `WKWebView` warm in memory across open/close cycles.
+
+- [ ] **P4-04 — Real Disk & Git Footer Semantics**
+  - Wire `Revert` (`git checkout --`), `Stage` (`git add`), and `Save ⌘S` (disabled/dimmed unless unsaved manual edits exist in `Edit` mode).
+
+- [ ] **P4-05 — Focus Hygiene & Phase 4 Gatekeeper**
+  - **Verify:** `⌘S`, `Esc`, and text selection inside `WKWebView` work cleanly without fighting Ghostty's responder chain, and opening/closing the drawer causes zero terminal reflow.
+
+---
+
+## Phase 5: Warp-Style Bottom Prompt & Autocomplete (`TODO`)
+
+Goal: Layer on Warp-style bottom-pinned prompt ergonomics and a cursor-anchored autocomplete popover that stays completely out of the way of interactive TUIs.
+
+- [ ] **P5-01 — Completion Engine (`Conch/Features/Autocomplete/CompletionEngine.swift`)**
+  - Build off-`@MainActor` actor merging `~/.zsh_history`, local filesystem paths relative to live `pwd`, and curated `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`).
+
+- [ ] **P5-02 — Floating Autocomplete `NSPanel` (`Conch/Features/Autocomplete/AutocompletePanel.swift`)**
+  - Build borderless, non-activating `NSPanel` anchored upward above the prompt cursor with `↑`/`↓` navigation, `Tab`/`Enter` acceptance, and `Esc` dismissal.
+
+- [ ] **P5-03 — TUI & Drawer Auto-Suppression**
+  - Automatically hide/suppress the autocomplete panel whenever an alternate-screen TUI (`vim`, `htop`, `fzf`) is active or when `MiniEditorDrawer` opens/takes focus.
+
+- [ ] **P5-04 — Bottom-Pinned Prompt Flow (`Conch/Features/Terminal/`)**
+  - Implement bottom-pinned prompt mode for `Shell` and `Agent` tabs using `GhosttyTerminal` 2.2's `sendKey(_:)` and `paste(text:)` APIs, dropping automatically into raw passthrough on alternate-screen TUIs.
+  - **Verify:** Normal shell & Agent prompts stay anchored at the bottom while `vim`/`htop` render full-screen with zero interference.
