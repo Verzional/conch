@@ -1,17 +1,22 @@
-//
-//  ConchApp.swift
-//  Conch
-//
-//  Created by Valentino Manuel Gunawan on 06/12/26.
-//
-
+import AppKit
+import GhosttyTerminal
 import SwiftUI
+
+final class ConchAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationWillTerminate(_ notification: Notification) {
+        TerminalFileStaging.removeAllFiles()
+    }
+}
 
 @main
 struct ConchApp: App {
+    @NSApplicationDelegateAdaptor(ConchAppDelegate.self) private var appDelegate
+    @State private var appState = AppState()
+
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            ContentView(appState: appState)
         }
+        .windowStyle(.hiddenTitleBar)
     }
 }

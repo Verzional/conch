@@ -22,7 +22,8 @@ final class AppState {
     @discardableResult
     func addWorkspace(url: URL) -> Workspace {
         let standardized = url.standardizedFileURL
-        if let existing = workspaces.first(where: { $0.rootURL.standardizedFileURL == standardized }) {
+        if let existing = workspaces.first(where: { $0.rootURL.standardizedFileURL == standardized }
+        ) {
             activeWorkspaceID = existing.id
             return existing
         }
@@ -39,15 +40,17 @@ final class AppState {
         workspaces.remove(at: index)
         if activeWorkspaceID == id {
             let nextIndex = min(index, workspaces.count - 1)
-            activeWorkspaceID = workspaces.indices.contains(nextIndex) ? workspaces[nextIndex].id : nil
+            activeWorkspaceID =
+                workspaces.indices.contains(nextIndex) ? workspaces[nextIndex].id : nil
         }
         persistWorkspaces()
     }
 
     func selectWorkspace(offset: Int) {
         guard !workspaces.isEmpty,
-              let currentID = activeWorkspaceID,
-              let currentIndex = workspaces.firstIndex(where: { $0.id == currentID }) else {
+            let currentID = activeWorkspaceID,
+            let currentIndex = workspaces.firstIndex(where: { $0.id == currentID })
+        else {
             activeWorkspaceID = workspaces.first?.id
             return
         }
@@ -57,7 +60,8 @@ final class AppState {
 
     private func restoreWorkspaces() {
         let paths = UserDefaults.standard.stringArray(forKey: Self.persistedPathsKey) ?? []
-        let validURLs = paths
+        let validURLs =
+            paths
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
 
