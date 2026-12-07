@@ -23,4 +23,5 @@ enum ConchTheme {
     static let tabMaxWidth: CGFloat = 170
 
     static let sidebarAnimation: Animation = .snappy(duration: 0.22, extraBounce: 0)
+    static let tabAnimation: Animation = .snappy(duration: 0.16, extraBounce: 0)
 }

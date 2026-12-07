@@ -32,6 +32,7 @@ struct TerminalLeafView: View {
     var body: some View {
         TerminalSurfaceView(context: state)
             .opacity(isActive ? 1 : 0)
+            .transaction { $0.animation = nil }
             .allowsHitTesting(isActive)
             .onAppear {
                 configureIfNeeded()

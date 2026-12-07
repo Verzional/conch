@@ -17,6 +17,7 @@ struct TabBarView: View {
             if let workspace = appState.activeWorkspace {
                 GeometryReader { proxy in
                     TabStrip(workspace: workspace, availableWidth: proxy.size.width)
+                        .id(workspace.id)
                         .frame(
                             width: proxy.size.width, height: proxy.size.height, alignment: .leading)
                 }
@@ -46,15 +47,40 @@ private struct TabStrip: View {
     let workspace: Workspace
     let availableWidth: CGFloat
 
+    @Namespace private var activeTabNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var tabAnimation: Animation? {
+        reduceMotion ? nil : ConchTheme.tabAnimation
+    }
+
     var body: some View {
         let layout = TabBarLayout.compute(
             availableWidth: availableWidth, tabCount: workspace.tabs.count)
+        let tabIDs = workspace.tabs.map(\.id)
+        let activeTabID = workspace.activeTab?.id
 
         HStack(spacing: TabBarLayout.tabSpacing) {
-            if layout.isOverflowing {
-                overflowingTabs(layout: layout)
-            } else {
-                tabRow(layout: layout)
+            ScrollViewReader { reader in
+                ScrollView(.horizontal) {
+                    HStack(spacing: TabBarLayout.tabSpacing) {
+                        tabPills(layout: layout, activeTabID: activeTabID)
+                    }
+                }
+                .scrollIndicators(.never)
+                .scrollDisabled(!layout.isOverflowing)
+                .frame(
+                    maxWidth: layout.isOverflowing
+                        ? .infinity
+                        : nonOverflowingWidth(layout: layout, tabCount: workspace.tabs.count)
+                )
+                .mask(scrollFadeMask(isOverflowing: layout.isOverflowing))
+                .onChange(of: activeTabID) { _, id in
+                    guard layout.isOverflowing, let id else { return }
+                    withAnimation(tabAnimation) {
+                        reader.scrollTo(id)
+                    }
+                }
             }
 
             IconButton(symbol: "plus", help: "New Tab (⌘T)") {
@@ -65,53 +91,49 @@ private struct TabStrip: View {
                 Spacer(minLength: 0)
             }
         }
+        .animation(tabAnimation, value: tabIDs)
+        .animation(tabAnimation, value: activeTabID)
     }
 
-    private func tabRow(layout: TabBarLayout) -> some View {
-        HStack(spacing: TabBarLayout.tabSpacing) {
-            tabPills(layout: layout)
-        }
+    private func nonOverflowingWidth(layout: TabBarLayout, tabCount: Int) -> CGFloat {
+        guard tabCount > 0 else { return 0 }
+        let tabsWidth = CGFloat(tabCount) * layout.tabMaxWidth
+        let spacingWidth = CGFloat(max(0, tabCount - 1)) * TabBarLayout.tabSpacing
+        return tabsWidth + spacingWidth
     }
 
-    private func overflowingTabs(layout: TabBarLayout) -> some View {
-        ScrollViewReader { reader in
-            ScrollView(.horizontal) {
-                HStack(spacing: TabBarLayout.tabSpacing) {
-                    tabPills(layout: layout)
-                }
-            }
-            .scrollIndicators(.never)
-            .mask(trailingFade)
-            .onChange(of: workspace.activeTab?.id) { _, id in
-                guard let id else { return }
-                withAnimation(ConchTheme.sidebarAnimation) {
-                    reader.scrollTo(id)
-                }
-            }
-        }
-    }
-
-    private func tabPills(layout: TabBarLayout) -> some View {
+    private func tabPills(layout: TabBarLayout, activeTabID: UUID?) -> some View {
         ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in
             TabPillView(
                 tab: tab,
                 index: index,
-                isActive: tab.id == workspace.activeTab?.id,
+                isActive: tab.id == activeTabID,
                 canClose: workspace.tabs.count > 1,
                 showShortcutHint: layout.showShortcutHints,
                 maxWidth: layout.tabMaxWidth,
+                activeTabNamespace: activeTabNamespace,
                 onSelect: { workspace.activeTabID = tab.id },
                 onClose: { workspace.closeTab(id: tab.id) }
             )
             .id(tab.id)
+            .transition(
+                .asymmetric(
+                    insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .leading)),
+                    removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .leading))
+                )
+            )
         }
     }
 
-    private var trailingFade: some View {
+    private func scrollFadeMask(isOverflowing: Bool) -> some View {
         HStack(spacing: 0) {
             Rectangle().fill(.black)
-            LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing)
-                .frame(width: 20)
+            LinearGradient(
+                colors: [.black, isOverflowing ? .clear : .black],
+                startPoint: .leading,
+                endPoint: .trailing
+            )
+            .frame(width: 20)
         }
     }
 }
@@ -124,6 +146,7 @@ private struct TabPillView: View {
     let canClose: Bool
     let showShortcutHint: Bool
     let maxWidth: CGFloat
+    let activeTabNamespace: Namespace.ID
     let onSelect: () -> Void
     let onClose: () -> Void
 
@@ -167,16 +190,24 @@ private struct TabPillView: View {
         }
         .padding(.leading, 9)
         .padding(.trailing, 8)
-        .frame(minWidth: ConchTheme.tabMinWidth, maxWidth: maxWidth, alignment: .leading)
-        .frame(height: 24)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(isActive ? ConchTheme.activeRow : (isHovered ? ConchTheme.hoverRow : .clear))
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(isActive ? ConchTheme.hairline : .clear, lineWidth: 1)
-        )
+        .frame(width: maxWidth, height: 24, alignment: .leading)
+        .background {
+            ZStack {
+                if !isActive && isHovered {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(ConchTheme.hoverRow)
+                }
+                if isActive {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(ConchTheme.activeRow)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                                .strokeBorder(ConchTheme.hairline, lineWidth: 1)
+                        )
+                        .matchedGeometryEffect(id: "activeTabPill", in: activeTabNamespace)
+                }
+            }
+        }
         .contentShape(Rectangle())
         .onTapGesture(perform: onSelect)
         .onHover { isHovered = $0 }
