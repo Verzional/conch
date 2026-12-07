@@ -4,6 +4,7 @@ enum ConchTheme {
     static let canvas = Color(red: 17 / 255, green: 18 / 255, blue: 22 / 255)
     static let sidebar = Color(red: 22 / 255, green: 24 / 255, blue: 30 / 255)
     static let hairline = Color.white.opacity(0.07)
+    static let hairlineElevated = Color.white.opacity(0.11)
     static let activeRow = Color.white.opacity(0.065)
     static let hoverRow = Color.white.opacity(0.035)
 

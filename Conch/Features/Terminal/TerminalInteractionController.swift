@@ -1,0 +1,429 @@
+import AppKit
+import Foundation
+import GhosttyTerminal
+
+/// Bridges Ghostty's synchronous `onOpenURL`/`onHoverLink` hooks, `Cmd+Click` file-path fallback,
+/// calm `Cmd`-hold hover previews, per-block hover tracking, and `⌘⇧C` command block copying.
+@MainActor
+final class TerminalInteractionController {
+    weak var state: TerminalViewState?
+    var fallbackWorkingDirectory: URL
+    var externalEditor: String
+    var onOpenFile: ((FileLocation) -> Void)?
+    var onHoveredPreviewChange: ((String?) -> Void)?
+    var onHoveredBlockChange: ((_ target: HoveredBlockTarget?, _ immediate: Bool) -> Void)?
+
+    private var pendingTextCapture: ((String) -> Void)?
+    private var didHandleNativeLinkOnMouseUp = false
+    private var nativeHoverURL: String?
+    private var cachedViewportLines: [String]?
+    private var lastHoveredCell: TerminalViewportCell?
+    private var lastHoveredResult: TerminalCommandHoverResult = .none
+    private var currentPreview: String?
+
+    private var cachedBlocks: [IndexedCommandBlock]?
+    private var cachedViewportRowCount: Int = 0
+    private var isBlockCacheDirty = true
+    private var lastInvalidatedAt: TimeInterval = 0
+    private var pendingHoverCaptureTask: Task<Void, Never>?
+    private var currentHoveredBlock: HoveredBlockTarget?
+
+    private static let cacheDebounceInterval: TimeInterval = 0.12
+
+    init(
+        fallbackWorkingDirectory: URL = FileManager.default.homeDirectoryForCurrentUser,
+        externalEditor: String = ConchConfig.default.externalEditor
+    ) {
+        self.fallbackWorkingDirectory = fallbackWorkingDirectory
+        self.externalEditor = externalEditor
+    }
+
+    func attach(to state: TerminalViewState) {
+        self.state = state
+
+        state.onOpenURL = { [weak self] url, kind in
+            self?.handleOpenURL(url, kind: kind) ?? false
+        }
+
+        state.onHoverLink = { [weak self] url in
+            self?.handleNativeHoverLink(url)
+        }
+
+        attachPlatformViewHooks(on: state)
+    }
+
+    func attachPlatformViewHooks(on state: TerminalViewState) {
+        guard let view = state.attachedPlatformView as? ConchTerminalView else { return }
+
+        view.surfaceMetricsProvider = { [weak state] in
+            state?.surfaceSize
+        }
+
+        view.onWillHandleMouseUp = { [weak self] in
+            self?.didHandleNativeLinkOnMouseUp = false
+        }
+
+        view.onCommandClickFallback = { [weak self] surfacePoint, scale in
+            self?.handleCommandClickFallback(surfacePoint: surfacePoint, scale: scale) ?? false
+        }
+
+        view.onCommandHover = { [weak self] surfacePoint, scale in
+            self?.handleCommandHover(surfacePoint: surfacePoint, scale: scale) ?? .none
+        }
+
+        view.onCommandHoverExit = { [weak self] in
+            self?.clearHoverState()
+        }
+
+        view.onPassiveHoverRow = { [weak self] row, viewHeight, scale in
+            self?.handlePassiveHoverRow(row, viewHeight: viewHeight, scale: scale)
+        }
+
+        view.onPassiveHoverExit = { [weak self] in
+            self?.handlePassiveHoverExit()
+        }
+
+        view.onContentInvalidated = { [weak self] in
+            self?.invalidateBlockCache(clearHover: true)
+        }
+    }
+
+    func invalidateBlockCache(clearHover: Bool = true) {
+        isBlockCacheDirty = true
+        cachedBlocks = nil
+        cachedViewportRowCount = 0
+        lastInvalidatedAt = ProcessInfo.processInfo.systemUptime
+        pendingHoverCaptureTask?.cancel()
+        pendingHoverCaptureTask = nil
+
+        if clearHover {
+            publishHoveredBlock(nil, immediate: true)
+        }
+    }
+
+    func copyLatestBlock(mode: BlockCopyMode) -> String? {
+        guard let transcript = captureText(action: "write_scrollback_file:open")
+            ?? captureText(action: "write_screen_file:open"),
+            let block = TerminalBlockExtractor.extractLatestBlock(from: transcript)
+        else {
+            return nil
+        }
+
+        return writeToPasteboard(block.formattedText(for: mode))
+    }
+
+    func copyBlock(_ target: IndexedCommandBlock, mode: BlockCopyMode) -> String? {
+        let mayBeClipped =
+            target.isTruncatedAtTop
+            || (cachedViewportRowCount > 0 && target.endRow >= cachedViewportRowCount - 2)
+
+        let resolved: IndexedCommandBlock
+        if mayBeClipped,
+            let scrollback = captureText(action: "write_scrollback_file:open")
+        {
+            let fullBlocks = TerminalBlockExtractor.extractBlocks(from: scrollback)
+            resolved = TerminalBlockExtractor.matchFullBlock(for: target, in: fullBlocks) ?? target
+        } else {
+            resolved = target
+        }
+
+        return writeToPasteboard(resolved.formattedText(for: mode))
+    }
+
+    // MARK: - Passive Per-Block Hover
+
+    private func handlePassiveHoverRow(_ row: Int, viewHeight: CGFloat, scale: CGFloat) {
+        guard let state,
+            let surface = state.surface,
+            !surface.isMouseCaptured
+        else {
+            publishHoveredBlock(nil, immediate: true)
+            return
+        }
+
+        pendingHoverCaptureTask?.cancel()
+        pendingHoverCaptureTask = nil
+
+        if !isBlockCacheDirty, let blocks = cachedBlocks {
+            resolveAndPublishHoveredBlock(
+                row: row,
+                blocks: blocks,
+                viewHeight: viewHeight,
+                scale: scale
+            )
+            return
+        }
+
+        let elapsed = ProcessInfo.processInfo.systemUptime - lastInvalidatedAt
+        if elapsed < Self.cacheDebounceInterval {
+            let remainingMs = Int(ceil((Self.cacheDebounceInterval - elapsed) * 1000))
+            pendingHoverCaptureTask = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(max(1, remainingMs)))
+                guard !Task.isCancelled, let self else { return }
+                self.refreshBlockCacheAndPublish(row: row, viewHeight: viewHeight, scale: scale)
+            }
+        } else {
+            refreshBlockCacheAndPublish(row: row, viewHeight: viewHeight, scale: scale)
+        }
+    }
+
+    private func handlePassiveHoverExit() {
+        pendingHoverCaptureTask?.cancel()
+        pendingHoverCaptureTask = nil
+        publishHoveredBlock(nil, immediate: false)
+    }
+
+    private func refreshBlockCacheAndPublish(row: Int, viewHeight: CGFloat, scale: CGFloat) {
+        guard let state,
+            let surface = state.surface,
+            !surface.isMouseCaptured,
+            let text = captureText(action: "write_screen_file:open")
+        else {
+            publishHoveredBlock(nil, immediate: true)
+            return
+        }
+
+        let blocks = TerminalBlockExtractor.extractBlocks(from: text)
+        cachedBlocks = blocks
+        cachedViewportRowCount = Int(state.surfaceSize?.rows ?? 0)
+        isBlockCacheDirty = false
+
+        resolveAndPublishHoveredBlock(
+            row: row,
+            blocks: blocks,
+            viewHeight: viewHeight,
+            scale: scale
+        )
+    }
+
+    private func resolveAndPublishHoveredBlock(
+        row: Int,
+        blocks: [IndexedCommandBlock],
+        viewHeight: CGFloat,
+        scale: CGFloat
+    ) {
+        guard let block = TerminalBlockExtractor.block(atViewportRow: row, in: blocks),
+            let metrics = state?.surfaceSize,
+            let anchorY = TerminalLinkUnderlineLayout.blockAnchorY(
+                for: block,
+                metrics: metrics,
+                viewHeight: viewHeight,
+                scale: scale
+            )
+        else {
+            publishHoveredBlock(nil, immediate: false)
+            return
+        }
+
+        publishHoveredBlock(HoveredBlockTarget(block: block, anchorY: anchorY), immediate: false)
+    }
+
+    private func publishHoveredBlock(_ target: HoveredBlockTarget?, immediate: Bool) {
+        if target == currentHoveredBlock && !immediate {
+            return
+        }
+        currentHoveredBlock = target
+        onHoveredBlockChange?(target, immediate)
+    }
+
+    // MARK: - Link & Command-Hover Handlers
+
+    private func handleOpenURL(_ url: String, kind: TerminalOpenURLKind) -> Bool {
+        if kind == .text, let capture = pendingTextCapture {
+            pendingTextCapture = nil
+            let contents = (try? String(contentsOfFile: url, encoding: .utf8)) ?? ""
+            try? FileManager.default.removeItem(atPath: url)
+            capture(contents)
+            return true
+        }
+
+        didHandleNativeLinkOnMouseUp = true
+        guard
+            let resolved = LinkResolver.resolve(
+                raw: url,
+                workingDirectory: effectiveWorkingDirectory()
+            )
+        else {
+            return false
+        }
+        return openResolvedLink(resolved)
+    }
+
+    private func handleNativeHoverLink(_ url: String?) {
+        nativeHoverURL = url
+        if let url, !url.isEmpty {
+            publishPreview(url)
+        } else if !lastHoveredResult.hasLink {
+            publishPreview(nil)
+        }
+    }
+
+    private func handleCommandClickFallback(surfacePoint: CGPoint, scale: CGFloat) -> Bool {
+        guard !didHandleNativeLinkOnMouseUp,
+            let state,
+            let surface = state.surface,
+            !surface.isMouseCaptured
+        else {
+            return false
+        }
+
+        guard let cell = surface.viewportCell(at: surfacePoint, scale: scale),
+            let text = captureText(action: "write_screen_file:open")
+        else {
+            return false
+        }
+
+        let lines = splitLines(text)
+        guard lines.indices.contains(cell.row),
+            let result = LinkResolver.resolveToken(
+                in: lines[cell.row],
+                at: cell.column,
+                workingDirectory: effectiveWorkingDirectory()
+            )
+        else {
+            return false
+        }
+
+        return openResolvedLink(result.link)
+    }
+
+    private func handleCommandHover(
+        surfacePoint: CGPoint,
+        scale: CGFloat
+    ) -> TerminalCommandHoverResult {
+        if let nativeHoverURL, !nativeHoverURL.isEmpty {
+            lastHoveredResult = .nativeLink
+            publishPreview(nativeHoverURL)
+            return .nativeLink
+        }
+
+        guard let state,
+            let surface = state.surface,
+            !surface.isMouseCaptured
+        else {
+            lastHoveredResult = .none
+            publishPreview(nil)
+            return .none
+        }
+
+        guard let cell = surface.viewportCell(at: surfacePoint, scale: scale) else {
+            lastHoveredCell = nil
+            lastHoveredResult = .none
+            publishPreview(nil)
+            return .none
+        }
+
+        if cell == lastHoveredCell {
+            return lastHoveredResult
+        }
+        lastHoveredCell = cell
+
+        let lines: [String]
+        if let cachedViewportLines {
+            lines = cachedViewportLines
+        } else if let text = captureText(action: "write_screen_file:open") {
+            let split = splitLines(text)
+            cachedViewportLines = split
+            lines = split
+        } else {
+            lastHoveredResult = .none
+            publishPreview(nil)
+            return .none
+        }
+
+        guard lines.indices.contains(cell.row),
+            let result = LinkResolver.resolveToken(
+                in: lines[cell.row],
+                at: cell.column,
+                workingDirectory: effectiveWorkingDirectory()
+            )
+        else {
+            lastHoveredResult = .none
+            publishPreview(nil)
+            return .none
+        }
+
+        let span = TerminalLinkSpan(row: cell.row, columnRange: result.match.columnRange)
+        lastHoveredResult = .localFile(span)
+        publishPreview(result.link.previewText)
+        return lastHoveredResult
+    }
+
+    private func clearHoverState() {
+        cachedViewportLines = nil
+        lastHoveredCell = nil
+        lastHoveredResult = .none
+        nativeHoverURL = nil
+        publishPreview(nil)
+    }
+
+    private func openResolvedLink(_ link: ResolvedLink) -> Bool {
+        switch link {
+        case .webURL(let url), .externalURL(let url):
+            let configuration = NSWorkspace.OpenConfiguration()
+            configuration.activates = true
+            configuration.addsToRecentItems = false
+            DispatchQueue.main.async {
+                NSWorkspace.shared.open(url, configuration: configuration) { app, _ in
+                    guard let app else { return }
+                    Task { @MainActor in
+                        NSApp.yieldActivation(to: app)
+                        app.activate()
+                    }
+                }
+            }
+            return true
+        case .fileLocation(let location):
+            if let onOpenFile {
+                onOpenFile(location)
+            } else {
+                ExternalEditorLauncher.open(location, editor: externalEditor)
+            }
+            return true
+        }
+    }
+
+    private func writeToPasteboard(_ text: String) -> String? {
+        guard !text.isEmpty else { return nil }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+        return text
+    }
+
+    private func captureText(action: String) -> String? {
+        guard let state, state.surface != nil else { return nil }
+        var captured: String?
+        pendingTextCapture = { text in
+            captured = text
+        }
+        let performed = state.performBindingAction(action)
+        pendingTextCapture = nil
+        return performed ? captured : nil
+    }
+
+    private func effectiveWorkingDirectory() -> URL {
+        if let raw = state?.workingDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty
+        {
+            if raw.lowercased().hasPrefix("file://"), let url = URL(string: raw), url.isFileURL {
+                return url.standardizedFileURL
+            }
+            return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
+        }
+        return fallbackWorkingDirectory.standardizedFileURL
+    }
+
+    private func splitLines(_ text: String) -> [String] {
+        text
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+            .components(separatedBy: "\n")
+    }
+
+    private func publishPreview(_ preview: String?) {
+        guard preview != currentPreview else { return }
+        currentPreview = preview
+        onHoveredPreviewChange?(preview)
+    }
+}

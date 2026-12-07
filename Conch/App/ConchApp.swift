@@ -42,6 +42,22 @@ struct ConchApp: App {
                     .keyboardShortcut("w", modifiers: .command)
             }
 
+            CommandGroup(after: .pasteboard) {
+                Divider()
+                Button("Copy Last Command Output") {
+                    appState.requestBlockCopy(mode: .output)
+                }
+                .keyboardShortcut("c", modifiers: [.command, .shift])
+
+                Button("Copy Last Command") {
+                    appState.requestBlockCopy(mode: .command)
+                }
+
+                Button("Copy Last Command & Output") {
+                    appState.requestBlockCopy(mode: .all)
+                }
+            }
+
             CommandMenu("Workspaces") {
                 Button("Quick Switcher...") { appState.toggleQuickSwitcher() }
                     .keyboardShortcut("k", modifiers: .command)

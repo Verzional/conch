@@ -6,11 +6,17 @@ import Observation
 final class AppState {
     private static let persistedPathsKey = "conch.workspacePaths"
 
+    struct BlockCopyRequest: Equatable, Sendable {
+        let id: UUID
+        let mode: BlockCopyMode
+    }
+
     var workspaces: [Workspace] = []
     var activeWorkspaceID: UUID?
     var isSidebarVisible: Bool = true
     var isDiffDrawerOpen: Bool = false
     var isQuickSwitcherOpen: Bool = false
+    var blockCopyRequest: BlockCopyRequest?
     var config: ConchConfig
 
     @ObservationIgnored private let userDefaults: UserDefaults
@@ -95,6 +101,10 @@ final class AppState {
 
     func toggleQuickSwitcher() {
         isQuickSwitcherOpen.toggle()
+    }
+
+    func requestBlockCopy(mode: BlockCopyMode = .output) {
+        blockCopyRequest = BlockCopyRequest(id: UUID(), mode: mode)
     }
 
     @discardableResult

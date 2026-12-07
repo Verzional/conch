@@ -20,9 +20,11 @@ struct TerminalHostShortcutsTests {
         }
     }
 
-    @Test func diffDrawerShortcutIgnoresCase() {
+    @Test func diffDrawerAndBlockCopyShortcutsIgnoreCase() {
         #expect(isHost("d", [.command, .shift]))
         #expect(isHost("D", [.command, .shift]))
+        #expect(isHost("c", [.command, .shift]))
+        #expect(isHost("C", [.command, .shift]))
     }
 
     @Test func workspaceNumberChordsAreHostShortcuts() {
