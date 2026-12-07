@@ -15,7 +15,9 @@ struct TerminalHostView: View {
                     TerminalLeafView(
                         tab: tab,
                         workingDirectory: workspace.rootURL,
-                        isActive: isActive
+                        isActive: isActive,
+                        config: appState.config,
+                        isOverlayActive: appState.isQuickSwitcherOpen
                     )
                 }
             }

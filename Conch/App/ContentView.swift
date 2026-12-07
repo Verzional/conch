@@ -17,6 +17,23 @@ struct ContentView: View {
     }
 
     var body: some View {
+        ZStack {
+            mainLayout
+
+            if appState.isQuickSwitcherOpen {
+                WorkspaceQuickSwitcher(appState: appState)
+            }
+        }
+        .background(ConchTheme.canvas)
+        .background(
+            WindowFullScreenReader(
+                isFullScreen: $isFullScreen.animation(ConchTheme.sidebarAnimation))
+        )
+        .ignoresSafeArea(.container, edges: .top)
+        .frame(minWidth: 780, minHeight: 500)
+    }
+
+    private var mainLayout: some View {
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 WorkspaceSidebar(appState: appState)
@@ -29,9 +46,7 @@ struct ContentView: View {
             .accessibilityHidden(!appState.isSidebarVisible)
 
             VStack(spacing: 0) {
-                Color.clear
-                    .frame(height: ConchTheme.headerHeight)
-                    .background(ConchTheme.canvas)
+                TabBarView(appState: appState, isFullScreen: isFullScreen)
 
                 ConchTheme.hairline.frame(height: 1)
 
@@ -50,12 +65,5 @@ struct ContentView: View {
             .frame(height: ConchTheme.headerHeight)
             .offset(x: toggleLeadingOffset)
         }
-        .background(ConchTheme.canvas)
-        .background(
-            WindowFullScreenReader(
-                isFullScreen: $isFullScreen.animation(ConchTheme.sidebarAnimation))
-        )
-        .ignoresSafeArea(.container, edges: .top)
-        .frame(minWidth: 780, minHeight: 500)
     }
 }

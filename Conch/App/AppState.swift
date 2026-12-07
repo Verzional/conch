@@ -10,13 +10,28 @@ final class AppState {
     var activeWorkspaceID: UUID?
     var isSidebarVisible: Bool = true
     var isDiffDrawerOpen: Bool = false
+    var isQuickSwitcherOpen: Bool = false
+    var config: ConchConfig
+
+    @ObservationIgnored private let userDefaults: UserDefaults
+    @ObservationIgnored private let configURL: URL
+    @ObservationIgnored private var configSaveTask: Task<Void, Never>?
 
     var activeWorkspace: Workspace? {
         workspaces.first { $0.id == activeWorkspaceID } ?? workspaces.first
     }
 
-    init() {
-        restoreWorkspaces()
+    init(
+        userDefaults: UserDefaults = .standard,
+        configURL: URL = ConchConfig.defaultURL,
+        loadPersistedWorkspaces: Bool = true
+    ) {
+        self.userDefaults = userDefaults
+        self.configURL = configURL
+        self.config = ConchConfig.load(from: configURL)
+        if loadPersistedWorkspaces {
+            restoreWorkspaces()
+        }
     }
 
     @discardableResult
@@ -28,7 +43,7 @@ final class AppState {
             return existing
         }
 
-        let workspace = Workspace(rootURL: standardized)
+        let workspace = makeWorkspace(rootURL: standardized)
         workspaces.append(workspace)
         activeWorkspaceID = workspace.id
         persistWorkspaces()
@@ -58,8 +73,52 @@ final class AppState {
         activeWorkspaceID = workspaces[nextIndex].id
     }
 
+    func selectWorkspace(at oneBasedIndex: Int) {
+        let index = oneBasedIndex - 1
+        guard workspaces.indices.contains(index) else { return }
+        activeWorkspaceID = workspaces[index].id
+    }
+
+    func updateConfig(_ newConfig: ConchConfig) {
+        var sanitized = newConfig
+        sanitized.fontSize = ConchConfig.clampedFontSize(newConfig.fontSize)
+        guard sanitized != config else { return }
+        config = sanitized
+
+        let url = configURL
+        let previous = configSaveTask
+        configSaveTask = Task.detached(priority: .utility) {
+            await previous?.value
+            try? sanitized.save(to: url)
+        }
+    }
+
+    func toggleQuickSwitcher() {
+        isQuickSwitcherOpen.toggle()
+    }
+
+    func newTabInActiveWorkspace() {
+        activeWorkspace?.addTab()
+    }
+
+    func closeActiveTab() {
+        guard let workspace = activeWorkspace, let tabID = workspace.activeTab?.id else { return }
+        workspace.closeTab(id: tabID)
+    }
+
+    func selectTabInActiveWorkspace(at oneBasedIndex: Int) {
+        activeWorkspace?.selectTab(at: oneBasedIndex)
+    }
+
+    private func makeWorkspace(rootURL: URL) -> Workspace {
+        if let recipe = WorkspaceRecipe.load(forWorkspaceAt: rootURL) {
+            return Workspace(rootURL: rootURL, tabs: recipe.makeTabs())
+        }
+        return Workspace(rootURL: rootURL)
+    }
+
     private func restoreWorkspaces() {
-        let paths = UserDefaults.standard.stringArray(forKey: Self.persistedPathsKey) ?? []
+        let paths = userDefaults.stringArray(forKey: Self.persistedPathsKey) ?? []
         let validURLs =
             paths
             .map { URL(fileURLWithPath: $0, isDirectory: true) }
@@ -67,17 +126,17 @@ final class AppState {
 
         if validURLs.isEmpty {
             let home = FileManager.default.homeDirectoryForCurrentUser
-            let fallback = Workspace(rootURL: home)
+            let fallback = makeWorkspace(rootURL: home)
             workspaces = [fallback]
             activeWorkspaceID = fallback.id
         } else {
-            workspaces = validURLs.map { Workspace(rootURL: $0) }
+            workspaces = validURLs.map { makeWorkspace(rootURL: $0) }
             activeWorkspaceID = workspaces.first?.id
         }
     }
 
     private func persistWorkspaces() {
         let paths = workspaces.map { $0.rootURL.path }
-        UserDefaults.standard.set(paths, forKey: Self.persistedPathsKey)
+        userDefaults.set(paths, forKey: Self.persistedPathsKey)
     }
 }

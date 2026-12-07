@@ -3,6 +3,10 @@ import GhosttyTerminal
 import SwiftUI
 
 final class ConchAppDelegate: NSObject, NSApplicationDelegate {
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSWindow.allowsAutomaticWindowTabbing = false
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
         TerminalFileStaging.removeAllFiles()
     }
@@ -27,6 +31,61 @@ struct ConchApp: App {
                 }
                 .keyboardShortcut("b", modifiers: .command)
             }
+
+            CommandGroup(replacing: .newItem) {
+                Button("New Tab") { appState.newTabInActiveWorkspace() }
+                    .keyboardShortcut("t", modifiers: .command)
+            }
+
+            CommandGroup(replacing: .saveItem) {
+                Button("Close Tab") { handleCloseShortcut() }
+                    .keyboardShortcut("w", modifiers: .command)
+            }
+
+            CommandMenu("Workspaces") {
+                Button("Quick Switcher...") { appState.toggleQuickSwitcher() }
+                    .keyboardShortcut("k", modifiers: .command)
+
+                Divider()
+
+                ForEach(1...9, id: \.self) { index in
+                    Button("Select Workspace \(index)") {
+                        appState.selectWorkspace(at: index)
+                    }
+                    .keyboardShortcut(
+                        KeyEquivalent(Character("\(index)")), modifiers: [.command, .shift]
+                    )
+                }
+
+                Divider()
+
+                Button("Toggle Diff Drawer") { appState.isDiffDrawerOpen.toggle() }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
+            }
+
+            CommandMenu("Tabs") {
+                ForEach(1...9, id: \.self) { index in
+                    Button("Select Tab \(index)") {
+                        appState.selectTabInActiveWorkspace(at: index)
+                    }
+                    .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: .command)
+                }
+            }
         }
+
+        Settings {
+            SettingsView(appState: appState)
+        }
+    }
+
+    private func handleCloseShortcut() {
+        if let keyWindow = NSApp.keyWindow,
+            keyWindow.identifier?.rawValue.contains("Settings") == true
+                || keyWindow.title == "Settings"
+        {
+            keyWindow.performClose(nil)
+            return
+        }
+        appState.closeActiveTab()
     }
 }
