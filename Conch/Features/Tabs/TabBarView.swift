@@ -34,6 +34,9 @@ struct TabBarView: View {
         .padding(.leading, leadingPadding)
         .padding(.trailing, 10)
         .frame(height: ConchTheme.headerHeight)
+        .background {
+            TitlebarDragRegion()
+        }
         .background(ConchTheme.canvas)
     }
 }

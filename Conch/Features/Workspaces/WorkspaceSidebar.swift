@@ -7,7 +7,7 @@ struct WorkspaceSidebar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Color.clear
+            TitlebarDragRegion()
                 .frame(height: ConchTheme.headerHeight)
 
             ConchTheme.hairline.frame(height: 1)
