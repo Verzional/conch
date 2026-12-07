@@ -3,6 +3,9 @@ import GhosttyTerminal
 import SwiftUI
 
 enum TerminalConfigAdapter {
+    nonisolated static let windowPaddingX: CGFloat = 10
+    nonisolated static let windowPaddingY: CGFloat = 8
+
     static func backgroundHex(for preset: ConchThemePreset) -> String {
         spec(for: preset).background
     }
@@ -45,8 +48,10 @@ enum TerminalConfigAdapter {
         TerminalConfiguration { builder in
             builder.withFontFamily(config.normalizedFontFamily)
             builder.withFontSize(Float(ConchConfig.clampedFontSize(config.fontSize)))
-            builder.withWindowPaddingX(10)
-            builder.withWindowPaddingY(8)
+            builder.withWindowPaddingX(Int(windowPaddingX))
+            builder.withWindowPaddingY(Int(windowPaddingY))
+            builder.withCustom("link-url", "true")
+            builder.withCustom("link-previews", "true")
         }
     }
 
