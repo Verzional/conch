@@ -53,7 +53,7 @@ struct ConchApp: App {
                         appState.selectWorkspace(at: index)
                     }
                     .keyboardShortcut(
-                        KeyEquivalent(Character("\(index)")), modifiers: [.command, .shift]
+                        KeyEquivalent(Character("\(index)")), modifiers: [.command, .option]
                     )
                 }
 

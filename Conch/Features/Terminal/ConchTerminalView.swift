@@ -9,7 +9,7 @@ nonisolated enum TerminalHostShortcuts {
     private static let digitCharacters: Set<String> = [
         "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
-    /// Hardware key codes for ANSI digits 1–9 (fallback when Shift translates characters to !@#$%^&*().)
+    /// Hardware key codes for ANSI digits 1–9 (fallback when Option translates characters to ¡™£¢∞§¶•ª.)
     private static let digitKeyCodes: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25]
 
     static func isHostShortcut(
@@ -24,9 +24,10 @@ nonisolated enum TerminalHostShortcuts {
         switch mods {
         case [.command]:
             return commandCharacters.contains(chars)
+        case [.command, .option]:
+            return digitCharacters.contains(chars) || digitKeyCodes.contains(keyCode)
         case [.command, .shift]:
-            return chars == "d" || digitCharacters.contains(chars)
-                || digitKeyCodes.contains(keyCode)
+            return chars == "d"
         default:
             return false
         }

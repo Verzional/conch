@@ -27,11 +27,11 @@ struct TerminalHostShortcutsTests {
 
     @Test func workspaceNumberChordsAreHostShortcuts() {
         for digit in 1...9 {
-            #expect(isHost("\(digit)", [.command, .shift]), "⌘⇧\(digit)")
+            #expect(isHost("\(digit)", [.command, .option]), "⌘⌥\(digit)")
         }
-        // Shift-translated symbols with ANSI digit key codes (e.g. ! with keyCode 18 for 1)
-        #expect(isHost("!", keyCode: 18, [.command, .shift]))
-        #expect(isHost("@", keyCode: 19, [.command, .shift]))
+        // Option-translated symbols with ANSI digit key codes (e.g. ¡ with keyCode 18 for 1)
+        #expect(isHost("¡", keyCode: 18, [.command, .option]))
+        #expect(isHost("™", keyCode: 19, [.command, .option]))
     }
 
     @Test func capsLockDoesNotBreakHostShortcuts() {
@@ -51,6 +51,8 @@ struct TerminalHostShortcutsTests {
         #expect(!isHost("", keyCode: 126, []))
         #expect(!isHost("", keyCode: 126, [.option]))
         #expect(!isHost("t", [.command, .option]))
+        #expect(!isHost("1", [.command, .shift]))
+        #expect(!isHost("!", keyCode: 18, [.command, .shift]))
     }
 
     @Test func missingCharactersAreNotHostShortcuts() {
