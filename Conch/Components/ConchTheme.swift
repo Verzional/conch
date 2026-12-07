@@ -18,6 +18,9 @@ enum ConchTheme {
     static let headerHeight: CGFloat = 32
     static let sidebarWidth: CGFloat = 224
     static let collapsedTabLeadingPadding: CGFloat = 108
+    static let collapsedTabFullScreenLeadingPadding: CGFloat = 42
+    static let tabMinWidth: CGFloat = 84
+    static let tabMaxWidth: CGFloat = 170
 
     static let sidebarAnimation: Animation = .snappy(duration: 0.22, extraBounce: 0)
 }
