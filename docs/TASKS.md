@@ -7,14 +7,14 @@
 
 ## Kanban Overview
 
-| Phase       | Focus                                        | Status | Tasks | Exit Gate                                                            |
-| :---------- | :------------------------------------------- | :----- | :---: | :------------------------------------------------------------------- |
-| **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green    |
-| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, `.conch.toml`, & `⌘,` Settings work         |
-| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work            |
-| **Phase 3** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly   |
-| **Phase 4** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow          |
-| **Phase 5** | Warp-Style Bottom Prompt & Autocomplete      | `TODO` | 0 / 4 | Cursor-anchored `NSPanel` + bottom-pinned flow auto-suppress on TUIs |
+| Phase       | Focus                                        | Status | Tasks | Exit Gate                                                          |
+| :---------- | :------------------------------------------- | :----- | :---: | :----------------------------------------------------------------- |
+| **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green  |
+| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, `.conch.toml`, & `⌘,` Settings work      |
+| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work          |
+| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `TODO` | 0 / 4 | Native bottom input bar + autocomplete auto-suppress on TUIs       |
+| **Phase 4** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly |
+| **Phase 5** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow        |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
 
@@ -78,7 +78,7 @@ Goal: Unlock fast navigation from terminal output to browser/editor and one-keys
 - [x] **P2-01 — Link & File Path Resolver (`Conch/Features/Terminal/LinkResolver.swift`)**
   - Hook `TerminalViewState.onOpenURL` for native OSC 8 links.
   - Route `http(s)://...` to `NSWorkspace.shared.open`.
-  - Resolve relative/absolute `path/to/file:line:col` against the tab's live working directory (OSC 7) and route to `MiniEditorDrawer` (with external editor fallback until Phase 4).
+  - Resolve relative/absolute `path/to/file:line:col` against the tab's live working directory (OSC 7) and route to `MiniEditorDrawer` (with external editor fallback until Phase 5).
 
 - [x] **P2-02 — Calm `Cmd`-Hold Affordance**
   - Ensure URLs and file paths render as plain, un-underlined text by default and only reveal underlines/pointer affordances while `⌘` is held and hovered.
@@ -92,62 +92,63 @@ Goal: Unlock fast navigation from terminal output to browser/editor and one-keys
 
 ---
 
-## Phase 3: Git Workspace Watcher & Unstaged Popover (`TODO`)
+## Phase 3: Warp-Style Native Bottom Input Bar & Autocomplete (`TODO`)
+
+Goal: Layer on a dedicated native SwiftUI bottom input bar docked beneath `TerminalSurfaceView` and an upward-anchored autocomplete popover that auto-suppresses on interactive TUIs and `Agent` / `Server` tabs.
+
+- [ ] **P3-01 — Native Bottom Input Bar (`Conch/Features/Terminal/`)**
+  - Dock a SwiftUI input bar beneath `TerminalSurfaceView` separated by a 1pt `ConchTheme.hairline`, showing the active folder/cwd + `>` chevron and monospaced command input in `ConchTheme` calm monochrome styling.
+  - Submit commands to the live PTY via `GhosttyTerminal` 2.2's `paste(text:)` + `sendKey(_:)`.
+
+- [ ] **P3-02 — TUI & Tab-Kind Auto-Suppression**
+  - Automatically hand off / hide into raw PTY passthrough whenever a foreground command or interactive TUI (`antigravity`, `vim`, `htop`, `fzf`) is active, and keep hidden on `Agent` / `Server` tabs.
+
+- [ ] **P3-03 — Completion Engine (`Conch/Features/Autocomplete/CompletionEngine.swift`)**
+  - Build off-`@MainActor` actor merging `~/.zsh_history`, local filesystem paths relative to live `pwd`, and curated `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`).
+
+- [ ] **P3-04 — Upward Autocomplete Popover (`Conch/Features/Autocomplete/AutocompletePanel.swift`)**
+  - Build upward-anchored autocomplete popover above the input bar with `↑`/`↓` navigation, `Tab`/`Enter` acceptance, and `Esc` dismissal.
+  - **Verify:** Normal shell commands submit cleanly from the bottom input bar while `vim`/`htop`/`antigravity` run in full-screen raw passthrough with zero interference.
+
+---
+
+## Phase 4: Git Workspace Watcher & Unstaged Popover (`TODO`)
 
 Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surface line deltas in the sidebar, and expose a quick unstaged file list in the tab bar.
 
-- [ ] **P3-01 — `FSEvents` Watcher Actor (`Conch/Features/Workspaces/WorkspaceWatcher.swift`)**
+- [ ] **P4-01 — `FSEvents` Watcher Actor (`Conch/Features/Workspaces/WorkspaceWatcher.swift`)**
   - Implement off-`@MainActor` Swift `actor` attaching an `FSEvents` stream per workspace root with debouncing and ignore filters (`.git/`, `node_modules/`, `DerivedData/`, `target/`, `dist/`).
 
-- [ ] **P3-02 — Background Git Status & Diff Engine (`WorkspaceWatcher.swift`)**
+- [ ] **P4-02 — Background Git Status & Diff Engine (`WorkspaceWatcher.swift`)**
   - Run background `git rev-parse --abbrev-ref HEAD`, `git status --porcelain`, and `git diff --numstat`.
   - Publish `gitBranch`, `linesAdded`, `linesRemoved`, and unstaged file list back to `Workspace` on `@MainActor` (keep `gitBranch = nil` for non-Git directories so Line 2 stays omitted).
 
-- [ ] **P3-03 — Real Git Actions (`WorkspaceWatcher.swift`)**
+- [ ] **P4-03 — Real Git Actions (`WorkspaceWatcher.swift`)**
   - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
 
-- [ ] **P3-04 — Unstaged Changes Popover (`⌘⇧D`) (`Conch/Features/Tabs/TabBarView.swift`)**
+- [ ] **P4-04 — Unstaged Changes Popover (`⌘⇧D`) (`Conch/Features/Tabs/TabBarView.swift`)**
   - Wire clicking the `± N` pill (or pressing `⌘⇧D`) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats; clicking a file opens `MiniEditorDrawer`.
   - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
 
 ---
 
-## Phase 4: Mini Editor Drawer (Vite + CodeMirror 6) (`TODO`)
+## Phase 5: Mini Editor Drawer (Vite + CodeMirror 6) (`TODO`)
 
 Goal: Ship the floating, zero-reflow CodeMirror 6 diff & edit drawer powered by a clean standalone Vite + TypeScript bundle inside a persistent `WKWebView`.
 
-- [ ] **P4-01 — Clean `mini-editor/` Bundle (`mini-editor/`)**
+- [ ] **P5-01 — Clean `mini-editor/` Bundle (`mini-editor/`)**
   - Scaffold Vite + TypeScript + CodeMirror 6 (`@codemirror/merge` unified diff view) outside the Xcode source tree.
   - Match Conch `#111216` dark theme, add `Diff | Edit` mode toggle, line-wrap toggle, and changed-file sub-tabs.
 
-- [ ] **P4-02 — Typed WebView Bridge (`Conch/Features/DiffDrawer/EditorWebBridge.swift`)**
+- [ ] **P5-02 — Typed WebView Bridge (`Conch/Features/DiffDrawer/EditorWebBridge.swift`)**
   - Implement `WKScriptMessageHandler` bridging `openDiff(path, original, modified, line)` (Swift -> JS) and `saveFile(path, content)`, `revertFile(path)`, `stageFile(path)` (JS -> Swift).
 
-- [ ] **P4-03 — Floating `MiniEditorDrawer` (`Conch/Features/DiffDrawer/MiniEditorDrawer.swift`)**
+- [ ] **P5-03 — Floating `MiniEditorDrawer` (`Conch/Features/DiffDrawer/MiniEditorDrawer.swift`)**
   - Mount inside a right-side `ZStack` overlay (~55% width, subtle left shadow, `Esc` to close) so opening/closing **never** triggers a PTY `SIGWINCH` resize.
   - Keep the `WKWebView` warm in memory across open/close cycles.
 
-- [ ] **P4-04 — Real Disk & Git Footer Semantics**
+- [ ] **P5-04 — Real Disk & Git Footer Semantics**
   - Wire `Revert` (`git checkout --`), `Stage` (`git add`), and `Save ⌘S` (disabled/dimmed unless unsaved manual edits exist in `Edit` mode).
 
-- [ ] **P4-05 — Focus Hygiene & Phase 4 Gatekeeper**
+- [ ] **P5-05 — Focus Hygiene & Phase 5 Gatekeeper**
   - **Verify:** `⌘S`, `Esc`, and text selection inside `WKWebView` work cleanly without fighting Ghostty's responder chain, and opening/closing the drawer causes zero terminal reflow.
-
----
-
-## Phase 5: Warp-Style Bottom Prompt & Autocomplete (`TODO`)
-
-Goal: Layer on Warp-style bottom-pinned prompt ergonomics and a cursor-anchored autocomplete popover that stays completely out of the way of interactive TUIs.
-
-- [ ] **P5-01 — Completion Engine (`Conch/Features/Autocomplete/CompletionEngine.swift`)**
-  - Build off-`@MainActor` actor merging `~/.zsh_history`, local filesystem paths relative to live `pwd`, and curated `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`).
-
-- [ ] **P5-02 — Floating Autocomplete `NSPanel` (`Conch/Features/Autocomplete/AutocompletePanel.swift`)**
-  - Build borderless, non-activating `NSPanel` anchored upward above the prompt cursor with `↑`/`↓` navigation, `Tab`/`Enter` acceptance, and `Esc` dismissal.
-
-- [ ] **P5-03 — TUI & Drawer Auto-Suppression**
-  - Automatically hide/suppress the autocomplete panel whenever an alternate-screen TUI (`vim`, `htop`, `fzf`) is active or when `MiniEditorDrawer` opens/takes focus.
-
-- [ ] **P5-04 — Bottom-Pinned Prompt Flow (`Conch/Features/Terminal/`)**
-  - Implement bottom-pinned prompt mode for `Shell` and `Agent` tabs using `GhosttyTerminal` 2.2's `sendKey(_:)` and `paste(text:)` APIs, dropping automatically into raw passthrough on alternate-screen TUIs.
-  - **Verify:** Normal shell & Agent prompts stay anchored at the bottom while `vim`/`htop` render full-screen with zero interference.

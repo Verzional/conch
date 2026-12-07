@@ -100,7 +100,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
     - **Stage:** Stages file into Git index (`git add <file>`) and removes it from the unstaged review queue.
     - **Save `⌘S`:** Disabled/dimmed unless the user has made manual unsaved edits in `Edit` mode.
 
-### 4.5 Warp-Style Autocomplete & Bottom-Pinned Flow (Pass 3)
+### 4.5 Warp-Style Native Bottom Input Bar & Autocomplete (Phase 3)
 
 - **Bottom-Pinned Input & Bottom-Up Output:** In `Shell` and `Agent` tabs, anchor the prompt at the bottom and stack output upward so the user's focal point stays fixed. Automatically drop into raw full-screen passthrough when an alternate-screen TUI (`vim`, `htop`, `fzf`) is active.
 - **Floating Autocomplete Popover:** Borderless, non-activating `NSPanel` anchored **upward** above the prompt cursor. Merges three fast sources: `~/.zsh_history`, local filesystem paths relative to live `pwd`, and a curated set of `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`). Automatically dismissed when the Mini Editor Drawer opens or takes focus.
@@ -152,5 +152,5 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - **Phase 0 (Completed):** Swift 6 + `libghostty-spm` (2.2.20) live PTY, `@Observable` core models, persistent multi-workspace `TerminalHostView`, animated `WorkspaceSidebar` with full-screen-aware toggle, VSA folder structure.
 - **Phase 1 (Completed):** Shrinking `TabBarView` + keyboard shortcuts (`⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`/`⌘K`/`⌘,`), `.conch.toml` & `~/.config/conch/config.toml` + `SettingsView`, `ConchTerminalView` host-shortcut routing.
 - **Phase 2 (Completed):** `Cmd + Click` link/file resolution (`LinkResolver`) + calm `⌘`-hold affordance + `⌘⇧C` OSC 133 block copy (`TerminalBlockExtractor`).
-- **Phase 3–4 (Pass 2):** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`), `± N` unstaged popover, fresh Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.
-- **Phase 5 (Pass 3):** Warp-style bottom-pinned prompt mode + cursor-anchored autocomplete `NSPanel`.
+- **Phase 3 (Next):** Warp-style native bottom input bar + upward-anchored autocomplete popover.
+- **Phase 4–5:** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`), `± N` unstaged popover, and Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.

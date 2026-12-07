@@ -57,12 +57,12 @@ Conch/                                  # Outer Git repository root
     │   │   └── WorkspaceWatcher.swift  # (Planned) FSEvents + background git status/diff actor
     │   ├── Tabs/                       # (Planned - Commit 4)
     │   │   └── TabBarView.swift        # Shrinking tabs, + button, ± N diff pill & popover
-    │   ├── DiffDrawer/                 # (Planned - Pass 2)
+    │   ├── DiffDrawer/                 # (Planned - Phase 5)
     │   │   ├── MiniEditorDrawer.swift  # Floating ZStack WKWebView overlay
     │   │   └── EditorWebBridge.swift   # Typed WKScriptMessageHandler (openDiff, save, revert, stage)
     │   ├── Settings/                   # (Planned - Commit 5)
     │   │   └── SettingsView.swift      # Minimal ⌘, settings sheet
-    │   └── Autocomplete/               # (Planned - Pass 3)
+    │   └── Autocomplete/               # (Planned - Phase 3)
     │       ├── AutocompletePanel.swift # Borderless non-activating NSPanel
     │       └── CompletionEngine.swift  # zsh history + live pwd + withfig JSON specs
     ├── Components/                     # Shared UI primitives used by 2+ slices
@@ -114,7 +114,7 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 
 ### 4.5 GhosttyTerminal 2.2+ Programmatic Input
 
-- When implementing Pass 3 (bottom-pinned input / autocomplete acceptance), note that `GhosttyTerminal` 2.2 removed `sendText`. Use `sendKey(_:)` for keystrokes and `paste(text:)` for text insertion.
+- When implementing Phase 3 (native bottom input bar / autocomplete acceptance), note that `GhosttyTerminal` 2.2 removed `sendText`. Use `sendKey(_:)` for keystrokes and `paste(text:)` for text insertion.
 
 ---
 
@@ -129,5 +129,6 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 |   ✅   |   3.5   | `refactor(structure)` | Adopted VSA layout (`App/`, `Core/`, `Features/`, `Components/`, `Utilities/`) & extracted `IconButton`    |
 |   ✅   | Phase 1 | `feat(tabs/config)`   | `TabBarView`, `TabBarLayout`, `ConchConfig`, `SettingsView`, `WorkspaceQuickSwitcher`, `ConchTerminalView` |
 |   ✅   | Phase 2 | `feat(links)`         | `onOpenURL` + `Cmd + Click` resolution + `⌘⇧C` OSC 133 block copy                                          |
-|   🔜   |   7–9   | `Pass 2`              | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` popover, Vite + CodeMirror 6 `DiffDrawer`                   |
-|   🔜   |   10+   | `Pass 3`              | Bottom-pinned prompt flow + cursor-anchored `Autocomplete` `NSPanel`                                       |
+|   🔜   | Phase 3 | `feat(autocomplete)`  | Native bottom input bar + upward-anchored `Autocomplete` popover                                           |
+|   🔜   | Phase 4 | `feat(git)`           | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` unstaged changes popover                                    |
+|   🔜   | Phase 5 | `feat(editor)`        | Vite + CodeMirror 6 `mini-editor/` inside floating `WKWebView` `DiffDrawer`                                |
