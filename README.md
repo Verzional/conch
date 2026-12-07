@@ -66,7 +66,7 @@ kind = "shell"
 | :--- | :--- |
 | `⌘T` / `⌘W` | New tab / Close active tab |
 | `⌘1` – `⌘9` | Switch to tab 1–9 in active workspace |
-| `⌘⇧1` – `⌘⇧9` | Switch to workspace 1–9 |
+| `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9 |
 | `⌘K` | Workspace Quick Switcher |
 | `⌘B` | Toggle Workspace Sidebar |
 | `⌘,` | Open Settings |

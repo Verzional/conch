@@ -32,6 +32,6 @@ UI invariants for **Conch**. Full visual spec: `docs/PRD.md` section 3. Tokens: 
 
 ## 5. Keyboard-First Ergonomics
 
-- Preserve canonical shortcuts: `⌘T`, `⌘W` (closes tab, not window), `⌘1-9`, `⌘⌥↑/↓`, `⌘K`, `⌘B`, `⌘⇧D`, `⌘⇧C`, `⌘,`, `⌘S`, `Esc`.
+- Preserve canonical shortcuts: `⌘T`, `⌘W` (closes tab, not window), `⌘1-9`, `⌘⌥1-9`, `⌘K`, `⌘B`, `⌘⇧D`, `⌘⇧C`, `⌘,`, `⌘S`, `Esc`.
 - URLs and file paths stay plain and un-underlined until `⌘` is held and hovered.
 - Floating overlays (`MiniEditorDrawer`, `AutocompletePanel`) must respect responder-chain focus hygiene and dismiss on `Esc` or alternate-screen TUI entry.

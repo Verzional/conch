@@ -136,7 +136,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 | :------------ | :------------------------------------------------- |
 | `⌘T` / `⌘W`   | New tab / Close active tab                         |
 | `⌘1` – `⌘9`   | Switch to tab 1–9 in active workspace              |
-| `⌘⇧1` – `⌘⇧9` | Switch to workspace 1–9                            |
+| `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9                            |
 | `⌘K`          | Workspace Quick Switcher                           |
 | `⌘B`          | Toggle Workspace Sidebar                           |
 | `⌘⇧D`         | Toggle Mini Editor Diff Drawer / Unstaged popover  |
@@ -150,7 +150,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 ## 7. Delivery Roadmap
 
 - **Phase 0 (Completed):** Swift 6 + `libghostty-spm` (2.2.20) live PTY, `@Observable` core models, persistent multi-workspace `TerminalHostView`, animated `WorkspaceSidebar` with full-screen-aware toggle, VSA folder structure.
-- **Phase 1 (Completed):** Shrinking `TabBarView` + keyboard shortcuts (`⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`/`⌘K`/`⌘,`), `.conch.toml` & `~/.config/conch/config.toml` + `SettingsView`, `ConchTerminalView` host-shortcut routing.
+- **Phase 1 (Completed):** Shrinking `TabBarView` + keyboard shortcuts (`⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`/`⌘K`/`⌘,`), `.conch.toml` & `~/.config/conch/config.toml` + `SettingsView`, `ConchTerminalView` host-shortcut routing.
 - **Phase 2 (Next):** `Cmd + Click` link/file resolution + `⌘⇧C` OSC 133 block copy.
 - **Phase 3–4 (Pass 2):** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`), `± N` unstaged popover, fresh Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.
 - **Phase 5 (Pass 3):** Warp-style bottom-pinned prompt mode + cursor-anchored autocomplete `NSPanel`.

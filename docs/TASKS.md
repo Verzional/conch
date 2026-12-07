@@ -10,7 +10,7 @@
 | Phase       | Focus                                        | Status | Tasks | Exit Gate                                                            |
 | :---------- | :------------------------------------------- | :----- | :---: | :------------------------------------------------------------------- |
 | **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green    |
-| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`, `.conch.toml`, & `⌘,` Settings work         |
+| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, `.conch.toml`, & `⌘,` Settings work         |
 | **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `TODO` | 0 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work            |
 | **Phase 3** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly   |
 | **Phase 4** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow          |
@@ -56,7 +56,7 @@ Goal: Complete the daily-driver multi-tab workspace shell with content-hugging s
   - Replace the top header placeholder with `TabBarView(appState: appState, isFullScreen: isFullScreen)`.
 
 - [x] **P1-03 — Core Keyboard Shortcuts (`Conch/App/ConchApp.swift`)**
-  - Bind `⌘T` (New Tab), `⌘W` (Close active tab without closing window), `⌘1`–`⌘9` (Select tab in active workspace), and `⌘⌥↑` / `⌘⌥↓` (Previous / Next workspace).
+  - Bind `⌘T` (New Tab), `⌘W` (Close active tab without closing window), `⌘1`–`⌘9` (Select tab in active workspace), and `⌘⌥1`–`⌘⌥9` (Select workspace 1–9).
 
 - [x] **P1-04 — Workspace Quick Switcher (`⌘K`)**
   - Add minimal floating `⌘K` overlay to filter and jump between open workspaces without leaving the keyboard.
@@ -67,7 +67,7 @@ Goal: Complete the daily-driver multi-tab workspace shell with content-hugging s
 
 - [x] **P1-06 — Minimal Settings Sheet (`Conch/Features/Settings/SettingsView.swift`)**
   - Bind `⌘,` via SwiftUI `Settings` scene / macOS menu bar (zero Settings button in sidebar) for font, theme preset, default shell, and external editor.
-  - **Verify:** `⌘B` green, `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`/`⌘,` all work, and `.conch.toml` spawns `Agent`, `Server`, `Shell` cleanly.
+  - **Verify:** `⌘B` green, `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`/`⌘,` all work, and `.conch.toml` spawns `Agent`, `Server`, `Shell` cleanly.
 
 ---
 
