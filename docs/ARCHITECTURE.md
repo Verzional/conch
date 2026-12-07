@@ -25,10 +25,15 @@ Conch uses **Vertical Slice Architecture (VSA)** for code organization and **Mod
 
 ```text
 Conch/                                  # Outer Git repository root
+├── AGENTS.md
+├── CHANGELOG.md
+├── README.md
 ├── .gitignore                          # Ignores xcuserdata/, DerivedData/, mini-editor/node_modules & dist/
+├── scripts/                            # verify.sh, install-hooks.sh, changelog.sh
 ├── docs/                               # Outside Xcode target (never bundled into Conch.app)
 │   ├── PRD.md
-│   └── ARCHITECTURE.md
+│   ├── ARCHITECTURE.md
+│   └── TASKS.md
 ├── mini-editor/                        # Outside Xcode target; built via Vite/pnpm, dist/ copied on build
 ├── Conch.xcodeproj
 └── Conch/                              # Xcode app target (filesystem-synchronized)
@@ -113,8 +118,7 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 | ✅ | 2 | `feat(terminal)` | `TerminalLeafView`, `TerminalHostView`, hidden titlebar, `applicationWillTerminate` cleanup |
 | ✅ | 3 | `feat(ui)` | Animated `WorkspaceSidebar`, `WindowFullScreenReader`, synced GPU-offset toggle, 40ms resize throttle |
 | ✅ | 3.5 | `refactor(structure)` | Adopted VSA layout (`App/`, `Core/`, `Features/`, `Components/`, `Utilities/`) & extracted `IconButton` |
-| 🔜 | 4 | `feat(tabs)` | `Features/Tabs/TabBarView.swift` (shrinking tabs, `+`, `± N` pill) + `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓` |
-| 🔜 | 5 | `feat(config)` | `Core/ConchConfig.swift` (`.conch.toml` + `~/.config/conch/config.toml`) + `Features/Settings/` (`⌘,`) |
-| 🔜 | 6 | `feat(links)` | `onOpenURL` + `Cmd + Click` resolution + `⌘⇧C` OSC 133 block copy |
+| ✅ | Phase 1 | `feat(tabs/config)` | `TabBarView`, `TabBarLayout`, `ConchConfig`, `SettingsView`, `WorkspaceQuickSwitcher`, `ConchTerminalView` |
+| 🔜 | Phase 2 | `feat(links)` | `onOpenURL` + `Cmd + Click` resolution + `⌘⇧C` OSC 133 block copy |
 | 🔜 | 7–9 | `Pass 2` | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` popover, Vite + CodeMirror 6 `DiffDrawer` |
 | 🔜 | 10+ | `Pass 3` | Bottom-pinned prompt flow + cursor-anchored `Autocomplete` `NSPanel` |

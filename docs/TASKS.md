@@ -10,7 +10,7 @@
 | Phase | Focus | Status | Tasks | Exit Gate |
 | :--- | :--- | :--- | :---: | :--- |
 | **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green |
-| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config | `TODO` | 0 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`, `.conch.toml`, & `⌘,` Settings work |
+| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`, `.conch.toml`, & `⌘,` Settings work |
 | **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy | `TODO` | 0 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work |
 | **Phase 3** | Git Workspace Watcher & Unstaged Popover | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly |
 | **Phase 4** | Mini Editor Drawer (Vite + CodeMirror 6) | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow |
@@ -41,31 +41,31 @@ Goal: Establish the native macOS Swift 6 + `libghostty-spm` (`2.2.20`) baseline,
 
 ---
 
-## Phase 1: Shrinking Tab Bar, Shortcuts & Config (`TODO`)
+## Phase 1: Shrinking Tab Bar, Shortcuts & Config (`DONE`)
 
 Goal: Complete the daily-driver multi-tab workspace shell with content-hugging shrinking tabs, full keyboard navigation, `.conch.toml` auto-spawning, and minimal `⌘,` Settings.
 
-- [ ] **P1-01 — Shrinking Tab Bar (`Conch/Features/Tabs/TabBarView.swift`)**
+- [x] **P1-01 — Shrinking Tab Bar (`Conch/Features/Tabs/TabBarView.swift`)**
   - Build content-hugging shrinkable tabs (`min-width: 84pt`, `max-width: 170pt`) with `+` tucked immediately after the last tab.
   - Shift leading padding cleanly when sidebar is collapsed (`108pt` windowed, `42pt` full screen).
   - Hide `⌘1–9` hint labels first when crowded; fall back to invisible horizontal scroll + right-edge fade mask only on `min-width` overflow (zero visible scrollbar).
   - Use monochrome tab icons (`sparkles`, `server.rack`, `terminal`); tint `ConchTheme.errorRose` only when `tab.hasError == true`.
   - Anchor far-right `± N` diff pill (hidden when `workspace.unstagedFileCount == 0`).
 
-- [ ] **P1-02 — Wire Tab Bar into Root Layout (`Conch/App/ContentView.swift`)**
+- [x] **P1-02 — Wire Tab Bar into Root Layout (`Conch/App/ContentView.swift`)**
   - Replace the top header placeholder with `TabBarView(appState: appState, isFullScreen: isFullScreen)`.
 
-- [ ] **P1-03 — Core Keyboard Shortcuts (`Conch/App/ConchApp.swift`)**
+- [x] **P1-03 — Core Keyboard Shortcuts (`Conch/App/ConchApp.swift`)**
   - Bind `⌘T` (New Tab), `⌘W` (Close active tab without closing window), `⌘1`–`⌘9` (Select tab in active workspace), and `⌘⌥↑` / `⌘⌥↓` (Previous / Next workspace).
 
-- [ ] **P1-04 — Workspace Quick Switcher (`⌘K`)**
+- [x] **P1-04 — Workspace Quick Switcher (`⌘K`)**
   - Add minimal floating `⌘K` overlay to filter and jump between open workspaces without leaving the keyboard.
 
-- [ ] **P1-05 — Global Config & `.conch.toml` Recipes (`Conch/Core/ConchConfig.swift`)**
+- [x] **P1-05 — Global Config & `.conch.toml` Recipes (`Conch/Core/ConchConfig.swift`)**
   - Parse optional `~/.config/conch/config.toml` (font family/size, theme preset, default shell, external editor) and match Ghostty surface background to `#111216` by default.
   - Parse optional repo-root `.conch.toml` (`[[tabs]] name, kind, cmd`) to auto-spawn project tabs when adding/restoring a workspace.
 
-- [ ] **P1-06 — Minimal Settings Sheet (`Conch/Features/Settings/SettingsView.swift`)**
+- [x] **P1-06 — Minimal Settings Sheet (`Conch/Features/Settings/SettingsView.swift`)**
   - Bind `⌘,` via SwiftUI `Settings` scene / macOS menu bar (zero Settings button in sidebar) for font, theme preset, default shell, and external editor.
   - **Verify:** `⌘B` green, `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`/`⌘,` all work, and `.conch.toml` spawns `Agent`, `Server`, `Shell` cleanly.
 
