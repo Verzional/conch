@@ -23,6 +23,6 @@ struct TerminalHostView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(ConchTheme.canvas)
+        .background(TerminalConfigAdapter.backgroundColor(for: appState.config))
     }
 }

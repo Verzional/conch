@@ -16,7 +16,11 @@ struct TabBarView: View {
         HStack(spacing: 8) {
             if let workspace = appState.activeWorkspace {
                 GeometryReader { proxy in
-                    TabStrip(workspace: workspace, availableWidth: proxy.size.width)
+                    TabStrip(
+                        workspace: workspace,
+                        availableWidth: proxy.size.width,
+                        onAddTab: { appState.addTab(to: workspace) }
+                    )
                         .id(workspace.id)
                         .frame(
                             width: proxy.size.width, height: proxy.size.height, alignment: .leading)
@@ -46,6 +50,7 @@ struct TabBarView: View {
 private struct TabStrip: View {
     let workspace: Workspace
     let availableWidth: CGFloat
+    let onAddTab: () -> Void
 
     @Namespace private var activeTabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -83,9 +88,7 @@ private struct TabStrip: View {
                 }
             }
 
-            IconButton(symbol: "plus", help: "New Tab (⌘T)") {
-                workspace.addTab()
-            }
+            IconButton(symbol: "plus", help: "New Tab (⌘T)", action: onAddTab)
 
             if !layout.isOverflowing {
                 Spacer(minLength: 0)

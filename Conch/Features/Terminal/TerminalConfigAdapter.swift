@@ -1,6 +1,41 @@
+import AppKit
 import GhosttyTerminal
+import SwiftUI
 
 enum TerminalConfigAdapter {
+    static func backgroundHex(for preset: ConchThemePreset) -> String {
+        spec(for: preset).background
+    }
+
+    static func backgroundRGB(for preset: ConchThemePreset) -> (red: Double, green: Double, blue: Double) {
+        rgb(fromHex: spec(for: preset).background)
+    }
+
+    static func backgroundColor(for config: ConchConfig) -> Color {
+        let components = backgroundRGB(for: config.theme)
+        return Color(
+            .sRGB,
+            red: components.red,
+            green: components.green,
+            blue: components.blue,
+            opacity: 1
+        )
+    }
+
+    static func backgroundNSColor(for config: ConchConfig) -> NSColor {
+        let components = backgroundRGB(for: config.theme)
+        return NSColor(
+            srgbRed: components.red,
+            green: components.green,
+            blue: components.blue,
+            alpha: 1
+        )
+    }
+
+    static func backgroundCGColor(for config: ConchConfig) -> CGColor {
+        backgroundNSColor(for: config).cgColor
+    }
+
     static func terminalTheme(for config: ConchConfig) -> TerminalTheme {
         let palette = paletteConfiguration(for: config.theme)
         return TerminalTheme(light: palette, dark: palette)
@@ -15,8 +50,7 @@ enum TerminalConfigAdapter {
         }
     }
 
-    private static func paletteConfiguration(for preset: ConchThemePreset) -> TerminalConfiguration
-    {
+    private static func paletteConfiguration(for preset: ConchThemePreset) -> TerminalConfiguration {
         let spec = spec(for: preset)
         return TerminalConfiguration { builder in
             builder.withBackground(spec.background)
@@ -27,6 +61,17 @@ enum TerminalConfigAdapter {
                 builder.withPalette(index, color: "#\(color)")
             }
         }
+    }
+
+    private static func rgb(fromHex hex: String) -> (red: Double, green: Double, blue: Double) {
+        let cleaned = hex.trimmingCharacters(in: CharacterSet(charactersIn: "#"))
+        guard cleaned.count == 6, let value = UInt32(cleaned, radix: 16) else {
+            return (17.0 / 255.0, 18.0 / 255.0, 22.0 / 255.0)
+        }
+        let red = Double((value >> 16) & 0xFF) / 255.0
+        let green = Double((value >> 8) & 0xFF) / 255.0
+        let blue = Double(value & 0xFF) / 255.0
+        return (red, green, blue)
     }
 
     private struct ThemeSpec {

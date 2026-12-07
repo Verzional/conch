@@ -29,6 +29,10 @@ struct ContentView: View {
             WindowFullScreenReader(
                 isFullScreen: $isFullScreen.animation(ConchTheme.sidebarAnimation))
         )
+        .background(
+            WindowBackgroundSync(
+                backgroundColor: TerminalConfigAdapter.backgroundNSColor(for: appState.config))
+        )
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 780, minHeight: 500)
     }

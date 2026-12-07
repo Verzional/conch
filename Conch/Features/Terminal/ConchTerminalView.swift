@@ -34,8 +34,42 @@ nonisolated enum TerminalHostShortcuts {
     }
 }
 
-/// Terminal surface view that lets Conch's menu-bar shortcuts through before Ghostty's own bindings.
+/// Terminal surface view that paints the active theme background before Metal's first frame
+/// and lets Conch's menu-bar shortcuts through before Ghostty's own bindings.
+@MainActor
 final class ConchTerminalView: TerminalView {
+    private var themeBackgroundColor: CGColor
+
+    init(frame: NSRect, backgroundColor: CGColor) {
+        self.themeBackgroundColor = backgroundColor
+        super.init(frame: frame)
+        wantsLayer = true
+        applyLayerBackgroundColor()
+    }
+
+    override init(frame: NSRect) {
+        self.themeBackgroundColor = TerminalConfigAdapter.backgroundCGColor(for: .default)
+        super.init(frame: frame)
+        wantsLayer = true
+        applyLayerBackgroundColor()
+    }
+
+    func setThemeBackgroundColor(_ color: CGColor) {
+        themeBackgroundColor = color
+        applyLayerBackgroundColor()
+    }
+
+    override func viewDidMoveToWindow() {
+        applyLayerBackgroundColor()
+        super.viewDidMoveToWindow()
+        applyLayerBackgroundColor()
+    }
+
+    override func updateLayer() {
+        super.updateLayer()
+        applyLayerBackgroundColor()
+    }
+
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
         if TerminalHostShortcuts.isHostShortcut(
@@ -46,5 +80,9 @@ final class ConchTerminalView: TerminalView {
             return false
         }
         return super.performKeyEquivalent(with: event)
+    }
+
+    private func applyLayerBackgroundColor() {
+        layer?.backgroundColor = themeBackgroundColor
     }
 }

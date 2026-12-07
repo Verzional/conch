@@ -43,7 +43,7 @@ final class AppState {
             return existing
         }
 
-        let workspace = makeWorkspace(rootURL: standardized)
+        let workspace = makeWorkspace(rootURL: standardized, isActiveWorkspace: true)
         workspaces.append(workspace)
         activeWorkspaceID = workspace.id
         persistWorkspaces()
@@ -97,8 +97,26 @@ final class AppState {
         isQuickSwitcherOpen.toggle()
     }
 
+    @discardableResult
+    func addTab(
+        to workspace: Workspace,
+        name: String? = nil,
+        kind: TerminalTab.Kind = .shell,
+        command: String? = nil
+    ) -> TerminalTab {
+        let tab = workspace.addTab(name: name, kind: kind, command: command)
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: tab,
+            workingDirectory: workspace.rootURL,
+            config: config,
+            isActive: workspace.id == activeWorkspace?.id
+        )
+        return tab
+    }
+
     func newTabInActiveWorkspace() {
-        activeWorkspace?.addTab()
+        guard let workspace = activeWorkspace else { return }
+        addTab(to: workspace)
     }
 
     func closeActiveTab() {
@@ -110,11 +128,23 @@ final class AppState {
         activeWorkspace?.selectTab(at: oneBasedIndex)
     }
 
-    private func makeWorkspace(rootURL: URL) -> Workspace {
+    private func makeWorkspace(rootURL: URL, isActiveWorkspace: Bool) -> Workspace {
+        let workspace: Workspace
         if let recipe = WorkspaceRecipe.load(forWorkspaceAt: rootURL) {
-            return Workspace(rootURL: rootURL, tabs: recipe.makeTabs())
+            workspace = Workspace(rootURL: rootURL, tabs: recipe.makeTabs())
+        } else {
+            workspace = Workspace(rootURL: rootURL)
         }
-        return Workspace(rootURL: rootURL)
+        let activeTabID = workspace.activeTab?.id
+        for tab in workspace.tabs {
+            TerminalSurfaceBootstrapper.configureIfNeeded(
+                tab: tab,
+                workingDirectory: workspace.rootURL,
+                config: config,
+                isActive: isActiveWorkspace && tab.id == activeTabID
+            )
+        }
+        return workspace
     }
 
     private func restoreWorkspaces() {
@@ -126,11 +156,13 @@ final class AppState {
 
         if validURLs.isEmpty {
             let home = FileManager.default.homeDirectoryForCurrentUser
-            let fallback = makeWorkspace(rootURL: home)
+            let fallback = makeWorkspace(rootURL: home, isActiveWorkspace: true)
             workspaces = [fallback]
             activeWorkspaceID = fallback.id
         } else {
-            workspaces = validURLs.map { makeWorkspace(rootURL: $0) }
+            workspaces = validURLs.enumerated().map { index, url in
+                makeWorkspace(rootURL: url, isActiveWorkspace: index == 0)
+            }
             activeWorkspaceID = workspaces.first?.id
         }
     }
