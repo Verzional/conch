@@ -1,0 +1,222 @@
+import AppKit
+import SwiftUI
+
+@MainActor
+struct SettingsView: View {
+    let appState: AppState
+
+    @State private var shellDraft = ""
+    @State private var editorDraft = ""
+
+    private static let fontPresets = ["SF Mono", "JetBrains Mono", "Menlo"]
+    private static let controlWidth: CGFloat = 200
+    private static let rowHeight: CGFloat = 26
+
+    private var config: ConchConfig { appState.config }
+
+    private var fontOptions: [String] {
+        let current = config.normalizedFontFamily
+        return Self.fontPresets.contains(current)
+            ? Self.fontPresets
+            : [current] + Self.fontPresets
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            section("APPEARANCE") {
+                row("Theme") {
+                    NativePopUpButton(
+                        options: ConchThemePreset.allCases.map(\.displayName),
+                        selectedIndex: ConchThemePreset.allCases.firstIndex(of: config.theme) ?? 0
+                    ) { index in
+                        guard ConchThemePreset.allCases.indices.contains(index) else { return }
+                        var updated = appState.config
+                        updated.theme = ConchThemePreset.allCases[index]
+                        appState.updateConfig(updated)
+                    }
+                    .frame(width: Self.controlWidth, height: Self.rowHeight)
+                }
+
+                row("Font") {
+                    NativePopUpButton(
+                        options: fontOptions,
+                        selectedIndex: fontOptions.firstIndex(of: config.normalizedFontFamily) ?? 0
+                    ) { index in
+                        guard fontOptions.indices.contains(index) else { return }
+                        var updated = appState.config
+                        updated.fontFamily = fontOptions[index]
+                        appState.updateConfig(updated)
+                    }
+                    .frame(width: Self.controlWidth, height: Self.rowHeight)
+                }
+
+                row("Font Size") {
+                    HStack(spacing: 8) {
+                        Text("\(Int(config.fontSize)) pt")
+                            .font(.system(size: 12, design: .monospaced))
+                            .foregroundStyle(ConchTheme.textPrimary)
+                        Stepper(
+                            "Font Size", value: fontSizeBinding, in: ConchConfig.fontSizeRange,
+                            step: 1
+                        )
+                        .labelsHidden()
+                    }
+                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
+                }
+            }
+
+            ConchTheme.hairline.frame(height: 1)
+
+            section("ENVIRONMENT") {
+                row("Default Shell") {
+                    TextField("System default ($SHELL)", text: $shellDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(commitDrafts)
+                        .frame(width: Self.controlWidth)
+                }
+
+                row("External Editor") {
+                    TextField("code", text: $editorDraft)
+                        .textFieldStyle(.roundedBorder)
+                        .onSubmit(commitDrafts)
+                        .frame(width: Self.controlWidth)
+                }
+            }
+
+            ConchTheme.hairline.frame(height: 1)
+
+            footer
+        }
+        .padding(20)
+        .frame(width: 460)
+        .background(ConchTheme.canvas)
+        .preferredColorScheme(.dark)
+        .onAppear(perform: loadDrafts)
+        .onDisappear(perform: commitDrafts)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 10) {
+            Text("~/.config/conch/config.toml")
+                .font(.system(size: 10.5, design: .monospaced))
+                .foregroundStyle(ConchTheme.textMuted)
+
+            Spacer()
+
+            Button("Reveal", action: revealConfig)
+            Button("Reset Defaults", action: resetDefaults)
+        }
+    }
+
+    private func section<Content: View>(
+        _ title: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title)
+                .font(.system(size: 10.5, weight: .medium))
+                .tracking(0.8)
+                .foregroundStyle(ConchTheme.textMuted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            content()
+        }
+    }
+
+    private func row<Control: View>(
+        _ label: String, @ViewBuilder control: () -> Control
+    ) -> some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.system(size: 12.5))
+                .foregroundStyle(ConchTheme.textSecondary)
+            Spacer(minLength: 0)
+            control()
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: Self.rowHeight)
+    }
+
+    private var fontSizeBinding: Binding<Double> {
+        Binding(
+            get: { appState.config.fontSize },
+            set: { newValue in
+                var updated = appState.config
+                updated.fontSize = newValue
+                appState.updateConfig(updated)
+            }
+        )
+    }
+
+    private func loadDrafts() {
+        shellDraft = config.defaultShell
+        editorDraft = config.externalEditor
+    }
+
+    private func commitDrafts() {
+        var updated = appState.config
+        updated.defaultShell = shellDraft
+        updated.externalEditor = editorDraft
+        appState.updateConfig(updated)
+    }
+
+    private func resetDefaults() {
+        appState.updateConfig(.default)
+        loadDrafts()
+    }
+
+    private func revealConfig() {
+        let url = ConchConfig.defaultURL
+        if FileManager.default.fileExists(atPath: url.path) {
+            NSWorkspace.shared.activateFileViewerSelecting([url])
+        } else {
+            NSWorkspace.shared.open(url.deletingLastPathComponent())
+        }
+    }
+}
+
+@MainActor
+private struct NativePopUpButton: NSViewRepresentable {
+    let options: [String]
+    let selectedIndex: Int
+    let onSelect: (Int) -> Void
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSelect: onSelect)
+    }
+
+    func makeNSView(context: Context) -> NSPopUpButton {
+        let button = NSPopUpButton(frame: .zero, pullsDown: false)
+        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        button.target = context.coordinator
+        button.action = #selector(Coordinator.selectionChanged(_:))
+        button.addItems(withTitles: options)
+        if options.indices.contains(selectedIndex) {
+            button.selectItem(at: selectedIndex)
+        }
+        return button
+    }
+
+    func updateNSView(_ button: NSPopUpButton, context: Context) {
+        context.coordinator.onSelect = onSelect
+        if button.itemTitles != options {
+            button.removeAllItems()
+            button.addItems(withTitles: options)
+        }
+        if options.indices.contains(selectedIndex), button.indexOfSelectedItem != selectedIndex {
+            button.selectItem(at: selectedIndex)
+        }
+    }
+
+    @MainActor
+    final class Coordinator: NSObject {
+        var onSelect: (Int) -> Void
+
+        init(onSelect: @escaping (Int) -> Void) {
+            self.onSelect = onSelect
+        }
+
+        @objc func selectionChanged(_ sender: NSPopUpButton) {
+            onSelect(sender.indexOfSelectedItem)
+        }
+    }
+}
