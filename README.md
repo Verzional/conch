@@ -69,6 +69,7 @@ kind = "shell"
 | `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9 |
 | `⌘K` | Workspace Quick Switcher |
 | `⌘B` | Toggle Workspace Sidebar |
+| `⌘⇧C` | Copy last command block output |
 | `⌘,` | Open Settings |
 
 ## Development

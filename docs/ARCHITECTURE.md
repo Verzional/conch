@@ -128,6 +128,6 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 |   ✅   |    3    | `feat(ui)`            | Animated `WorkspaceSidebar`, `WindowFullScreenReader`, synced GPU-offset toggle, 40ms resize throttle      |
 |   ✅   |   3.5   | `refactor(structure)` | Adopted VSA layout (`App/`, `Core/`, `Features/`, `Components/`, `Utilities/`) & extracted `IconButton`    |
 |   ✅   | Phase 1 | `feat(tabs/config)`   | `TabBarView`, `TabBarLayout`, `ConchConfig`, `SettingsView`, `WorkspaceQuickSwitcher`, `ConchTerminalView` |
-|   🔜   | Phase 2 | `feat(links)`         | `onOpenURL` + `Cmd + Click` resolution + `⌘⇧C` OSC 133 block copy                                          |
+|   ✅   | Phase 2 | `feat(links)`         | `onOpenURL` + `Cmd + Click` resolution + `⌘⇧C` OSC 133 block copy                                          |
 |   🔜   |   7–9   | `Pass 2`              | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` popover, Vite + CodeMirror 6 `DiffDrawer`                   |
 |   🔜   |   10+   | `Pass 3`              | Bottom-pinned prompt flow + cursor-anchored `Autocomplete` `NSPanel`                                       |

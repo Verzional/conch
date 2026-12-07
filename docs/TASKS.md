@@ -11,7 +11,7 @@
 | :---------- | :------------------------------------------- | :----- | :---: | :------------------------------------------------------------------- |
 | **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green    |
 | **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, `.conch.toml`, & `⌘,` Settings work         |
-| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `TODO` | 0 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work            |
+| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work            |
 | **Phase 3** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly   |
 | **Phase 4** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow          |
 | **Phase 5** | Warp-Style Bottom Prompt & Autocomplete      | `TODO` | 0 / 4 | Cursor-anchored `NSPanel` + bottom-pinned flow auto-suppress on TUIs |
@@ -71,23 +71,23 @@ Goal: Complete the daily-driver multi-tab workspace shell with content-hugging s
 
 ---
 
-## Phase 2: `Cmd + Click` Links & OSC 133 Block Copy (`TODO`)
+## Phase 2: `Cmd + Click` Links & OSC 133 Block Copy (`DONE`)
 
 Goal: Unlock fast navigation from terminal output to browser/editor and one-keystroke command output copying via Ghostty's bundled shell integration.
 
-- [ ] **P2-01 — Link & File Path Resolver (`Conch/Features/Terminal/LinkResolver.swift`)**
+- [x] **P2-01 — Link & File Path Resolver (`Conch/Features/Terminal/LinkResolver.swift`)**
   - Hook `TerminalViewState.onOpenURL` for native OSC 8 links.
   - Route `http(s)://...` to `NSWorkspace.shared.open`.
   - Resolve relative/absolute `path/to/file:line:col` against the tab's live working directory (OSC 7) and route to `MiniEditorDrawer` (with external editor fallback until Phase 4).
 
-- [ ] **P2-02 — Calm `Cmd`-Hold Affordance**
+- [x] **P2-02 — Calm `Cmd`-Hold Affordance**
   - Ensure URLs and file paths render as plain, un-underlined text by default and only reveal underlines/pointer affordances while `⌘` is held and hovered.
 
-- [ ] **P2-03 — OSC 133 Block Copy (`⌘⇧C`)**
+- [x] **P2-03 — OSC 133 Block Copy (`⌘⇧C`)**
   - Wire `⌘⇧C` to copy the output of the latest command block to `NSPasteboard` using `GhosttyTerminal`'s bundled OSC 133 shell integration (verify exact 2.2 block text extraction API).
   - Add subtle hover pill (`Copy Cmd` / `Copy Output`) if surface geometry allows clean anchoring.
 
-- [ ] **P2-04 — Phase 2 Gatekeeper Check**
+- [x] **P2-04 — Phase 2 Gatekeeper Check**
   - **Verify:** `Cmd + Click` opens `http://localhost:3000` in browser, resolves relative stack traces against live `pwd`, and `⌘⇧C` copies clean command output without prompt chrome.
 
 ---
