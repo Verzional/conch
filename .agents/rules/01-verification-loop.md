@@ -38,6 +38,7 @@ Match verification effort to change risk. Self-verify before declaring behaviora
 ## 3. Autonomous Triage Procedure
 
 If verification fails:
+
 1. **Read the exact error output:** Extract file path, line number, and compiler/test message.
 2. **Inspect before editing:** Read the failing code in context. No shotgun fixes.
 3. **Fix the root cause natively:** Resolve type, concurrency, or logic errors without suppression hacks.

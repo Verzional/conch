@@ -1,6 +1,7 @@
 # Conch — Architecture Specification
 
 ## 1. Tech Stack & Build Environment
+
 - **Language & Concurrency:** Swift 6 (strict concurrency checking enabled), `@MainActor` UI/state isolation.
 - **UI Framework:** SwiftUI (macOS 15+) with targeted AppKit/WebKit bridges.
 - **Terminal Core:** `Lakr233/libghostty-spm` (`2.2.20+`, linking `GhosttyTerminal` and optionally `GhosttyTheme`).
@@ -15,6 +16,7 @@
 Conch uses **Vertical Slice Architecture (VSA)** for code organization and **Model-View (MV) with a centralized `@Observable` state tree** for state management.
 
 ### Why MV Instead of MVVM
+
 - **No per-view ViewModels:** SwiftUI's `@Observable` macro tracks reads at the property level. Mutating `workspace.linesAdded` redraws only that specific sidebar row—never the terminal surface or sibling rows.
 - **Single Source of Truth:** `AppState` → `[Workspace]` → `[TerminalTab]` is owned at the app root (`ConchApp`) and passed downward.
 - **PTY Lifecycle Independence:** Live terminal processes cannot be tied to SwiftUI view lifetimes. Owning `TerminalViewState` inside the long-lived `TerminalTab` model guarantees background dev servers and CLI agents survive workspace switches, sidebar animations, and view recompositions.
@@ -71,6 +73,7 @@ Conch/                                  # Outer Git repository root
 ```
 
 ### Dependency Rules (Enforceable)
+
 1. **`App/`** composes `Features/`, `Core/`, `Components/`, and `Utilities/`.
 2. **`Features/<Slice>/`** may import `Core/`, `Components/`, and `Utilities/`. Avoid cross-importing between sibling feature slices; route shared state changes through `AppState` or `Core/`.
 3. **`Features/Terminal/`** is the **only** slice allowed to import `GhosttyTerminal` or use `@ObservedObject` for `TerminalViewState`.
@@ -82,43 +85,49 @@ Conch/                                  # Outer Git repository root
 ## 4. Critical Engineering Invariants
 
 ### 4.1 Persistent Multi-Workspace Surface Lifecycle
+
 - `TerminalHostView` iterates over **all** `appState.workspaces` and **all** `workspace.tabs` inside a single `ZStack`—never `ForEach(activeWorkspace.tabs)`.
 - Inactive tabs remain mounted with `.opacity(0)` and `.allowsHitTesting(false)`, and `TerminalLeafView` sets `state.isSurfaceVisible = false` so Ghostty pauses Metal rendering while keeping the underlying PTY, scrollback, and running processes alive.
 - `TerminalSurfaceOptions` uses `.backend = .exec`, `workingDirectory = workspace.rootURL.path`, `waitAfterCommand = true` (when `initialCommand != nil`), and `resizeThrottleMilliseconds = 40` to prevent `SIGWINCH` storms during the 220ms sidebar slide animation.
 - `ConchAppDelegate.applicationWillTerminate` calls `TerminalFileStaging.removeAllFiles()` to clean up temporary paste/drop files.
 
 ### 4.2 `@Observable` vs. `ObservableObject` Boundary
+
 Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
+
 - All Conch models (`AppState`, `Workspace`, `TerminalTab`) use `@Observable`.
 - `TerminalTab` marks `let terminalState = TerminalViewState()` with `@ObservationIgnored`.
 - `TerminalLeafView` is the sole view holding `@ObservedObject private var state: TerminalViewState`. Never read `TerminalViewState`'s `@Published` properties directly from a parent `@Observable` view.
 
 ### 4.3 Window Chrome & Animation Hygiene
+
 - Do **not** inject a raw `NSToolbar` into a `.hiddenTitleBar` SwiftUI window (AppKit's `NSTitlebarContainerView` occludes SwiftUI buttons in the top strip).
 - Sidebar collapse uses a fixed-width `WorkspaceSidebar` inside a trailing-aligned container animated between `sidebarWidth + 1` and `0` with `.clipped()`.
 - The persistent `[|` toggle button uses `.offset(x:)` (not `.padding(.leading:)`) inside `.overlay(alignment: .topLeading)` so it translates on the GPU without resizing its layout box over the macOS traffic lights.
 - Both `⌘B` and clicking `[|` mutate `appState.isSidebarVisible` inside an explicit `withAnimation(ConchTheme.sidebarAnimation)` transaction.
 
 ### 4.4 Floating Mini Editor Overlay (Zero PTY Reflow)
+
 - `MiniEditorDrawer` mounts inside a `ZStack` floating over the right ~55% of the terminal—**never** inside an `HSplitView` or `.inspector`.
 - The `WKWebView` is created once and kept warm in memory; opening a file sends `{ path, original, modified, line }` via `evaluateJavaScript` and receives `saveFile(path, content)`, `revertFile(path)`, and `stageFile(path)` via `WKScriptMessageHandler`.
 - `mini-editor/` is built independently (`pnpm build`) and kept out of Xcode's source tree so Xcode never indexes `node_modules/`.
 
 ### 4.5 GhosttyTerminal 2.2+ Programmatic Input
+
 - When implementing Pass 3 (bottom-pinned input / autocomplete acceptance), note that `GhosttyTerminal` 2.2 removed `sendText`. Use `sendKey(_:)` for keystrokes and `paste(text:)` for text insertion.
 
 ---
 
 ## 5. Current Implementation Status & Next Commits
 
-| Status | Commit | Scope | Summary |
-| :---: | :---: | :--- | :--- |
-| ✅ | 0 | `chore` | Bootstrapped Xcode project, disabled App Sandbox, linked `libghostty-spm` 2.2.20 |
-| ✅ | 1 | `feat(models)` | `@Observable` `Workspace`, `TerminalTab`, `AppState` + `UserDefaults` persistence |
-| ✅ | 2 | `feat(terminal)` | `TerminalLeafView`, `TerminalHostView`, hidden titlebar, `applicationWillTerminate` cleanup |
-| ✅ | 3 | `feat(ui)` | Animated `WorkspaceSidebar`, `WindowFullScreenReader`, synced GPU-offset toggle, 40ms resize throttle |
-| ✅ | 3.5 | `refactor(structure)` | Adopted VSA layout (`App/`, `Core/`, `Features/`, `Components/`, `Utilities/`) & extracted `IconButton` |
-| ✅ | Phase 1 | `feat(tabs/config)` | `TabBarView`, `TabBarLayout`, `ConchConfig`, `SettingsView`, `WorkspaceQuickSwitcher`, `ConchTerminalView` |
-| 🔜 | Phase 2 | `feat(links)` | `onOpenURL` + `Cmd + Click` resolution + `⌘⇧C` OSC 133 block copy |
-| 🔜 | 7–9 | `Pass 2` | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` popover, Vite + CodeMirror 6 `DiffDrawer` |
-| 🔜 | 10+ | `Pass 3` | Bottom-pinned prompt flow + cursor-anchored `Autocomplete` `NSPanel` |
+| Status | Commit  | Scope                 | Summary                                                                                                    |
+| :----: | :-----: | :-------------------- | :--------------------------------------------------------------------------------------------------------- |
+|   ✅   |    0    | `chore`               | Bootstrapped Xcode project, disabled App Sandbox, linked `libghostty-spm` 2.2.20                           |
+|   ✅   |    1    | `feat(models)`        | `@Observable` `Workspace`, `TerminalTab`, `AppState` + `UserDefaults` persistence                          |
+|   ✅   |    2    | `feat(terminal)`      | `TerminalLeafView`, `TerminalHostView`, hidden titlebar, `applicationWillTerminate` cleanup                |
+|   ✅   |    3    | `feat(ui)`            | Animated `WorkspaceSidebar`, `WindowFullScreenReader`, synced GPU-offset toggle, 40ms resize throttle      |
+|   ✅   |   3.5   | `refactor(structure)` | Adopted VSA layout (`App/`, `Core/`, `Features/`, `Components/`, `Utilities/`) & extracted `IconButton`    |
+|   ✅   | Phase 1 | `feat(tabs/config)`   | `TabBarView`, `TabBarLayout`, `ConchConfig`, `SettingsView`, `WorkspaceQuickSwitcher`, `ConchTerminalView` |
+|   🔜   | Phase 2 | `feat(links)`         | `onOpenURL` + `Cmd + Click` resolution + `⌘⇧C` OSC 133 block copy                                          |
+|   🔜   |   7–9   | `Pass 2`              | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` popover, Vite + CodeMirror 6 `DiffDrawer`                   |
+|   🔜   |   10+   | `Pass 3`              | Bottom-pinned prompt flow + cursor-anchored `Autocomplete` `NSPanel`                                       |

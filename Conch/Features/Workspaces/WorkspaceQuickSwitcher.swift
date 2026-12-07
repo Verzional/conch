@@ -230,7 +230,9 @@ private struct SwitcherRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isSelected ? ConchTheme.activeRow : (isHovered ? ConchTheme.hoverRow : .clear))
+                    .fill(
+                        isSelected
+                            ? ConchTheme.activeRow : (isHovered ? ConchTheme.hoverRow : .clear))
             )
             .contentShape(Rectangle())
         }

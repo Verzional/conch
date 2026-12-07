@@ -17,7 +17,8 @@ struct TabBarView: View {
             if let workspace = appState.activeWorkspace {
                 GeometryReader { proxy in
                     TabStrip(workspace: workspace, availableWidth: proxy.size.width)
-                        .frame(width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+                        .frame(
+                            width: proxy.size.width, height: proxy.size.height, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
@@ -146,7 +147,9 @@ private struct TabPillView: View {
                 .frame(width: 14)
 
             Text(tab.name)
-                .font(.system(size: 11.5, weight: isActive ? .medium : .regular, design: .monospaced))
+                .font(
+                    .system(size: 11.5, weight: isActive ? .medium : .regular, design: .monospaced)
+                )
                 .foregroundStyle(isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)

@@ -1,0 +1,40 @@
+{
+  "$schema": "https://repomix.com/schemas/latest/schema.json",
+  "output": {
+    "filePath": "repomix-output.md",
+    "style": "markdown",
+    "parsableStyle": true,
+    "fileSummary": true,
+    "directoryStructure": true,
+    "files": true,
+    "removeComments": false,
+    "removeEmptyLines": false,
+    "showLineNumbers": false,
+    "copyToClipboard": false
+  },
+  "include": [
+    "Conch/**",
+    "ConchTests/**",
+    "ConchUITests/**",
+    "mini-editor/src/**",
+    "mini-editor/package.json",
+    "docs/**",
+    "scripts/**",
+    "AGENTS.md",
+    "CHANGELOG.md",
+    "README.md"
+  ],
+  "ignore": {
+    "useGitignore": true,
+    "useDefaultPatterns": true,
+    "customPatterns": [
+      "Conch/Assets.xcassets/**",
+      "Conch.xcodeproj/**",
+      ".agents/**",
+      "repomix-output.*"
+    ]
+  },
+  "security": {
+    "enableSecurityCheck": true
+  }
+}

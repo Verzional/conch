@@ -14,7 +14,8 @@ nonisolated struct TabBarLayout: Equatable, Sendable {
 
     static func compute(availableWidth: CGFloat, tabCount: Int) -> TabBarLayout {
         guard tabCount > 0 else {
-            return TabBarLayout(tabMaxWidth: maxTabWidth, showShortcutHints: true, isOverflowing: false)
+            return TabBarLayout(
+                tabMaxWidth: maxTabWidth, showShortcutHints: true, isOverflowing: false)
         }
 
         let tabsBudget = max(0, availableWidth - addButtonReservedWidth)

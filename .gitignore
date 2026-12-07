@@ -31,3 +31,6 @@ mini-editor/.vite/
 *.log
 .env
 .env.local
+
+# Repomix bundles
+repomix-output.*

@@ -25,7 +25,8 @@ nonisolated enum TerminalHostShortcuts {
         case [.command]:
             return commandCharacters.contains(chars)
         case [.command, .shift]:
-            return chars == "d" || digitCharacters.contains(chars) || digitKeyCodes.contains(keyCode)
+            return chars == "d" || digitCharacters.contains(chars)
+                || digitKeyCodes.contains(keyCode)
         default:
             return false
         }

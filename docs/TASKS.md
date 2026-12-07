@@ -7,14 +7,14 @@
 
 ## Kanban Overview
 
-| Phase | Focus | Status | Tasks | Exit Gate |
-| :--- | :--- | :--- | :---: | :--- |
-| **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green |
-| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`, `.conch.toml`, & `⌘,` Settings work |
-| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy | `TODO` | 0 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work |
-| **Phase 3** | Git Workspace Watcher & Unstaged Popover | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly |
-| **Phase 4** | Mini Editor Drawer (Vite + CodeMirror 6) | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow |
-| **Phase 5** | Warp-Style Bottom Prompt & Autocomplete | `TODO` | 0 / 4 | Cursor-anchored `NSPanel` + bottom-pinned flow auto-suppress on TUIs |
+| Phase       | Focus                                        | Status | Tasks | Exit Gate                                                            |
+| :---------- | :------------------------------------------- | :----- | :---: | :------------------------------------------------------------------- |
+| **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green    |
+| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥↑↓`, `.conch.toml`, & `⌘,` Settings work         |
+| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `TODO` | 0 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work            |
+| **Phase 3** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly   |
+| **Phase 4** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow          |
+| **Phase 5** | Warp-Style Bottom Prompt & Autocomplete      | `TODO` | 0 / 4 | Cursor-anchored `NSPanel` + bottom-pinned flow auto-suppress on TUIs |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
 
@@ -107,7 +107,7 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
 
 - [ ] **P3-04 — Unstaged Changes Popover (`⌘⇧D`) (`Conch/Features/Tabs/TabBarView.swift`)**
-  - Wire clicking the `± N` pill (or pressing `⌘⇧D`) to open a compact *Unstaged Changes* popover listing modified files with per-file `+N -M` stats; clicking a file opens `MiniEditorDrawer`.
+  - Wire clicking the `± N` pill (or pressing `⌘⇧D`) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats; clicking a file opens `MiniEditorDrawer`.
   - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
 
 ---

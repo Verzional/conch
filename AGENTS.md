@@ -31,7 +31,8 @@ Conch/
 │       ├── code-review/SKILL.md
 │       └── perf-audit/SKILL.md
 ├── docs/                  # PRD.md, ARCHITECTURE.md, TASKS.md (outside the Xcode target)
-├── scripts/               # verify.sh, install-hooks.sh, changelog.sh
+├── scripts/               # verify.sh, install-hooks.sh, changelog.sh, repomix.sh
+├── repomix.config.json    # Repomix Markdown bundle configuration
 ├── mini-editor/           # Vite + TS + CodeMirror 6 bundle (outside the Xcode target)
 ├── Conch.xcodeproj
 ├── Conch/                 # App target (vertical slices)
@@ -49,12 +50,15 @@ Conch/
 ## 3. Engineering Operating Standards
 
 ### Git Branch & Commit Protocol
+
 - Branch flow: trunk-based on `main` (`feature/* -> main`, or direct atomic commits to `main`).
 - Commit format: Conventional Commits (`<type>(<scope>): <subject>`). Run `./scripts/install-hooks.sh` once per clone to enforce it. Subjects describe domain concepts, never raw file names or paths.
 - Regenerate the changelog with `./scripts/changelog.sh`.
 
 ### Verification Scoping
+
 Follow `.agents/rules/01-verification-loop.md`:
+
 - **Skip checks:** Docs/markdown (`*.md`), comments, `.agents/` edits, static assets, or purely cosmetic copy/spacing tweaks with no logic change.
 - **Fast gatekeeper (`./scripts/verify.sh`):** Required after modifying behavioral logic, types, tests, or project config.
 - **Full build / release check (`./scripts/verify.sh --full`):** Required for entitlement/target/dependency changes or pre-release validation.
@@ -63,22 +67,23 @@ Follow `.agents/rules/01-verification-loop.md`:
 
 ## 4. Conventional Commit Standards
 
-| Type | Description |
-| :--- | :--- |
-| `feat` | A new user-facing feature or capability |
-| `fix` | A bug fix |
-| `refactor` | Code restructuring without functional change |
-| `perf` | Performance improvement |
-| `test` | Adding or updating tests |
-| `docs` | Documentation changes |
-| `style` | Code formatting only (whitespace/indentation) — never UI changes |
-| `chore` | Build scripts, tooling, or configuration |
+| Type       | Description                                                      |
+| :--------- | :--------------------------------------------------------------- |
+| `feat`     | A new user-facing feature or capability                          |
+| `fix`      | A bug fix                                                        |
+| `refactor` | Code restructuring without functional change                     |
+| `perf`     | Performance improvement                                          |
+| `test`     | Adding or updating tests                                         |
+| `docs`     | Documentation changes                                            |
+| `style`    | Code formatting only (whitespace/indentation) — never UI changes |
+| `chore`    | Build scripts, tooling, or configuration                         |
 
 ---
 
 ## 5. Domain Rules & Specialized Skills
 
 Consult `.agents/rules/` for architectural invariants and empirical post-mortems, and `.agents/skills/` for focused audits:
+
 - **General Engineering** (`.agents/rules/00-general-engineering.md`): Concurrency, null safety, tooling compliance, decomposition.
 - **Verification Loop** (`.agents/rules/01-verification-loop.md`): Execution tiers and triage.
 - **Architecture** (`.agents/rules/02-swift-macos-architecture.md`): VSA, `@Observable` boundary, terminal lifecycle.

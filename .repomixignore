@@ -1,0 +1,7 @@
+Conch/Assets.xcassets/
+Conch.xcodeproj/
+DerivedData/
+mini-editor/node_modules/
+mini-editor/dist/
+repomix-output.*
+.DS_Store
