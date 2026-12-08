@@ -1,0 +1,73 @@
+{
+  "name": "cargo",
+  "description": "Rust package manager and build tool",
+  "options": [
+    { "names": ["--version", "-V"], "description": "Show cargo version" },
+    { "names": ["--quiet", "-q"], "description": "Suppress cargo log output" }
+  ],
+  "subcommands": [
+    {
+      "name": "build",
+      "description": "Compile current Rust package",
+      "options": [
+        { "names": ["--release", "-r"], "description": "Build optimized release artifacts" },
+        { "names": ["--workspace"], "description": "Build all workspace members" },
+        { "names": ["--all-targets"], "description": "Build all crate targets" },
+        { "names": ["-p", "--package"], "description": "Select specific crate package" }
+      ]
+    },
+    {
+      "name": "run",
+      "description": "Run local package binary",
+      "options": [
+        { "names": ["--release", "-r"], "description": "Run optimized release binary" },
+        { "names": ["--bin"], "description": "Specify binary target name" },
+        { "names": ["-p", "--package"], "description": "Select specific crate package" }
+      ]
+    },
+    {
+      "name": "test",
+      "description": "Execute unit and integration tests",
+      "options": [
+        { "names": ["--release", "-r"], "description": "Run tests in release mode" },
+        { "names": ["--workspace"], "description": "Test all workspace members" },
+        { "names": ["--nocapture"], "description": "Show test stdout output" },
+        { "names": ["-p", "--package"], "description": "Test specific crate package" }
+      ]
+    },
+    {
+      "name": "check",
+      "description": "Check package for compile errors",
+      "options": [
+        { "names": ["--workspace"], "description": "Check all workspace members" },
+        { "names": ["--all-targets"], "description": "Check all crate targets" }
+      ]
+    },
+    {
+      "name": "clippy",
+      "description": "Run Rust Clippy lints",
+      "options": [
+        { "names": ["--all-targets"], "description": "Lint all crate targets" },
+        { "names": ["--fix"], "description": "Automatically apply lint fixes" }
+      ]
+    },
+    {
+      "name": "fmt",
+      "description": "Format Rust source with rustfmt",
+      "options": [
+        { "names": ["--check"], "description": "Check formatting without writing" }
+      ]
+    },
+    {
+      "name": "add",
+      "description": "Add dependency to Cargo.toml",
+      "options": [
+        { "names": ["--dev"], "description": "Add as dev-dependency" },
+        { "names": ["--features", "-F"], "description": "Enable crate features" }
+      ]
+    },
+    { "name": "remove", "description": "Remove dependency from Cargo.toml" },
+    { "name": "update", "description": "Update Cargo.lock dependencies" },
+    { "name": "clean", "description": "Remove target build artifacts" }
+  ]
+}

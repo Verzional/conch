@@ -1,0 +1,59 @@
+{
+  "name": "go",
+  "description": "Go programming language toolchain",
+  "subcommands": [
+    {
+      "name": "build",
+      "description": "Compile packages and dependencies",
+      "args": ["path"],
+      "options": [
+        { "names": ["-o"], "description": "Output binary path", "args": ["path"] },
+        { "names": ["-race"], "description": "Enable data race detector" },
+        { "names": ["-v"], "description": "Print compiled package names" },
+        { "names": ["-ldflags"], "description": "Pass linker flags" }
+      ]
+    },
+    {
+      "name": "test",
+      "description": "Run Go unit tests",
+      "args": ["path"],
+      "options": [
+        { "names": ["-v"], "description": "Verbose test output" },
+        { "names": ["-run"], "description": "Filter tests by regex" },
+        { "names": ["-race"], "description": "Enable data race detector" },
+        { "names": ["-count"], "description": "Run each test N times" },
+        { "names": ["-cover"], "description": "Enable coverage analysis" }
+      ]
+    },
+    {
+      "name": "run",
+      "description": "Compile and run Go program",
+      "args": ["path"],
+      "options": [
+        { "names": ["-race"], "description": "Enable data race detector" }
+      ]
+    },
+    {
+      "name": "mod",
+      "description": "Module maintenance commands",
+      "subcommands": [
+        { "name": "tidy", "description": "Add missing and prune modules" },
+        { "name": "init", "description": "Initialize new go.mod file" },
+        { "name": "download", "description": "Download modules to local cache" },
+        { "name": "vendor", "description": "Copy dependencies into vendor" },
+        { "name": "verify", "description": "Verify module checksums" }
+      ]
+    },
+    {
+      "name": "get",
+      "description": "Add or update module dependencies",
+      "options": [
+        { "names": ["-u"], "description": "Update to newer minor/patch" }
+      ]
+    },
+    { "name": "vet", "description": "Report likely source code mistakes", "args": ["path"] },
+    { "name": "fmt", "description": "Format Go source files", "args": ["path"] },
+    { "name": "env", "description": "Print Go environment variables" },
+    { "name": "version", "description": "Print Go toolchain version" }
+  ]
+}

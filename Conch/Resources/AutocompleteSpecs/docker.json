@@ -1,0 +1,99 @@
+{
+  "name": "docker",
+  "description": "Container build and runtime CLI",
+  "subcommands": [
+    {
+      "name": "compose",
+      "description": "Define and run multi-container apps",
+      "options": [
+        { "names": ["-f", "--file"], "description": "Specify compose file", "args": ["path"] },
+        { "names": ["-p", "--project-name"], "description": "Set compose project name" }
+      ],
+      "subcommands": [
+        {
+          "name": "up",
+          "description": "Create and start services",
+          "options": [
+            { "names": ["-d", "--detach"], "description": "Run containers in background" },
+            { "names": ["--build"], "description": "Rebuild images before starting" },
+            { "names": ["--force-recreate"], "description": "Recreate containers unconditionally" }
+          ]
+        },
+        {
+          "name": "down",
+          "description": "Stop and remove services",
+          "options": [
+            { "names": ["-v", "--volumes"], "description": "Remove named compose volumes" },
+            { "names": ["--remove-orphans"], "description": "Remove undefined service containers" }
+          ]
+        },
+        {
+          "name": "logs",
+          "description": "View output from services",
+          "options": [
+            { "names": ["-f", "--follow"], "description": "Follow live log stream" },
+            { "names": ["--tail"], "description": "Number of recent log lines" }
+          ]
+        },
+        { "name": "ps", "description": "List running compose containers" },
+        { "name": "build", "description": "Build or rebuild services" },
+        { "name": "restart", "description": "Restart service containers" }
+      ]
+    },
+    {
+      "name": "ps",
+      "description": "List containers",
+      "options": [
+        { "names": ["-a", "--all"], "description": "Show stopped containers too" },
+        { "names": ["-q", "--quiet"], "description": "Display container IDs only" }
+      ]
+    },
+    {
+      "name": "run",
+      "description": "Create and run new container",
+      "options": [
+        { "names": ["-it"], "description": "Interactive TTY session" },
+        { "names": ["-d", "--detach"], "description": "Run container in background" },
+        { "names": ["--rm"], "description": "Remove container on exit" },
+        { "names": ["-p", "--publish"], "description": "Publish container port" },
+        { "names": ["-v", "--volume"], "description": "Bind mount host volume" }
+      ]
+    },
+    {
+      "name": "build",
+      "description": "Build an image from Dockerfile",
+      "args": ["directory"],
+      "options": [
+        { "names": ["-t", "--tag"], "description": "Name and tag image" },
+        { "names": ["-f", "--file"], "description": "Path to Dockerfile", "args": ["path"] },
+        { "names": ["--no-cache"], "description": "Build without layer cache" }
+      ]
+    },
+    {
+      "name": "exec",
+      "description": "Execute command in running container",
+      "options": [
+        { "names": ["-it"], "description": "Interactive TTY session" }
+      ]
+    },
+    {
+      "name": "logs",
+      "description": "Fetch container logs",
+      "options": [
+        { "names": ["-f", "--follow"], "description": "Follow live log stream" },
+        { "names": ["--tail"], "description": "Number of recent log lines" }
+      ]
+    },
+    { "name": "images", "description": "List local container images" },
+    { "name": "stop", "description": "Stop running containers" },
+    { "name": "rm", "description": "Remove stopped containers" },
+    {
+      "name": "system",
+      "description": "Manage Docker engine state",
+      "subcommands": [
+        { "name": "prune", "description": "Remove unused containers and images" },
+        { "name": "df", "description": "Show Docker disk usage" }
+      ]
+    }
+  ]
+}

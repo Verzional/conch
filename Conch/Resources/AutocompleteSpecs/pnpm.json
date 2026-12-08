@@ -1,0 +1,62 @@
+{
+  "name": "pnpm",
+  "description": "Fast, disk-efficient package manager",
+  "args": ["packageScript"],
+  "options": [
+    { "names": ["--filter", "-F"], "description": "Target workspace packages" },
+    { "names": ["--recursive", "-r"], "description": "Run across workspace packages" },
+    { "names": ["--dir", "-C"], "description": "Change working directory", "args": ["directory"] },
+    { "names": ["--version", "-v"], "description": "Show pnpm version" }
+  ],
+  "subcommands": [
+    {
+      "name": "run",
+      "description": "Run a package.json script",
+      "args": ["packageScript"],
+      "options": [
+        { "names": ["--if-present"], "description": "Skip if script is missing" },
+        { "names": ["--parallel"], "description": "Ignore workspace topological order" }
+      ]
+    },
+    {
+      "name": "install",
+      "description": "Install project dependencies",
+      "options": [
+        { "names": ["--frozen-lockfile"], "description": "Fail if lockfile needs update" },
+        { "names": ["--prod", "-P"], "description": "Install production dependencies only" },
+        { "names": ["--offline"], "description": "Use local store only" }
+      ]
+    },
+    {
+      "name": "add",
+      "description": "Add a package dependency",
+      "options": [
+        { "names": ["-D", "--save-dev"], "description": "Save to devDependencies" },
+        { "names": ["-E", "--save-exact"], "description": "Pin exact package version" },
+        { "names": ["-w", "--workspace-root"], "description": "Install in workspace root" }
+      ]
+    },
+    {
+      "name": "remove",
+      "description": "Remove a package dependency",
+      "options": [
+        { "names": ["-w", "--workspace-root"], "description": "Remove from workspace root" }
+      ]
+    },
+    {
+      "name": "update",
+      "description": "Update dependencies to latest",
+      "options": [
+        { "names": ["-i", "--interactive"], "description": "Choose packages interactively" },
+        { "names": ["-L", "--latest"], "description": "Ignore semver range limits" }
+      ]
+    },
+    { "name": "dev", "description": "Start development server" },
+    { "name": "build", "description": "Run production build script" },
+    { "name": "test", "description": "Run test suite script" },
+    { "name": "lint", "description": "Run linter script" },
+    { "name": "dlx", "description": "Run package without installing" },
+    { "name": "exec", "description": "Execute shell command in scope" },
+    { "name": "outdated", "description": "Check for outdated packages" }
+  ]
+}

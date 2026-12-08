@@ -1,0 +1,87 @@
+{
+  "name": "gh",
+  "description": "GitHub command-line tool",
+  "subcommands": [
+    {
+      "name": "pr",
+      "description": "Manage pull requests",
+      "subcommands": [
+        {
+          "name": "create",
+          "description": "Create a pull request",
+          "options": [
+            { "names": ["--fill", "-f"], "description": "Use commit info for title/body" },
+            { "names": ["--draft", "-d"], "description": "Mark pull request as draft" },
+            { "names": ["--title", "-t"], "description": "Set pull request title" },
+            { "names": ["--body", "-b"], "description": "Set pull request body" },
+            { "names": ["--base", "-B"], "description": "Target base branch", "args": ["gitBranch"] },
+            { "names": ["--web", "-w"], "description": "Open creation form in browser" }
+          ]
+        },
+        {
+          "name": "list",
+          "description": "List pull requests in repository",
+          "options": [
+            { "names": ["--state", "-s"], "description": "Filter by open/closed/merged" },
+            { "names": ["--author", "-A"], "description": "Filter by author username" }
+          ]
+        },
+        {
+          "name": "view",
+          "description": "View pull request details",
+          "options": [
+            { "names": ["--web", "-w"], "description": "Open pull request in browser" },
+            { "names": ["--comments", "-c"], "description": "Display review comments" }
+          ]
+        },
+        { "name": "checkout", "description": "Check out pull request locally" },
+        {
+          "name": "merge",
+          "description": "Merge a pull request",
+          "options": [
+            { "names": ["--squash", "-s"], "description": "Squash commits when merging" },
+            { "names": ["--rebase", "-r"], "description": "Rebase commits when merging" },
+            { "names": ["--delete-branch", "-d"], "description": "Delete branch after merge" }
+          ]
+        },
+        { "name": "checks", "description": "View CI check statuses" },
+        { "name": "status", "description": "Show relevant PR statuses" }
+      ]
+    },
+    {
+      "name": "issue",
+      "description": "Manage repository issues",
+      "subcommands": [
+        { "name": "list", "description": "List repository issues" },
+        { "name": "create", "description": "Create a new issue" },
+        { "name": "view", "description": "View issue details" }
+      ]
+    },
+    {
+      "name": "repo",
+      "description": "Manage GitHub repositories",
+      "subcommands": [
+        { "name": "view", "description": "View repository summary" },
+        { "name": "clone", "description": "Clone repository locally" },
+        { "name": "create", "description": "Create a new repository" }
+      ]
+    },
+    {
+      "name": "run",
+      "description": "View GitHub Actions workflow runs",
+      "subcommands": [
+        { "name": "list", "description": "List recent workflow runs" },
+        { "name": "view", "description": "View workflow run summary" },
+        { "name": "watch", "description": "Watch active run until completion" }
+      ]
+    },
+    {
+      "name": "auth",
+      "description": "Authenticate gh with GitHub",
+      "subcommands": [
+        { "name": "status", "description": "View active authentication state" },
+        { "name": "login", "description": "Authenticate with GitHub account" }
+      ]
+    }
+  ]
+}

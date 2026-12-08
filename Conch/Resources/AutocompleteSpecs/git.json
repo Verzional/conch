@@ -1,0 +1,167 @@
+{
+  "name": "git",
+  "description": "Distributed version control system",
+  "options": [
+    { "names": ["-C"], "description": "Run in specified directory", "args": ["directory"] },
+    { "names": ["--version", "-v"], "description": "Show git version" },
+    { "names": ["--help", "-h"], "description": "Show command help" }
+  ],
+  "subcommands": [
+    {
+      "name": "status",
+      "description": "Show working tree status",
+      "options": [
+        { "names": ["-s", "--short"], "description": "Compact status format" },
+        { "names": ["-b", "--branch"], "description": "Show branch tracking info" },
+        { "names": ["--porcelain"], "description": "Machine-readable status output" }
+      ]
+    },
+    {
+      "name": "add",
+      "description": "Stage file contents to index",
+      "args": ["path"],
+      "options": [
+        { "names": ["-A", "--all"], "description": "Stage all tracked and untracked" },
+        { "names": ["-p", "--patch"], "description": "Interactively stage hunks" },
+        { "names": ["-u", "--update"], "description": "Stage modified tracked files" }
+      ]
+    },
+    {
+      "name": "commit",
+      "description": "Record changes to repository",
+      "options": [
+        { "names": ["-m", "--message"], "description": "Set commit message" },
+        { "names": ["--amend"], "description": "Amend previous commit" },
+        { "names": ["-a", "--all"], "description": "Stage all modified files" },
+        { "names": ["--no-edit"], "description": "Reuse existing commit message" },
+        { "names": ["--no-verify"], "description": "Skip pre-commit hooks" }
+      ]
+    },
+    {
+      "name": "checkout",
+      "description": "Switch branches or restore files",
+      "args": ["gitBranch", "path"],
+      "options": [
+        { "names": ["-b"], "description": "Create and switch to branch" },
+        { "names": ["-B"], "description": "Reset and switch to branch" },
+        { "names": ["--track", "-t"], "description": "Set upstream tracking branch" }
+      ]
+    },
+    {
+      "name": "switch",
+      "description": "Switch between local branches",
+      "args": ["gitBranch"],
+      "options": [
+        { "names": ["-c", "--create"], "description": "Create and switch to branch" },
+        { "names": ["-d", "--detach"], "description": "Switch to detached HEAD" }
+      ]
+    },
+    {
+      "name": "branch",
+      "description": "List, create, or delete branches",
+      "args": ["gitBranch"],
+      "options": [
+        { "names": ["-a", "--all"], "description": "List local and remote branches" },
+        { "names": ["-d", "--delete"], "description": "Delete merged branch", "args": ["gitBranch"] },
+        { "names": ["-D"], "description": "Force delete branch", "args": ["gitBranch"] },
+        { "names": ["-m", "--move"], "description": "Rename current branch" },
+        { "names": ["--show-current"], "description": "Print active branch name" }
+      ]
+    },
+    {
+      "name": "merge",
+      "description": "Join two development histories",
+      "args": ["gitBranch"],
+      "options": [
+        { "names": ["--no-ff"], "description": "Always create merge commit" },
+        { "names": ["--squash"], "description": "Squash commits into index" },
+        { "names": ["--abort"], "description": "Abort conflicted merge" }
+      ]
+    },
+    {
+      "name": "rebase",
+      "description": "Reapply commits on another base",
+      "args": ["gitBranch"],
+      "options": [
+        { "names": ["-i", "--interactive"], "description": "Interactive commit rebase" },
+        { "names": ["--continue"], "description": "Continue after resolving conflicts" },
+        { "names": ["--abort"], "description": "Abort in-progress rebase" }
+      ]
+    },
+    {
+      "name": "diff",
+      "description": "Show changes between commits/tree",
+      "args": ["path"],
+      "options": [
+        { "names": ["--staged", "--cached"], "description": "Show staged index diff" },
+        { "names": ["--stat"], "description": "Show diffstat summary" },
+        { "names": ["--numstat"], "description": "Show added/removed line counts" },
+        { "names": ["--name-only"], "description": "List changed file paths" }
+      ]
+    },
+    {
+      "name": "log",
+      "description": "Show commit history logs",
+      "options": [
+        { "names": ["--oneline"], "description": "Single-line compact commits" },
+        { "names": ["--graph"], "description": "Draw branch merge graph" },
+        { "names": ["-n"], "description": "Limit number of commits" },
+        { "names": ["--stat"], "description": "Show files changed per commit" }
+      ]
+    },
+    {
+      "name": "pull",
+      "description": "Fetch and integrate remote changes",
+      "options": [
+        { "names": ["--rebase"], "description": "Rebase local commits on pull" },
+        { "names": ["--ff-only"], "description": "Allow fast-forward merges only" }
+      ]
+    },
+    {
+      "name": "push",
+      "description": "Update remote refs and objects",
+      "options": [
+        { "names": ["-u", "--set-upstream"], "description": "Set upstream tracking branch" },
+        { "names": ["--force-with-lease"], "description": "Safe force push to remote" },
+        { "names": ["--tags"], "description": "Push all local tags" }
+      ]
+    },
+    {
+      "name": "fetch",
+      "description": "Download objects and remote refs",
+      "options": [
+        { "names": ["--all"], "description": "Fetch all configured remotes" },
+        { "names": ["--prune", "-p"], "description": "Remove stale remote branches" }
+      ]
+    },
+    {
+      "name": "stash",
+      "description": "Stash working directory changes",
+      "subcommands": [
+        { "name": "push", "description": "Save local modifications to stash" },
+        { "name": "pop", "description": "Apply and remove latest stash" },
+        { "name": "apply", "description": "Apply stash without removing" },
+        { "name": "list", "description": "List all saved stashes" },
+        { "name": "drop", "description": "Delete a single stash entry" }
+      ]
+    },
+    {
+      "name": "restore",
+      "description": "Restore working tree files",
+      "args": ["path"],
+      "options": [
+        { "names": ["--staged"], "description": "Unstage files from index" },
+        { "names": ["--source"], "description": "Restore from specific ref" }
+      ]
+    },
+    {
+      "name": "reset",
+      "description": "Reset current HEAD to state",
+      "options": [
+        { "names": ["--soft"], "description": "Keep index and working tree" },
+        { "names": ["--mixed"], "description": "Reset index, keep working tree" },
+        { "names": ["--hard"], "description": "Discard index and working tree" }
+      ]
+    }
+  ]
+}

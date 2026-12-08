@@ -1,0 +1,33 @@
+{
+  "name": "antigravity",
+  "aliases": ["agy"],
+  "description": "Antigravity agentic coding CLI",
+  "options": [
+    { "names": ["--help", "-h"], "description": "Show CLI usage help" },
+    { "names": ["--version", "-v"], "description": "Show CLI version" },
+    { "names": ["--model", "-m"], "description": "Select model for session" },
+    { "names": ["--cwd"], "description": "Set working directory", "args": ["directory"] },
+    { "names": ["--continue", "-c"], "description": "Resume most recent conversation" }
+  ],
+  "subcommands": [
+    {
+      "name": "chat",
+      "description": "Start interactive coding session",
+      "options": [
+        { "names": ["--model", "-m"], "description": "Select model for session" },
+        { "names": ["--continue", "-c"], "description": "Resume latest conversation" }
+      ]
+    },
+    {
+      "name": "run",
+      "description": "Run a non-interactive prompt",
+      "options": [
+        { "names": ["--model", "-m"], "description": "Select model for run" },
+        { "names": ["--output", "-o"], "description": "Write response to file", "args": ["path"] }
+      ]
+    },
+    { "name": "status", "description": "Show authentication and session status" },
+    { "name": "login", "description": "Sign in to Antigravity account" },
+    { "name": "config", "description": "Inspect or edit CLI settings" }
+  ]
+}
