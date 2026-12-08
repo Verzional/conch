@@ -12,7 +12,7 @@
 | **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green  |
 | **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, `.conch.toml`, & `⌘,` Settings work      |
 | **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work          |
-| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `IN PROGRESS` | 2 / 4 | Native bottom input bar + autocomplete auto-suppress on TUIs       |
+| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `DONE` | 4 / 4 | Native bottom input bar + autocomplete auto-suppress on TUIs       |
 | **Phase 4** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly |
 | **Phase 5** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow        |
 
@@ -92,7 +92,7 @@ Goal: Unlock fast navigation from terminal output to browser/editor and one-keys
 
 ---
 
-## Phase 3: Warp-Style Native Bottom Input Bar & Autocomplete (`IN PROGRESS`)
+## Phase 3: Warp-Style Native Bottom Input Bar & Autocomplete (`DONE`)
 
 Goal: Layer on a dedicated native bottom input bar docked beneath `TerminalSurfaceView` and an upward-anchored autocomplete popover that auto-suppresses on interactive TUIs and `Agent` / `Server` tabs.
 
@@ -103,10 +103,10 @@ Goal: Layer on a dedicated native bottom input bar docked beneath `TerminalSurfa
 - [x] **P3-02 — TUI & Tab-Kind Auto-Suppression (`TerminalInputBar.swift`, `TerminalLeafView.swift`)**
   - Automatically hand off / hide into raw PTY passthrough after a 150ms command-active grace period (or immediately for known interactive TUIs like `antigravity`, `agy`, `vim`, `htop`, `fzf`), restore on OSC 133 completion, and keep hidden on `Agent` / `Server` tabs.
 
-- [ ] **P3-03 — Completion Engine (`Conch/Features/Autocomplete/CompletionEngine.swift`)**
+- [x] **P3-03 — Completion Engine (`Conch/Features/Autocomplete/CompletionEngine.swift`)**
   - Build off-`@MainActor` actor merging `~/.zsh_history`, local filesystem paths relative to live `pwd`, and curated `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`).
 
-- [ ] **P3-04 — Upward Autocomplete Popover (`Conch/Features/Autocomplete/AutocompletePanel.swift`)**
+- [x] **P3-04 — Upward Autocomplete Popover (`Conch/Features/Autocomplete/AutocompletePopover.swift`)**
   - Build upward-anchored autocomplete popover above the input bar with `↑`/`↓` navigation, `Tab`/`Enter` acceptance, and `Esc` dismissal.
   - **Verify:** Normal shell commands submit cleanly from the bottom input bar while `vim`/`htop`/`antigravity` run in full-screen raw passthrough with zero interference.
 
