@@ -59,12 +59,68 @@ nonisolated enum TerminalBlockExtractor {
         return CommandBlock(command: latest.command, output: latest.output)
     }
 
+    /// Normalizes viewport text (e.g., from `write_screen_file:open`) into an array of lines
+    /// indexed 1:1 with top-down Ghostty viewport rows `0..<expectedRowCount`.
+    ///
+    /// - When `rawText` has a trailing newline producing `expectedRowCount + 1` split components,
+    ///   drops that single trailing empty component.
+    /// - When `rawText` has fewer than `expectedRowCount` lines:
+    ///   - If `alignToBottomIfTrimmed` is `true` and leading blank rows were stripped (first line
+    ///     is non-empty), pads blank rows at the top (leaving `trailingBlankRows` below if space
+    ///     permits) so bottom-anchored lines stay aligned with their live viewport rows.
+    ///   - Otherwise pads blank rows at the bottom.
+    static func normalizeViewportLines(
+        _ rawText: String,
+        expectedRowCount: Int,
+        alignToBottomIfTrimmed: Bool = false,
+        trailingBlankRows: Int = 0
+    ) -> [String] {
+        let normalized =
+            rawText
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        var lines = normalized.components(separatedBy: "\n").map(trimTrailingWhitespace)
+        guard expectedRowCount > 0 else { return lines }
+
+        if lines.count == expectedRowCount + 1, lines.last?.isEmpty == true {
+            lines.removeLast()
+        } else if lines.count > expectedRowCount {
+            // Drop excess trailing empty lines produced by terminal dump terminators first.
+            while lines.count > expectedRowCount, lines.last?.isEmpty == true {
+                lines.removeLast()
+            }
+            if lines.count > expectedRowCount {
+                lines = Array(lines.prefix(expectedRowCount))
+            }
+        }
+
+        guard lines.count < expectedRowCount else { return lines }
+
+        let missing = expectedRowCount - lines.count
+        if alignToBottomIfTrimmed, let first = lines.first, !first.isEmpty {
+            let bottomPad = min(max(0, trailingBlankRows), missing)
+            let topPad = missing - bottomPad
+            return Array(repeating: "", count: topPad)
+                + lines
+                + Array(repeating: "", count: bottomPad)
+        }
+
+        return lines + Array(repeating: "", count: missing)
+    }
+
     static func extractBlocks(from transcript: String) -> [IndexedCommandBlock] {
-        let normalized = transcript
+        let normalized =
+            transcript
             .replacingOccurrences(of: "\r\n", with: "\n")
             .replacingOccurrences(of: "\r", with: "\n")
 
         let lines = normalized.components(separatedBy: "\n").map(trimTrailingWhitespace)
+        return extractBlocks(fromViewportLines: lines)
+    }
+
+    static func extractBlocks(fromViewportLines rawLines: [String]) -> [IndexedCommandBlock] {
+        let lines = rawLines.map(trimTrailingWhitespace)
         guard let lastNonEmptyIndex = lines.lastIndex(where: { !$0.isEmpty }) else {
             return []
         }
@@ -88,6 +144,22 @@ nonisolated enum TerminalBlockExtractor {
         }
 
         let scanLimit = activePromptStartRow ?? (lastNonEmptyIndex + 1)
+
+        // Conch's bundled zsh integration suppresses the idle bottom prompt and prints
+        // single-line `❯ <command>` headers before each command. When no active bottom
+        // prompt is present, infer `❯` as the expected sigil so `#`/`$` lines inside
+        // command output never false-split blocks and preceding path outputs (like `pwd`)
+        // are never misclassified as multiline prompt headers.
+        let isConchHeaderMode: Bool
+        if expectedSigil == nil,
+            lines[0..<scanLimit].contains(where: isConchCommandHeader)
+        {
+            expectedSigil = "❯"
+            isConchHeaderMode = true
+        } else {
+            isConchHeaderMode = false
+        }
+
         var matches: [PromptMatch] = []
 
         for row in 0..<scanLimit {
@@ -103,7 +175,8 @@ nonisolated enum TerminalBlockExtractor {
             let previousBoundary = matches.last?.commandRow ?? -1
             var promptStartRow = row
             let trimmed = lines[row].trimmingCharacters(in: .whitespaces)
-            if row - 1 > previousBoundary,
+            if !isConchHeaderMode,
+                row - 1 > previousBoundary,
                 let first = trimmed.first,
                 promptSigils.contains(first),
                 looksLikeMultilinePromptHeader(lines[row - 1])
@@ -234,6 +307,12 @@ nonisolated enum TerminalBlockExtractor {
     }
 
     // MARK: - Prompt Detection
+
+    /// Returns true if `line` matches Conch's bundled `❯ <command>` header printed at column 0.
+    private static func isConchCommandHeader(_ line: String) -> Bool {
+        guard line.hasPrefix("❯ ") else { return false }
+        return !line.dropFirst(2).trimmingCharacters(in: .whitespaces).isEmpty
+    }
 
     /// Returns the prompt sigil if `line` is an empty/active prompt with no command typed after it.
     private static func activePromptSigil(in line: String) -> Character? {

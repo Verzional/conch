@@ -12,6 +12,9 @@ final class TerminalInteractionController {
     var onOpenFile: ((FileLocation) -> Void)?
     var onHoveredPreviewChange: ((String?) -> Void)?
     var onHoveredBlockChange: ((_ target: HoveredBlockTarget?, _ immediate: Bool) -> Void)?
+    var onTerminalMouseDown: (() -> Void)?
+    var onRestoreFocusAfterCommandClick: (() -> Void)?
+    var onSurfaceNonZeroLayout: (() -> Void)?
 
     private var pendingTextCapture: ((String) -> Void)?
     private var didHandleNativeLinkOnMouseUp = false
@@ -52,8 +55,12 @@ final class TerminalInteractionController {
         attachPlatformViewHooks(on: state)
     }
 
-    func attachPlatformViewHooks(on state: TerminalViewState) {
+    func attachPlatformViewHooks(on state: TerminalViewState, isActive: Bool? = nil) {
         guard let view = state.attachedPlatformView as? ConchTerminalView else { return }
+
+        if let isActive {
+            view.isInteractionEnabled = isActive
+        }
 
         view.surfaceMetricsProvider = { [weak state] in
             state?.surfaceSize
@@ -63,8 +70,8 @@ final class TerminalInteractionController {
             self?.didHandleNativeLinkOnMouseUp = false
         }
 
-        view.onCommandClickFallback = { [weak self] surfacePoint, scale in
-            self?.handleCommandClickFallback(surfacePoint: surfacePoint, scale: scale) ?? false
+        view.onCommandClickResolve = { [weak self] surfacePoint, scale in
+            self?.handleCommandClickResolve(surfacePoint: surfacePoint, scale: scale) ?? false
         }
 
         view.onCommandHover = { [weak self] surfacePoint, scale in
@@ -86,6 +93,22 @@ final class TerminalInteractionController {
         view.onContentInvalidated = { [weak self] in
             self?.invalidateBlockCache(clearHover: true)
         }
+
+        view.onMouseDownFocus = { [weak self] in
+            self?.onTerminalMouseDown?()
+        }
+
+        view.onRestoreFocusAfterCommandClick = { [weak self] in
+            self?.onRestoreFocusAfterCommandClick?()
+        }
+
+        view.onNonZeroLayout = { [weak self] in
+            self?.onSurfaceNonZeroLayout?()
+        }
+
+        if view.bounds.width > 0 && view.bounds.height > 0 {
+            onSurfaceNonZeroLayout?()
+        }
     }
 
     func invalidateBlockCache(clearHover: Bool = true) {
@@ -102,8 +125,9 @@ final class TerminalInteractionController {
     }
 
     func copyLatestBlock(mode: BlockCopyMode) -> String? {
-        guard let transcript = captureText(action: "write_scrollback_file:open")
-            ?? captureText(action: "write_screen_file:open"),
+        guard
+            let transcript = captureText(action: "write_scrollback_file:open")
+                ?? captureText(action: "write_screen_file:open"),
             let block = TerminalBlockExtractor.extractLatestBlock(from: transcript)
         else {
             return nil
@@ -177,15 +201,15 @@ final class TerminalInteractionController {
         guard let state,
             let surface = state.surface,
             !surface.isMouseCaptured,
-            let text = captureText(action: "write_screen_file:open")
+            let lines = captureViewportLines(from: surface, metrics: state.surfaceSize)
         else {
             publishHoveredBlock(nil, immediate: true)
             return
         }
 
-        let blocks = TerminalBlockExtractor.extractBlocks(from: text)
+        let blocks = TerminalBlockExtractor.extractBlocks(fromViewportLines: lines)
         cachedBlocks = blocks
-        cachedViewportRowCount = Int(state.surfaceSize?.rows ?? 0)
+        cachedViewportRowCount = lines.count
         isBlockCacheDirty = false
 
         resolveAndPublishHoveredBlock(
@@ -258,23 +282,22 @@ final class TerminalInteractionController {
         }
     }
 
-    private func handleCommandClickFallback(surfacePoint: CGPoint, scale: CGFloat) -> Bool {
-        guard !didHandleNativeLinkOnMouseUp,
-            let state,
+    private func handleCommandClickResolve(surfacePoint: CGPoint, scale: CGFloat) -> Bool {
+        if didHandleNativeLinkOnMouseUp {
+            return true
+        }
+
+        guard let state,
             let surface = state.surface,
             !surface.isMouseCaptured
         else {
             return false
         }
 
+        let metrics = state.surfaceSize
         guard let cell = surface.viewportCell(at: surfacePoint, scale: scale),
-            let text = captureText(action: "write_screen_file:open")
-        else {
-            return false
-        }
-
-        let lines = splitLines(text)
-        guard lines.indices.contains(cell.row),
+            let lines = captureViewportLines(from: surface, metrics: metrics),
+            lines.indices.contains(cell.row),
             let result = LinkResolver.resolveToken(
                 in: lines[cell.row],
                 at: cell.column,
@@ -321,10 +344,12 @@ final class TerminalInteractionController {
         let lines: [String]
         if let cachedViewportLines {
             lines = cachedViewportLines
-        } else if let text = captureText(action: "write_screen_file:open") {
-            let split = splitLines(text)
-            cachedViewportLines = split
-            lines = split
+        } else if let captured = captureViewportLines(
+            from: surface,
+            metrics: state.surfaceSize
+        ) {
+            cachedViewportLines = captured
+            lines = captured
         } else {
             lastHoveredResult = .none
             publishPreview(nil)
@@ -391,6 +416,52 @@ final class TerminalInteractionController {
         return text
     }
 
+    /// Reads exact top-down viewport rows `0..<metrics.rows` directly from Ghostty's live grid
+    /// via `readCells(..., viewport: true)` (zero temp files, exact row alignment even on
+    /// bottom-anchored screens), falling back to normalized `write_screen_file:open` if needed.
+    private func captureViewportLines(
+        from surface: TerminalSurface,
+        metrics: TerminalGridMetrics?
+    ) -> [String]? {
+        if let metrics {
+            let rows = Int(metrics.rows)
+            let columns = Int(metrics.columns)
+            if rows > 0, columns > 0 {
+                var lines: [String] = []
+                lines.reserveCapacity(rows)
+                var succeeded = true
+                for row in 0..<rows {
+                    let start = row * columns
+                    let end = start + columns - 1
+                    guard
+                        let read = surface.readCells(
+                            start...end,
+                            columns: columns,
+                            viewport: true
+                        )
+                    else {
+                        succeeded = false
+                        break
+                    }
+                    lines.append(read.text)
+                }
+                if succeeded {
+                    return lines
+                }
+            }
+        }
+
+        guard let rawText = captureText(action: "write_screen_file:open") else {
+            return nil
+        }
+        let expectedRows = Int(metrics?.rows ?? 0)
+        return TerminalBlockExtractor.normalizeViewportLines(
+            rawText,
+            expectedRowCount: expectedRows,
+            alignToBottomIfTrimmed: true
+        )
+    }
+
     private func captureText(action: String) -> String? {
         guard let state, state.surface != nil else { return nil }
         var captured: String?
@@ -412,13 +483,6 @@ final class TerminalInteractionController {
             return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
         }
         return fallbackWorkingDirectory.standardizedFileURL
-    }
-
-    private func splitLines(_ text: String) -> [String] {
-        text
-            .replacingOccurrences(of: "\r\n", with: "\n")
-            .replacingOccurrences(of: "\r", with: "\n")
-            .components(separatedBy: "\n")
     }
 
     private func publishPreview(_ preview: String?) {
