@@ -6,11 +6,70 @@ enum TerminalConfigAdapter {
     nonisolated static let windowPaddingX: CGFloat = 10
     nonisolated static let windowPaddingY: CGFloat = 8
 
+    /// Resolves a guaranteed fixed-pitch `NSFont` matching the user's configured terminal font.
+    /// Never passes `"SF Mono"` to `NSFont(name:size:)` (which fails on macOS and falls back
+    /// to proportional SF Pro); always falls back to `NSFont.monospacedSystemFont`.
+    static func monospacedNSFont(
+        for config: ConchConfig,
+        size overrideSize: CGFloat? = nil,
+        weight: NSFont.Weight = .regular
+    ) -> NSFont {
+        let resolvedSize = overrideSize ?? CGFloat(ConchConfig.clampedFontSize(config.fontSize))
+        let family = config.normalizedFontFamily
+
+        if family.isEmpty || family.caseInsensitiveCompare("SF Mono") == .orderedSame {
+            return NSFont.monospacedSystemFont(ofSize: resolvedSize, weight: weight)
+        }
+
+        let fontManagerWeight = weight == .regular ? 5 : 6
+        if let familyFont = NSFontManager.shared.font(
+            withFamily: family,
+            traits: [],
+            weight: fontManagerWeight,
+            size: resolvedSize
+        ), familyFont.isFixedPitch {
+            return familyFont
+        }
+
+        if let directFont = NSFont(name: family, size: resolvedSize), directFont.isFixedPitch {
+            return directFont
+        }
+
+        let descriptor = NSFontDescriptor(fontAttributes: [.family: family])
+        if let descriptorFont = NSFont(descriptor: descriptor, size: resolvedSize),
+            descriptorFont.isFixedPitch,
+            descriptorFont.familyName?.caseInsensitiveCompare(family) == .orderedSame
+        {
+            return descriptorFont
+        }
+
+        return NSFont.monospacedSystemFont(ofSize: resolvedSize, weight: weight)
+    }
+
+    static func monospacedFont(
+        for config: ConchConfig,
+        size overrideSize: CGFloat? = nil,
+        weight: NSFont.Weight = .regular
+    ) -> Font {
+        let resolvedSize = overrideSize ?? CGFloat(ConchConfig.clampedFontSize(config.fontSize))
+        let family = config.normalizedFontFamily
+        if family.isEmpty || family.caseInsensitiveCompare("SF Mono") == .orderedSame {
+            return .system(
+                size: resolvedSize,
+                weight: weight == .regular ? .regular : .medium,
+                design: .monospaced
+            )
+        }
+        return Font(monospacedNSFont(for: config, size: resolvedSize, weight: weight))
+    }
+
     static func backgroundHex(for preset: ConchThemePreset) -> String {
         spec(for: preset).background
     }
 
-    static func backgroundRGB(for preset: ConchThemePreset) -> (red: Double, green: Double, blue: Double) {
+    static func backgroundRGB(for preset: ConchThemePreset) -> (
+        red: Double, green: Double, blue: Double
+    ) {
         rgb(fromHex: spec(for: preset).background)
     }
 
@@ -55,7 +114,8 @@ enum TerminalConfigAdapter {
         }
     }
 
-    private static func paletteConfiguration(for preset: ConchThemePreset) -> TerminalConfiguration {
+    private static func paletteConfiguration(for preset: ConchThemePreset) -> TerminalConfiguration
+    {
         let spec = spec(for: preset)
         return TerminalConfiguration { builder in
             builder.withBackground(spec.background)

@@ -1,0 +1,368 @@
+import Foundation
+import Testing
+
+@testable import Conch
+
+struct TerminalInputBarTests {
+    @Test func historyNavigatesUpAndDownPreservingUnsentDraft() {
+        var history = CommandHistoryRing(capacity: 5)
+        #expect(history.navigateUp(currentDraft: "partial") == nil)
+        #expect(history.navigateDown() == nil)
+
+        history.append("git status")
+        history.append("ls -la")
+        history.append("ls -la") // consecutive duplicate ignored
+        history.append("   ") // whitespace-only ignored
+        #expect(history.entries == ["git status", "ls -la"])
+
+        #expect(history.navigateUp(currentDraft: "git com") == "ls -la")
+        #expect(history.navigateUp(currentDraft: "ls -la") == "git status")
+        #expect(history.navigateUp(currentDraft: "git status") == "git status") // clamps at oldest
+
+        #expect(history.navigateDown() == "ls -la")
+        #expect(history.navigateDown() == "git com") // restores unsent draft
+        #expect(history.navigateDown() == nil)
+    }
+
+    @Test func historyEnforcesCapacityBound() {
+        var history = CommandHistoryRing(capacity: 2)
+        history.append("one")
+        history.append("two")
+        history.append("three")
+        #expect(history.entries == ["two", "three"])
+    }
+
+    @Test func barVisibilityEnforcesShellTabAndRawPTYHandoff() {
+        #expect(
+            TerminalInputBarPolicy.shouldShowBar(
+                tabKind: .shell,
+                isCommandHidden: false,
+                isMouseCaptured: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldShowBar(
+                tabKind: .agent,
+                isCommandHidden: false,
+                isMouseCaptured: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldShowBar(
+                tabKind: .server,
+                isCommandHidden: false,
+                isMouseCaptured: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldShowBar(
+                tabKind: .shell,
+                isCommandHidden: true,
+                isMouseCaptured: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldShowBar(
+                tabKind: .shell,
+                isCommandHidden: false,
+                isMouseCaptured: true
+            )
+        )
+    }
+
+    @Test func barFocusRespectsActiveOverlayAndManualPassthrough() {
+        #expect(
+            TerminalInputBarPolicy.shouldFocusBar(
+                isActive: true,
+                isOverlayActive: false,
+                isBarVisible: true,
+                isManualPTYFocus: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldFocusBar(
+                isActive: false,
+                isOverlayActive: false,
+                isBarVisible: true,
+                isManualPTYFocus: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldFocusBar(
+                isActive: true,
+                isOverlayActive: true,
+                isBarVisible: true,
+                isManualPTYFocus: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldFocusBar(
+                isActive: true,
+                isOverlayActive: false,
+                isBarVisible: true,
+                isManualPTYFocus: true
+            )
+        )
+    }
+
+    @Test func detectsInteractiveCommandsIncludingEnvAndWrappers() {
+        #expect(TerminalInputBarPolicy.isInteractiveCommand("vim README.md"))
+        #expect(TerminalInputBarPolicy.isInteractiveCommand("EDITOR=vim sudo /usr/bin/htop"))
+        #expect(TerminalInputBarPolicy.isInteractiveCommand("antigravity"))
+        #expect(TerminalInputBarPolicy.isInteractiveCommand("ssh prod"))
+        #expect(TerminalInputBarPolicy.isInteractiveCommand("fzf"))
+        #expect(!TerminalInputBarPolicy.isInteractiveCommand("git status"))
+        #expect(!TerminalInputBarPolicy.isInteractiveCommand("ls -la"))
+        #expect(!TerminalInputBarPolicy.isInteractiveCommand("pnpm dev"))
+        #expect(!TerminalInputBarPolicy.isInteractiveCommand("   "))
+    }
+
+    @Test func resolvesDisplayFolderNameFromLiveOrFallbackPWD() {
+        let home = URL(fileURLWithPath: "/hm/dev", isDirectory: true)
+        let fallback = URL(fileURLWithPath: "/hm/dev/Conch", isDirectory: true)
+
+        #expect(
+            TerminalInputBarPolicy.displayFolderName(
+                liveWorkingDirectory: "/hm/dev/Conch/src",
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "src"
+        )
+        #expect(
+            TerminalInputBarPolicy.displayFolderName(
+                liveWorkingDirectory: "/hm/dev",
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "~"
+        )
+        #expect(
+            TerminalInputBarPolicy.displayFolderName(
+                liveWorkingDirectory: nil,
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "Conch"
+        )
+    }
+
+    @Test func graceStateMachineKeepsBarVisibleForFastCommands() {
+        var state = CommandExecutionVisibilityState()
+        #expect(CommandExecutionVisibilityState.graceDelayMilliseconds == 150)
+
+        let submitAction = state.beginCommand("ls -la")
+        #expect(submitAction == .startGraceTimer)
+        #expect(!state.isBarHidden)
+        #expect(state.isCommandInFlight)
+
+        // OSC 133 completion arrives before 150ms grace timer fires: zero flicker.
+        let didRestoreFromHidden = state.commandFinished()
+        #expect(!didRestoreFromHidden)
+        #expect(state.phase == .idle)
+        #expect(!state.isBarHidden)
+
+        let didHideAfterCompletion = state.graceTimerFired()
+        #expect(!didHideAfterCompletion)
+    }
+
+    @Test func graceStateMachineHidesLongRunningCommandAndRestoresOnCompletion() {
+        var state = CommandExecutionVisibilityState()
+
+        let submitAction = state.beginCommand("pnpm dev")
+        #expect(submitAction == .startGraceTimer)
+        #expect(!state.isBarHidden)
+
+        // 150ms grace expires while command is still running -> hide bar and hand off to PTY.
+        let didHideOnGrace = state.graceTimerFired()
+        #expect(didHideOnGrace)
+        #expect(state.isBarHidden)
+        #expect(state.phase == .hiddenForRunningCommand)
+
+        // OSC 133 completion arrives -> restore bar and signal focus restore.
+        let didRestore = state.commandFinished()
+        #expect(didRestore)
+        #expect(!state.isBarHidden)
+        #expect(state.phase == .idle)
+    }
+
+    @Test func graceStateMachineHidesInteractiveCommandImmediatelyAndIgnoresBlankSubmit() {
+        var state = CommandExecutionVisibilityState()
+
+        let blankAction = state.beginCommand("   ")
+        #expect(blankAction == .none)
+        #expect(state.phase == .idle)
+
+        let interactiveAction = state.beginCommand("agy")
+        #expect(interactiveAction == .hideImmediately)
+        #expect(state.isBarHidden)
+
+        let didRestore = state.commandFinished()
+        #expect(didRestore)
+        #expect(!state.isBarHidden)
+    }
+
+    @Test func graceStateMachineHandlesRepeatedZeroExitCompletionsWithoutStickingHidden() {
+        var state = CommandExecutionVisibilityState()
+
+        // Repeated fast zero-exit commands (`ls`, `pwd`, `git status`) must never hide the bar.
+        for command in ["ls", "pwd", "echo hi", "git status"] {
+            let action = state.beginCommand(command)
+            #expect(action == .startGraceTimer)
+            #expect(!state.isBarHidden)
+
+            let didRestore = state.commandFinished()
+            #expect(!didRestore)
+            #expect(!state.isBarHidden)
+            #expect(state.phase == .idle)
+        }
+
+        // Repeated long-running zero-exit commands must hide after grace and always restore.
+        for command in ["sleep 2", "pnpm dev", "sleep 1"] {
+            let action = state.beginCommand(command)
+            #expect(action == .startGraceTimer)
+
+            let didHide = state.graceTimerFired()
+            #expect(didHide)
+            #expect(state.isBarHidden)
+
+            let didRestore = state.commandFinished()
+            #expect(didRestore)
+            #expect(!state.isBarHidden)
+            #expect(state.phase == .idle)
+        }
+    }
+
+    @Test func shellIntegrationInjectsZdotdirOnlyForZshShellTabs() {
+        let staged = URL(fileURLWithPath: "/tmp/conch-zsh", isDirectory: true)
+
+        let defaultZsh = ConchShellIntegration.environmentVariables(
+            tabKind: .shell,
+            initialCommand: nil,
+            defaultShell: nil,
+            ghosttyResourcesPath: "/tmp/ghostty-res",
+            userEnvironment: ["SHELL": "/bin/zsh"],
+            stagedDirectoryURL: staged
+        )
+        #expect(defaultZsh["ZDOTDIR"] == "/tmp/conch-zsh")
+        #expect(defaultZsh["CONCH_SHELL_INTEGRATION_DIR"] == "/tmp/conch-zsh")
+        #expect(defaultZsh["CONCH_GHOSTTY_RESOURCES_DIR"] == "/tmp/ghostty-res")
+        #expect(defaultZsh["CONCH_USER_ZDOTDIR"] == nil)
+
+        let preservedUserZdotdir = ConchShellIntegration.environmentVariables(
+            tabKind: .shell,
+            initialCommand: nil,
+            defaultShell: "/opt/homebrew/bin/zsh",
+            userEnvironment: ["SHELL": "/bin/bash", "ZDOTDIR": "/hm/dev/.config/zsh"],
+            stagedDirectoryURL: staged
+        )
+        #expect(preservedUserZdotdir["ZDOTDIR"] == "/tmp/conch-zsh")
+        #expect(preservedUserZdotdir["CONCH_USER_ZDOTDIR"] == "/hm/dev/.config/zsh")
+
+        // Non-zsh shells are skipped gracefully.
+        #expect(
+            ConchShellIntegration.environmentVariables(
+                tabKind: .shell,
+                initialCommand: nil,
+                defaultShell: nil,
+                userEnvironment: ["SHELL": "/bin/bash"],
+                stagedDirectoryURL: staged
+            ).isEmpty
+        )
+        #expect(
+            ConchShellIntegration.environmentVariables(
+                tabKind: .shell,
+                initialCommand: nil,
+                defaultShell: "/opt/homebrew/bin/fish",
+                userEnvironment: ["SHELL": "/bin/zsh"],
+                stagedDirectoryURL: staged
+            ).isEmpty
+        )
+
+        // Agent, Server, and explicit initialCommand tabs never receive ZDOTDIR injection.
+        #expect(
+            ConchShellIntegration.environmentVariables(
+                tabKind: .agent,
+                initialCommand: nil,
+                defaultShell: "/bin/zsh",
+                userEnvironment: ["SHELL": "/bin/zsh"],
+                stagedDirectoryURL: staged
+            ).isEmpty
+        )
+        #expect(
+            ConchShellIntegration.environmentVariables(
+                tabKind: .server,
+                initialCommand: nil,
+                defaultShell: "/bin/zsh",
+                userEnvironment: ["SHELL": "/bin/zsh"],
+                stagedDirectoryURL: staged
+            ).isEmpty
+        )
+        #expect(
+            ConchShellIntegration.environmentVariables(
+                tabKind: .shell,
+                initialCommand: "pnpm dev",
+                defaultShell: "/bin/zsh",
+                userEnvironment: ["SHELL": "/bin/zsh"],
+                stagedDirectoryURL: staged
+            ).isEmpty
+        )
+    }
+
+    @Test func shellIntegrationStagesBundledZshScriptsIntoZdotdir() throws {
+        let stagingDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-shell-integration-test-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: stagingDir) }
+
+        let prepared = ConchShellIntegration.prepareZshDirectory(
+            bundle: .main,
+            stagingDirectory: stagingDir
+        )
+        #expect(prepared == stagingDir)
+
+        for expectedFile in [".zshenv", ".zprofile", ".zshrc", "conch-integration"] {
+            let fileURL = stagingDir.appendingPathComponent(expectedFile)
+            #expect(FileManager.default.fileExists(atPath: fileURL.path))
+        }
+    }
+
+    @Test func shellIntegrationLaunchCommandBypassesLoginBannerForZshShellTabs() {
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .shell,
+                initialCommand: nil,
+                defaultShell: nil,
+                userEnvironment: ["SHELL": "/bin/zsh"]
+            ) == "/bin/zsh -l"
+        )
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .shell,
+                initialCommand: nil,
+                defaultShell: "/opt/homebrew/bin/zsh",
+                userEnvironment: ["SHELL": "/bin/bash"]
+            ) == "/opt/homebrew/bin/zsh -l"
+        )
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .shell,
+                initialCommand: "pnpm dev",
+                defaultShell: "/bin/zsh",
+                userEnvironment: ["SHELL": "/bin/zsh"]
+            ) == "pnpm dev"
+        )
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .agent,
+                initialCommand: nil,
+                defaultShell: nil,
+                userEnvironment: ["SHELL": "/bin/zsh"]
+            ) == nil
+        )
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .shell,
+                initialCommand: nil,
+                defaultShell: "/bin/bash",
+                userEnvironment: ["SHELL": "/bin/zsh"]
+            ) == "/bin/bash"
+        )
+    }
+}
