@@ -113,7 +113,7 @@ _conch_preexec() {
 
   local _conch_rows=0
   local _conch_line
-  for _conch_line in "${(@f)_conch_cmd}"; do
+  for _conch_line in "${(@ps:\n:)_conch_cmd}"; do
     local _conch_len=${#_conch_line}
     if (( _conch_len > 0 )); then
       (( _conch_rows += ((_conch_len - 1) / _conch_cols) + 1 ))

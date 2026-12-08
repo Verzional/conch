@@ -27,6 +27,10 @@ struct TerminalLeafView: View {
     @State private var bootState: TerminalSurfaceBootState
     @State private var bootRevealTask: Task<Void, Never>?
     @State private var bootSafetyTask: Task<Void, Never>?
+    @State private var autocompleteState = AutocompletePopoverState()
+    @State private var autocompleteTask: Task<Void, Never>?
+    @State private var inputPrefixWidth: CGFloat = 0
+    @State private var paneHeight: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -75,6 +79,29 @@ struct TerminalLeafView: View {
         )
     }
 
+    private var effectiveWorkingDirectoryURL: URL {
+        if let raw = state.workingDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty
+        {
+            if raw.lowercased().hasPrefix("file://"), let url = URL(string: raw), url.isFileURL {
+                return url.standardizedFileURL
+            }
+            return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
+        }
+        return workingDirectory.standardizedFileURL
+    }
+
+    private var autocompleteFont: Font {
+        let clamped = min(13.0, max(11.5, ConchConfig.clampedFontSize(config.fontSize) - 0.5))
+        return TerminalConfigAdapter.monospacedFont(for: config, size: CGFloat(clamped))
+    }
+
+    private var autocompleteLeadingInset: CGFloat {
+        let base = TerminalConfigAdapter.windowPaddingX
+        guard inputPrefixWidth > 0 else { return base }
+        return min(base + inputPrefixWidth + 8, 220)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ZStack {
@@ -92,24 +119,56 @@ struct TerminalLeafView: View {
                 if isActive {
                     terminalOverlays
                 }
+
+                if isActive && shouldShowInputBar && !isOverlayActive && autocompleteState.isVisible
+                {
+                    AutocompletePopoverView(
+                        items: autocompleteState.items,
+                        selectedIndex: autocompleteState.selectedIndex,
+                        font: autocompleteFont,
+                        onAccept: acceptCompletion
+                    )
+                    .padding(.leading, autocompleteLeadingInset)
+                    .padding(.bottom, 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .transition(.opacity)
+                }
             }
 
             if shouldShowInputBar {
                 TerminalInputBar(
                     folderName: activeFolderName,
                     config: config,
+                    availablePaneHeight: paneHeight > 0 ? paneHeight : nil,
                     draft: $inputDraft,
                     history: $commandHistory,
                     isFocused: $isInputBarFocused,
+                    isAutocompleteVisible: autocompleteState.isVisible,
                     onSubmit: handleSubmitCommand,
                     onDropFocusToPTY: dropFocusToPTY,
-                    onForwardCtrlC: forwardCtrlCToPTY
+                    onForwardCtrlC: forwardCtrlCToPTY,
+                    onAutocompleteTab: handleAutocompleteTab,
+                    onAutocompleteMoveUp: { autocompleteState.moveUp() },
+                    onAutocompleteMoveDown: { autocompleteState.moveDown() },
+                    onAutocompleteEnter: handleAutocompleteEnter,
+                    onAutocompleteEscape: handleAutocompleteEscape,
+                    onDismissAutocomplete: { dismissAutocomplete(reset: true) },
+                    onPrefixWidthChange: { width in inputPrefixWidth = width }
                 )
                 .opacity(isActive ? 1 : 0)
                 .animation(nil, value: isActive)
                 .allowsHitTesting(isActive)
             }
         }
+        .background(
+            GeometryReader { proxy in
+                Color.clear
+                    .onAppear { paneHeight = proxy.size.height }
+                    .onChange(of: proxy.size.height) { _, newHeight in
+                        paneHeight = newHeight
+                    }
+            }
+        )
         .onAppear {
             TerminalSurfaceBootstrapper.configureIfNeeded(
                 tab: tab,
@@ -139,14 +198,30 @@ struct TerminalLeafView: View {
                 hoveredLinkPreview = nil
                 isInputBarFocused = false
                 clearHoveredBlockImmediately()
+                dismissAutocomplete(reset: true)
             }
         }
         .onChange(of: isOverlayActive) { _, overlayActive in
             if overlayActive {
                 isInputBarFocused = false
                 clearHoveredBlockImmediately()
+                dismissAutocomplete(reset: true)
             } else if isActive {
                 syncFocus()
+            }
+        }
+        .onChange(of: inputDraft) { _, newDraft in
+            handleDraftChange(newDraft)
+        }
+        .onChange(of: shouldShowInputBar) { _, visible in
+            if !visible {
+                dismissAutocomplete(reset: true)
+            }
+        }
+        .onChange(of: state.isMouseCaptured) { _, captured in
+            if captured {
+                clearHoveredBlockImmediately()
+                dismissAutocomplete(reset: true)
             }
         }
         .onChange(of: isInputBarFocused) { _, focused in
@@ -179,6 +254,7 @@ struct TerminalLeafView: View {
             hideBarGraceTask?.cancel()
             bootRevealTask?.cancel()
             bootSafetyTask?.cancel()
+            autocompleteTask?.cancel()
         }
     }
 
@@ -234,6 +310,7 @@ struct TerminalLeafView: View {
     // MARK: - Input Bar & PTY Handoff
 
     private func handleSubmitCommand(_ command: String) {
+        dismissAutocomplete(reset: true)
         handleBootTrigger(bootState.userSubmittedCommand())
         interactionController.invalidateBlockCache(clearHover: true)
         if !command.isEmpty {
@@ -312,6 +389,130 @@ struct TerminalLeafView: View {
         } else {
             isInputBarFocused = false
             state.requestFocus()
+        }
+    }
+
+    // MARK: - Autocomplete
+
+    private func handleDraftChange(_ newDraft: String) {
+        if newDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || newDraft.contains("\n")
+        {
+            dismissAutocomplete(reset: true)
+            return
+        }
+        if autocompleteState.dismissedForDraft == newDraft {
+            return
+        }
+        autocompleteState.clearDismissal()
+        scheduleAutocompleteQuery(for: newDraft, debounceMilliseconds: 25)
+    }
+
+    private func scheduleAutocompleteQuery(
+        for draft: String,
+        debounceMilliseconds: Int,
+        autoAcceptSingle: Bool = false
+    ) {
+        autocompleteTask?.cancel()
+        autocompleteTask = nil
+
+        guard isActive,
+            shouldShowInputBar,
+            !isOverlayActive,
+            !state.isMouseCaptured,
+            !draft.contains("\n"),
+            !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            autocompleteState.reset()
+            return
+        }
+
+        let snapshotDraft = draft
+        let cwd = effectiveWorkingDirectoryURL
+        let sessionEntries = commandHistory.entries
+
+        autocompleteTask = Task {
+            if debounceMilliseconds > 0 {
+                try? await Task.sleep(for: .milliseconds(debounceMilliseconds))
+            }
+            guard !Task.isCancelled else { return }
+
+            let results = await CompletionEngine.shared.suggest(
+                for: snapshotDraft,
+                workingDirectory: cwd,
+                sessionHistory: sessionEntries
+            )
+
+            guard !Task.isCancelled,
+                inputDraft == snapshotDraft,
+                isActive,
+                shouldShowInputBar,
+                !isOverlayActive,
+                !state.isMouseCaptured
+            else {
+                return
+            }
+
+            if autoAcceptSingle, results.count == 1, let only = results.first {
+                acceptCompletion(only)
+            } else {
+                autocompleteState.update(items: results, forDraft: snapshotDraft)
+            }
+        }
+    }
+
+    private func handleAutocompleteTab() {
+        if autocompleteState.isVisible, let item = autocompleteState.selectedItem {
+            acceptCompletion(item)
+            return
+        }
+        guard !inputDraft.contains("\n"),
+            !inputDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        else {
+            return
+        }
+        autocompleteState.clearDismissal()
+        scheduleAutocompleteQuery(for: inputDraft, debounceMilliseconds: 0, autoAcceptSingle: true)
+    }
+
+    private func handleAutocompleteEnter() -> Bool {
+        guard autocompleteState.shouldAcceptOnEnter, let item = autocompleteState.selectedItem
+        else {
+            dismissAutocomplete(reset: true)
+            return false
+        }
+        acceptCompletion(item)
+        return true
+    }
+
+    private func handleAutocompleteEscape() -> Bool {
+        guard autocompleteState.isVisible else { return false }
+        autocompleteTask?.cancel()
+        autocompleteTask = nil
+        autocompleteState.dismiss(forDraft: inputDraft)
+        return true
+    }
+
+    private func acceptCompletion(_ item: CompletionItem) {
+        let updated = CommandTokenizer.applying(item, to: inputDraft)
+        autocompleteTask?.cancel()
+        autocompleteTask = nil
+        autocompleteState.reset()
+        inputDraft = updated
+        isInputBarFocused = true
+
+        if !item.replacesEntireLine {
+            scheduleAutocompleteQuery(for: updated, debounceMilliseconds: 0)
+        }
+    }
+
+    private func dismissAutocomplete(reset: Bool) {
+        autocompleteTask?.cancel()
+        autocompleteTask = nil
+        if reset {
+            autocompleteState.reset()
+        } else {
+            autocompleteState.dismiss(forDraft: inputDraft)
         }
     }
 

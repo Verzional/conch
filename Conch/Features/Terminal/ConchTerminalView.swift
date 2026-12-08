@@ -153,7 +153,7 @@ final class ConchTerminalView: TerminalView {
         return layer
     }()
 
-    var isInteractionEnabled: Bool = true {
+    var isInteractionEnabled: Bool = false {
         didSet {
             guard isInteractionEnabled != oldValue else { return }
             if isInteractionEnabled {

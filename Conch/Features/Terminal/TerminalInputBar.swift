@@ -1,6 +1,206 @@
 import AppKit
 import SwiftUI
 
+/// Pure shell continuation detector for multi-line input (`\`, unbalanced quotes, and `<<EOF` heredocs).
+nonisolated enum CommandContinuationDetector {
+    private struct OpenHeredoc {
+        let delimiter: String
+        let stripLeadingTabs: Bool
+    }
+
+    static func needsContinuation(_ draft: String) -> Bool {
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            return false
+        }
+
+        let normalized =
+            draft
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.components(separatedBy: "\n")
+
+        var openHeredocs: [OpenHeredoc] = []
+        var inSingleQuote = false
+        var inDoubleQuote = false
+        var escaped = false
+
+        for (lineIndex, line) in lines.enumerated() {
+            let isLastLine = (lineIndex == lines.count - 1)
+
+            if let current = openHeredocs.first {
+                let candidate = current.stripLeadingTabs ? dropLeadingTabs(line) : line
+                if candidate == current.delimiter {
+                    openHeredocs.removeFirst()
+                }
+                continue
+            }
+
+            escaped = false
+            var i = line.startIndex
+            while i < line.endIndex {
+                let ch = line[i]
+
+                if escaped {
+                    escaped = false
+                    i = line.index(after: i)
+                    continue
+                }
+
+                if ch == "\\" && !inSingleQuote {
+                    escaped = true
+                    i = line.index(after: i)
+                    continue
+                }
+
+                if ch == "'" && !inDoubleQuote {
+                    inSingleQuote.toggle()
+                    i = line.index(after: i)
+                    continue
+                }
+
+                if ch == "\"" && !inSingleQuote {
+                    inDoubleQuote.toggle()
+                    i = line.index(after: i)
+                    continue
+                }
+
+                if ch == "<" && !inSingleQuote && !inDoubleQuote {
+                    let next = line.index(after: i)
+                    if next < line.endIndex, line[next] == "<" {
+                        let afterSecond = line.index(after: next)
+                        // Ignore `<<<` here-strings.
+                        if afterSecond < line.endIndex, line[afterSecond] == "<" {
+                            i = line.index(after: afterSecond)
+                            continue
+                        }
+                        if let (heredoc, endIdx) = parseHeredocHeader(in: line, from: afterSecond) {
+                            openHeredocs.append(heredoc)
+                            i = endIdx
+                            continue
+                        }
+                    }
+                }
+
+                i = line.index(after: i)
+            }
+
+            // A line continuation backslash at the end of an earlier line applies to the newline.
+            if !isLastLine {
+                escaped = false
+            }
+        }
+
+        return !openHeredocs.isEmpty || inSingleQuote || inDoubleQuote || escaped
+    }
+
+    private static func dropLeadingTabs(_ line: String) -> String {
+        var idx = line.startIndex
+        while idx < line.endIndex, line[idx] == "\t" {
+            idx = line.index(after: idx)
+        }
+        return String(line[idx...])
+    }
+
+    private static func parseHeredocHeader(
+        in line: String,
+        from start: String.Index
+    ) -> (OpenHeredoc, String.Index)? {
+        var idx = start
+        var stripTabs = false
+        if idx < line.endIndex, line[idx] == "-" {
+            stripTabs = true
+            idx = line.index(after: idx)
+        }
+
+        while idx < line.endIndex, line[idx] == " " || line[idx] == "\t" {
+            idx = line.index(after: idx)
+        }
+        guard idx < line.endIndex else { return nil }
+
+        var delimiter = ""
+        var quote: Character?
+        if line[idx] == "'" || line[idx] == "\"" {
+            quote = line[idx]
+            idx = line.index(after: idx)
+        }
+
+        while idx < line.endIndex {
+            let ch = line[idx]
+            if let q = quote {
+                if ch == q {
+                    idx = line.index(after: idx)
+                    break
+                }
+                delimiter.append(ch)
+            } else {
+                if ch == "\\" {
+                    let next = line.index(after: idx)
+                    if next < line.endIndex {
+                        delimiter.append(line[next])
+                        idx = line.index(after: next)
+                        continue
+                    }
+                }
+                if ch.isWhitespace || ch == ";" || ch == "&" || ch == "|" || ch == ")" {
+                    break
+                }
+                delimiter.append(ch)
+            }
+            idx = line.index(after: idx)
+        }
+
+        guard !delimiter.isEmpty else { return nil }
+        return (OpenHeredoc(delimiter: delimiter, stripLeadingTabs: stripTabs), idx)
+    }
+}
+
+/// Pure auto-growing bar sizing helper: stays at exact 44pt for 1 line, clamps at 8 visible lines,
+/// and caps at 40% of the available pane height so Ghostty always keeps at least 60% of the canvas.
+nonisolated enum TerminalInputBarLayout {
+    static let maxVisibleLines: Int = 8
+    static let minBarHeight: CGFloat = 44
+    static let maxPaneHeightFraction: CGFloat = 0.40
+
+    static func topPadding(forLineHeight lineHeight: CGFloat) -> CGFloat {
+        max(6, floor((minBarHeight - max(1, lineHeight)) / 2))
+    }
+
+    static func barHeight(
+        contentHeight: CGFloat,
+        lineHeight: CGFloat,
+        availablePaneHeight: CGFloat? = nil
+    ) -> CGFloat {
+        let safeLine = max(1, ceil(lineHeight))
+        let verticalChrome = max(12, minBarHeight - safeLine)
+        let maxLinesHeight = max(minBarHeight, CGFloat(maxVisibleLines) * safeLine + verticalChrome)
+        let maxAllowedBarHeight: CGFloat
+        if let availablePaneHeight, availablePaneHeight > 0 {
+            let paneCap = max(minBarHeight, floor(availablePaneHeight * maxPaneHeightFraction))
+            maxAllowedBarHeight = min(maxLinesHeight, paneCap)
+        } else {
+            maxAllowedBarHeight = maxLinesHeight
+        }
+
+        let desiredBarHeight = max(minBarHeight, max(safeLine, ceil(contentHeight)) + verticalChrome)
+        return min(desiredBarHeight, maxAllowedBarHeight)
+    }
+
+    static func editorHeight(
+        contentHeight: CGFloat,
+        lineHeight: CGFloat,
+        availablePaneHeight: CGFloat? = nil
+    ) -> CGFloat {
+        let safeLine = max(1, ceil(lineHeight))
+        let verticalChrome = max(12, minBarHeight - safeLine)
+        let resolvedBar = barHeight(
+            contentHeight: contentHeight,
+            lineHeight: safeLine,
+            availablePaneHeight: availablePaneHeight
+        )
+        return max(safeLine, resolvedBar - verticalChrome)
+    }
+}
+
 /// Bounded per-tab command history ring with draft preservation during ↑/↓ navigation.
 nonisolated struct CommandHistoryRing: Equatable, Sendable {
     let capacity: Int
@@ -207,12 +407,23 @@ nonisolated enum TerminalInputBarPolicy {
 struct TerminalInputBar: View {
     let folderName: String
     let config: ConchConfig
+    let availablePaneHeight: CGFloat?
     @Binding var draft: String
     @Binding var history: CommandHistoryRing
     @Binding var isFocused: Bool
+    let isAutocompleteVisible: Bool
     let onSubmit: (String) -> Void
     let onDropFocusToPTY: () -> Void
     let onForwardCtrlC: () -> Void
+    let onAutocompleteTab: () -> Void
+    let onAutocompleteMoveUp: () -> Void
+    let onAutocompleteMoveDown: () -> Void
+    let onAutocompleteEnter: () -> Bool
+    let onAutocompleteEscape: () -> Bool
+    let onDismissAutocomplete: () -> Void
+    let onPrefixWidthChange: (CGFloat) -> Void
+
+    @State private var measuredContentHeight: CGFloat = 0
 
     private var resolvedNSFont: NSFont {
         TerminalConfigAdapter.monospacedNSFont(for: config)
@@ -222,11 +433,35 @@ struct TerminalInputBar: View {
         Font(resolvedNSFont)
     }
 
+    private var lineHeight: CGFloat {
+        ceil(resolvedNSFont.ascender - resolvedNSFont.descender + resolvedNSFont.leading)
+    }
+
+    private var topPadding: CGFloat {
+        TerminalInputBarLayout.topPadding(forLineHeight: lineHeight)
+    }
+
+    private var editorHeight: CGFloat {
+        TerminalInputBarLayout.editorHeight(
+            contentHeight: measuredContentHeight,
+            lineHeight: lineHeight,
+            availablePaneHeight: availablePaneHeight
+        )
+    }
+
+    private var barHeight: CGFloat {
+        TerminalInputBarLayout.barHeight(
+            contentHeight: measuredContentHeight,
+            lineHeight: lineHeight,
+            availablePaneHeight: availablePaneHeight
+        )
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             ConchTheme.hairline.frame(height: 1)
 
-            HStack(alignment: .center, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
                 HStack(alignment: .center, spacing: 6) {
                     Text(folderName)
                         .font(prefixFont)
@@ -239,21 +474,46 @@ struct TerminalInputBar: View {
                         .foregroundStyle(ConchTheme.textSecondary)
                 }
                 .fixedSize(horizontal: true, vertical: false)
+                .frame(height: lineHeight, alignment: .center)
+                .padding(.top, topPadding)
+                .background(
+                    GeometryReader { proxy in
+                        Color.clear
+                            .onAppear { onPrefixWidthChange(proxy.size.width) }
+                            .onChange(of: proxy.size.width) { _, newWidth in
+                                onPrefixWidthChange(newWidth)
+                            }
+                    }
+                )
 
-                TerminalCommandField(
+                TerminalCommandEditor(
                     text: $draft,
                     font: resolvedNSFont,
                     isFocused: $isFocused,
+                    isAutocompleteVisible: isAutocompleteVisible,
+                    onContentHeightChange: { newHeight in
+                        if abs(measuredContentHeight - newHeight) > 0.5 {
+                            measuredContentHeight = newHeight
+                        }
+                    },
                     onUserEdit: { history.resetNavigation() },
                     onSubmit: submitCurrentDraft,
+                    onTab: onAutocompleteTab,
+                    onAutocompleteMoveUp: onAutocompleteMoveUp,
+                    onAutocompleteMoveDown: onAutocompleteMoveDown,
+                    onAutocompleteEnter: onAutocompleteEnter,
+                    onAutocompleteEscape: onAutocompleteEscape,
+                    onDismissAutocomplete: onDismissAutocomplete,
                     onHistoryUp: { history.navigateUp(currentDraft: draft) },
                     onHistoryDown: { history.navigateDown() },
                     onEscape: handleEscape,
                     onCtrlC: handleCtrlC
                 )
+                .frame(height: editorHeight)
+                .padding(.top, topPadding)
             }
             .padding(.horizontal, TerminalConfigAdapter.windowPaddingX)
-            .frame(height: 44)
+            .frame(height: barHeight, alignment: .top)
             .background(ConchTheme.sidebar)
         }
         .contentShape(Rectangle())
@@ -270,6 +530,7 @@ struct TerminalInputBar: View {
         }
         history.append(trimmed)
         draft = ""
+        measuredContentHeight = lineHeight
         onSubmit(trimmed)
     }
 
@@ -278,6 +539,7 @@ struct TerminalInputBar: View {
             onDropFocusToPTY()
         } else {
             draft = ""
+            measuredContentHeight = lineHeight
             history.resetNavigation()
         }
     }
@@ -287,21 +549,31 @@ struct TerminalInputBar: View {
             onForwardCtrlC()
         } else {
             draft = ""
+            measuredContentHeight = lineHeight
             history.resetNavigation()
         }
     }
 }
 
-/// AppKit-backed single-line command input field so monospaced font resolution (`SF Mono`,
-/// `JetBrains Mono`, `Menlo`), field-editor `typingAttributes`, `insertionPointColor`, and
-/// live Settings font updates never fall back to proportional SF Pro.
+/// AppKit-backed scrollable multi-line command editor (`NSScrollView` + `NSTextView`) that
+/// preserves exact monospaced font resolution, disables macOS smart substitutions, supports
+/// `<<EOF` heredocs and soft-wrapped scrolling up to 8 visible lines, and integrates with
+/// autocomplete and command history.
 @MainActor
-private struct TerminalCommandField: NSViewRepresentable {
+private struct TerminalCommandEditor: NSViewRepresentable {
     @Binding var text: String
     let font: NSFont
     @Binding var isFocused: Bool
+    let isAutocompleteVisible: Bool
+    let onContentHeightChange: (CGFloat) -> Void
     let onUserEdit: () -> Void
     let onSubmit: () -> Void
+    let onTab: () -> Void
+    let onAutocompleteMoveUp: () -> Void
+    let onAutocompleteMoveDown: () -> Void
+    let onAutocompleteEnter: () -> Bool
+    let onAutocompleteEscape: () -> Bool
+    let onDismissAutocomplete: () -> Void
     let onHistoryUp: () -> String?
     let onHistoryDown: () -> String?
     let onEscape: () -> Void
@@ -313,192 +585,233 @@ private struct TerminalCommandField: NSViewRepresentable {
         Coordinator(parent: self)
     }
 
-    func makeNSView(context: Context) -> CommandInputTextField {
-        let field = CommandInputTextField()
-        field.delegate = context.coordinator
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.backgroundColor = .clear
-        field.focusRingType = .none
-        field.usesSingleLineMode = true
-        field.lineBreakMode = .byTruncatingHead
-        field.allowsEditingTextAttributes = false
-        field.cell?.isScrollable = true
-        field.cell?.wraps = false
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.setAccessibilityLabel("Terminal command input")
+    func makeNSView(context: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasHorizontalScroller = false
+        scrollView.hasVerticalScroller = true
+        scrollView.autohidesScrollers = true
+        scrollView.scrollerStyle = .overlay
 
-        field.font = font
-        field.textColor = Self.textColor
-        field.stringValue = text
-        field.wantsFocus = isFocused
-        field.onCtrlC = { [weak coordinator = context.coordinator] in
-            coordinator?.parent.onCtrlC()
-        }
-        return field
+        let textStorage = NSTextStorage()
+        let layoutManager = NSLayoutManager()
+        textStorage.addLayoutManager(layoutManager)
+
+        let textContainer = NSTextContainer(
+            size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude)
+        )
+        textContainer.widthTracksTextView = true
+        textContainer.lineFragmentPadding = 0
+        layoutManager.addTextContainer(textContainer)
+
+        let textView = CommandInputTextView(frame: .zero, textContainer: textContainer)
+        textView.delegate = context.coordinator
+        textView.isRichText = false
+        textView.importsGraphics = false
+        textView.allowsUndo = true
+        textView.drawsBackground = false
+        textView.backgroundColor = .clear
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.textContainerInset = .zero
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.setAccessibilityLabel("Terminal command input")
+
+        applyStyling(to: textView, font: font)
+        textView.string = text
+        textView.wantsFocus = isFocused
+        wireCallbacks(on: textView, coordinator: context.coordinator)
+
+        scrollView.documentView = textView
+        context.coordinator.textView = textView
+        context.coordinator.reportContentHeight(of: textView)
+        return scrollView
     }
 
-    func updateNSView(_ field: CommandInputTextField, context: Context) {
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
         context.coordinator.parent = self
-        field.wantsFocus = isFocused
-        field.onCtrlC = { [weak coordinator = context.coordinator] in
-            coordinator?.parent.onCtrlC()
-        }
+        guard let textView = scrollView.documentView as? CommandInputTextView else { return }
 
-        if field.stringValue != text {
+        textView.wantsFocus = isFocused
+        wireCallbacks(on: textView, coordinator: context.coordinator)
+
+        if textView.string != text {
             context.coordinator.isProgrammaticUpdate = true
-            field.stringValue = text
+            textView.string = text
+            applyStyling(to: textView, font: font)
+            textView.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
             context.coordinator.isProgrammaticUpdate = false
-            if let editor = field.currentEditor() as? NSTextView {
-                let end = NSRange(location: text.utf16.count, length: 0)
-                editor.selectedRange = end
-            }
+            textView.scrollRangeToVisible(textView.selectedRange())
+        } else if textView.font != font {
+            applyStyling(to: textView, font: font)
         }
 
-        if field.font != font {
-            field.font = font
-            field.invalidateIntrinsicContentSize()
-        }
-        field.textColor = Self.textColor
-        applyFieldEditorStyling(on: field, font: font)
+        context.coordinator.reportContentHeight(of: textView)
 
         if isFocused {
-            field.requestFocusIfNeeded()
-        } else if let editor = field.currentEditor(),
-            let window = field.window,
-            window.firstResponder === editor || window.firstResponder === field
-        {
+            textView.requestFocusIfNeeded()
+        } else if let window = textView.window, window.firstResponder === textView {
             DispatchQueue.main.async {
-                guard !field.wantsFocus, let currentWindow = field.window else { return }
-                if currentWindow.firstResponder === field.currentEditor()
-                    || currentWindow.firstResponder === field
-                {
+                guard !textView.wantsFocus, let currentWindow = textView.window else { return }
+                if currentWindow.firstResponder === textView {
                     currentWindow.makeFirstResponder(nil)
                 }
             }
         }
     }
 
-    private func applyFieldEditorStyling(on field: NSTextField, font: NSFont) {
-        guard let editor = field.currentEditor() as? NSTextView else { return }
-        editor.textContainerInset = .zero
-        editor.textContainer?.lineFragmentPadding = 0
-        editor.font = font
-        editor.textColor = Self.textColor
-        editor.insertionPointColor = Self.textColor
+    private func applyStyling(to textView: NSTextView, font: NSFont) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
             .foregroundColor: Self.textColor,
         ]
-        editor.typingAttributes = attributes
-        if let storage = editor.textStorage, storage.length > 0 {
+        textView.font = font
+        textView.textColor = Self.textColor
+        textView.insertionPointColor = Self.textColor
+        textView.typingAttributes = attributes
+        if let storage = textView.textStorage, storage.length > 0 {
             storage.addAttributes(attributes, range: NSRange(location: 0, length: storage.length))
         }
     }
 
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var parent: TerminalCommandField
-        var isProgrammaticUpdate = false
+    private func wireCallbacks(on textView: CommandInputTextView, coordinator: Coordinator) {
+        textView.isAutocompleteVisibleProvider = { [weak coordinator] in
+            coordinator?.parent.isAutocompleteVisible ?? false
+        }
+        textView.onSubmit = { [weak coordinator] in
+            coordinator?.parent.onSubmit()
+        }
+        textView.onTab = { [weak coordinator] in
+            coordinator?.parent.onTab()
+        }
+        textView.onAutocompleteMoveUp = { [weak coordinator] in
+            coordinator?.parent.onAutocompleteMoveUp()
+        }
+        textView.onAutocompleteMoveDown = { [weak coordinator] in
+            coordinator?.parent.onAutocompleteMoveDown()
+        }
+        textView.onAutocompleteEnter = { [weak coordinator] in
+            coordinator?.parent.onAutocompleteEnter() ?? false
+        }
+        textView.onAutocompleteEscape = { [weak coordinator] in
+            coordinator?.parent.onAutocompleteEscape() ?? false
+        }
+        textView.onDismissAutocomplete = { [weak coordinator] in
+            coordinator?.parent.onDismissAutocomplete()
+        }
+        textView.onHistoryUp = { [weak coordinator] in
+            coordinator?.applyHistory(coordinator?.parent.onHistoryUp())
+        }
+        textView.onHistoryDown = { [weak coordinator] in
+            coordinator?.applyHistory(coordinator?.parent.onHistoryDown())
+        }
+        textView.onEscape = { [weak coordinator] in
+            coordinator?.parent.onEscape()
+        }
+        textView.onCtrlC = { [weak coordinator] in
+            coordinator?.parent.onCtrlC()
+        }
+        textView.onLayoutChange = { [weak coordinator, weak textView] in
+            guard let textView else { return }
+            coordinator?.reportContentHeight(of: textView)
+        }
+        textView.onFocusChange = { [weak coordinator] focused in
+            guard let coordinator else { return }
+            if coordinator.parent.isFocused != focused {
+                DispatchQueue.main.async { [weak coordinator] in
+                    coordinator?.parent.isFocused = focused
+                }
+            }
+        }
+    }
 
-        init(parent: TerminalCommandField) {
+    @MainActor
+    final class Coordinator: NSObject, NSTextViewDelegate {
+        var parent: TerminalCommandEditor
+        weak var textView: CommandInputTextView?
+        var isProgrammaticUpdate = false
+        private var lastReportedHeight: CGFloat = 0
+
+        init(parent: TerminalCommandEditor) {
             self.parent = parent
         }
 
-        func controlTextDidBeginEditing(_ obj: Notification) {
-            if let field = obj.object as? NSTextField {
-                parent.applyFieldEditorStyling(on: field, font: parent.font)
+        func textDidChange(_ notification: Notification) {
+            guard !isProgrammaticUpdate, let textView = notification.object as? CommandInputTextView
+            else {
+                return
             }
-            if !parent.isFocused {
-                DispatchQueue.main.async { [weak self] in
-                    self?.parent.isFocused = true
-                }
-            }
-        }
-
-        func controlTextDidEndEditing(_ obj: Notification) {
-            if parent.isFocused {
-                DispatchQueue.main.async { [weak self] in
-                    guard let self else { return }
-                    if let field = obj.object as? NSTextField, field.currentEditor() == nil {
-                        self.parent.isFocused = false
-                    }
-                }
-            }
-        }
-
-        func controlTextDidChange(_ obj: Notification) {
-            guard !isProgrammaticUpdate, let field = obj.object as? NSTextField else { return }
-            parent.applyFieldEditorStyling(on: field, font: parent.font)
-            let updated = field.stringValue
+            parent.applyStyling(to: textView, font: parent.font)
+            let updated = textView.string
             if parent.text != updated {
                 parent.text = updated
             }
             parent.onUserEdit()
+            reportContentHeight(of: textView)
         }
 
-        func control(
-            _ control: NSControl,
-            textView: NSTextView,
-            doCommandBy commandSelector: Selector
-        ) -> Bool {
-            switch commandSelector {
-            case #selector(NSResponder.insertNewline(_:)),
-                #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
-                parent.onSubmit()
-                return true
-
-            case #selector(NSResponder.moveUp(_:)):
-                if let entry = parent.onHistoryUp() {
-                    applyHistory(entry, to: control, textView: textView)
-                }
-                return true
-
-            case #selector(NSResponder.moveDown(_:)):
-                if let entry = parent.onHistoryDown() {
-                    applyHistory(entry, to: control, textView: textView)
-                }
-                return true
-
-            case #selector(NSResponder.cancelOperation(_:)):
-                parent.onEscape()
-                return true
-
-            default:
-                return false
-            }
-        }
-
-        private func applyHistory(_ entry: String, to control: NSControl, textView: NSTextView) {
+        func applyHistory(_ entry: String?) {
+            guard let entry, let textView else { return }
             isProgrammaticUpdate = true
             parent.text = entry
-            if let field = control as? NSTextField {
-                field.stringValue = entry
-                parent.applyFieldEditorStyling(on: field, font: parent.font)
-            }
             textView.string = entry
-            textView.selectedRange = NSRange(location: entry.utf16.count, length: 0)
+            parent.applyStyling(to: textView, font: parent.font)
+            textView.setSelectedRange(NSRange(location: entry.utf16.count, length: 0))
+            textView.scrollRangeToVisible(textView.selectedRange())
             isProgrammaticUpdate = false
+            reportContentHeight(of: textView)
+        }
+
+        func reportContentHeight(of textView: NSTextView) {
+            guard let layoutManager = textView.layoutManager,
+                let textContainer = textView.textContainer
+            else {
+                return
+            }
+            layoutManager.ensureLayout(for: textContainer)
+            let usedHeight = ceil(layoutManager.usedRect(for: textContainer).height)
+            let lineHeight = ceil(
+                parent.font.ascender - parent.font.descender + parent.font.leading
+            )
+            let measured = max(lineHeight, usedHeight)
+            guard abs(measured - lastReportedHeight) > 0.5 else { return }
+            lastReportedHeight = measured
+            DispatchQueue.main.async { [weak self] in
+                self?.parent.onContentHeightChange(measured)
+            }
         }
     }
 }
 
 @MainActor
-private final class CommandInputTextField: NSTextField {
+private final class CommandInputTextView: NSTextView {
     var wantsFocus = false
+    var isAutocompleteVisibleProvider: (() -> Bool)?
+    var onSubmit: (() -> Void)?
+    var onTab: (() -> Void)?
+    var onAutocompleteMoveUp: (() -> Void)?
+    var onAutocompleteMoveDown: (() -> Void)?
+    var onAutocompleteEnter: (() -> Bool)?
+    var onAutocompleteEscape: (() -> Bool)?
+    var onDismissAutocomplete: (() -> Void)?
+    var onHistoryUp: (() -> Void)?
+    var onHistoryDown: (() -> Void)?
+    var onEscape: (() -> Void)?
     var onCtrlC: (() -> Void)?
-
-    override var intrinsicContentSize: NSSize {
-        let lineHeight: CGFloat
-        if let font {
-            lineHeight = ceil(font.ascender - font.descender + font.leading)
-        } else {
-            lineHeight = ceil(super.intrinsicContentSize.height)
-        }
-        return NSSize(width: NSView.noIntrinsicMetric, height: lineHeight)
-    }
+    var onLayoutChange: (() -> Void)?
+    var onFocusChange: ((Bool) -> Void)?
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
@@ -507,27 +820,211 @@ private final class CommandInputTextField: NSTextField {
         }
     }
 
+    override func becomeFirstResponder() -> Bool {
+        let accepted = super.becomeFirstResponder()
+        if accepted {
+            onFocusChange?(true)
+        }
+        return accepted
+    }
+
+    override func resignFirstResponder() -> Bool {
+        let resigned = super.resignFirstResponder()
+        if resigned {
+            onFocusChange?(false)
+        }
+        return resigned
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let widthChanged = abs(newSize.width - frame.size.width) > 0.5
+        super.setFrameSize(newSize)
+        if widthChanged {
+            onLayoutChange?()
+        }
+    }
+
+    override func paste(_ sender: Any?) {
+        pasteAsPlainText(sender)
+    }
+
     func requestFocusIfNeeded() {
         guard wantsFocus, let window else { return }
-        if currentEditor() != nil && window.firstResponder === currentEditor() {
-            return
-        }
+        if window.firstResponder === self { return }
         DispatchQueue.main.async { [weak self] in
             guard let self, self.wantsFocus, let currentWindow = self.window else { return }
-            guard currentWindow.firstResponder !== self.currentEditor() else { return }
+            guard currentWindow.firstResponder !== self else { return }
             currentWindow.makeFirstResponder(self)
         }
     }
 
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
-        if flags == .control,
-            event.charactersIgnoringModifiers?.lowercased() == "c",
-            currentEditor() != nil
-        {
+        guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
+
+        // Never swallow host menu-bar shortcuts (⌘T, ⌘W, ⌘1–9, ⌘⌥1–9, ⌘K, ⌘B, ⌘⇧C, ⌘,).
+        if TerminalHostShortcuts.isHostShortcut(
+            charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+            keyCode: event.keyCode,
+            modifierFlags: event.modifierFlags
+        ) {
+            return false
+        }
+
+        guard window?.firstResponder === self else {
+            return super.performKeyEquivalent(with: event)
+        }
+
+        let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
+
+        // ⌘+Enter always submits immediately, bypassing continuation detection.
+        if flags == .command && (event.keyCode == 36 || event.keyCode == 76) {
+            onSubmit?()
+            return true
+        }
+
+        if flags == .control && event.charactersIgnoringModifiers?.lowercased() == "c" {
             onCtrlC?()
             return true
         }
+
         return super.performKeyEquivalent(with: event)
+    }
+
+    override func keyDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
+        let isReturnKey = (event.keyCode == 36 || event.keyCode == 76)
+
+        if isReturnKey {
+            if flags == .command {
+                onSubmit?()
+                return
+            }
+            if flags == .shift || flags == .option {
+                onDismissAutocomplete?()
+                insertNewlineIgnoringFieldEditor(nil)
+                scrollRangeToVisible(selectedRange())
+                return
+            }
+            if flags.isEmpty {
+                if onAutocompleteEnter?() == true {
+                    return
+                }
+                if CommandContinuationDetector.needsContinuation(string) {
+                    onDismissAutocomplete?()
+                    insertNewlineIgnoringFieldEditor(nil)
+                    scrollRangeToVisible(selectedRange())
+                    return
+                }
+                onSubmit?()
+                return
+            }
+        }
+
+        if flags == .control && event.charactersIgnoringModifiers?.lowercased() == "c" {
+            onCtrlC?()
+            return
+        }
+
+        super.keyDown(with: event)
+    }
+
+    override func doCommand(by selector: Selector) {
+        switch selector {
+        case #selector(NSResponder.insertTab(_:)),
+            #selector(NSResponder.insertTabIgnoringFieldEditor(_:)):
+            onTab?()
+
+        case #selector(NSResponder.cancelOperation(_:)):
+            if onAutocompleteEscape?() != true {
+                onEscape?()
+            }
+
+        case #selector(NSResponder.moveUp(_:)):
+            if isAutocompleteVisibleProvider?() == true {
+                onAutocompleteMoveUp?()
+            } else if isCaretOnFirstVisualLine() {
+                onHistoryUp?()
+            } else {
+                super.doCommand(by: selector)
+            }
+
+        case #selector(NSResponder.moveDown(_:)):
+            if isAutocompleteVisibleProvider?() == true {
+                onAutocompleteMoveDown?()
+            } else if isCaretOnLastVisualLine() {
+                onHistoryDown?()
+            } else {
+                super.doCommand(by: selector)
+            }
+
+        default:
+            super.doCommand(by: selector)
+        }
+    }
+
+    private func isCaretOnFirstVisualLine() -> Bool {
+        let length = (string as NSString).length
+        guard length > 0 else { return true }
+        let caret = selectedRange().location
+        if caret == 0 { return true }
+
+        guard let layoutManager, let textContainer else { return true }
+        layoutManager.ensureLayout(for: textContainer)
+
+        let totalGlyphs = layoutManager.numberOfGlyphs
+        guard totalGlyphs > 0 else { return true }
+
+        let firstLineRect = layoutManager.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil)
+
+        if caret >= length {
+            if layoutManager.extraLineFragmentRect.height > 0 {
+                return false
+            }
+            let lastGlyph = totalGlyphs - 1
+            let caretLineRect = layoutManager.lineFragmentRect(
+                forGlyphAt: lastGlyph,
+                effectiveRange: nil
+            )
+            return abs(caretLineRect.minY - firstLineRect.minY) < 0.5
+        }
+
+        let glyphIndex = layoutManager.glyphIndexForCharacter(at: caret)
+        guard glyphIndex < totalGlyphs else { return false }
+        let caretLineRect = layoutManager.lineFragmentRect(
+            forGlyphAt: glyphIndex,
+            effectiveRange: nil
+        )
+        return abs(caretLineRect.minY - firstLineRect.minY) < 0.5
+    }
+
+    private func isCaretOnLastVisualLine() -> Bool {
+        let length = (string as NSString).length
+        guard length > 0 else { return true }
+        let caret = selectedRange().location
+        if caret >= length { return true }
+
+        guard let layoutManager, let textContainer else { return true }
+        layoutManager.ensureLayout(for: textContainer)
+
+        let totalGlyphs = layoutManager.numberOfGlyphs
+        guard totalGlyphs > 0 else { return true }
+
+        let lastLineMinY: CGFloat
+        if layoutManager.extraLineFragmentRect.height > 0 {
+            lastLineMinY = layoutManager.extraLineFragmentRect.minY
+        } else {
+            lastLineMinY = layoutManager.lineFragmentRect(
+                forGlyphAt: totalGlyphs - 1,
+                effectiveRange: nil
+            ).minY
+        }
+
+        let glyphIndex = layoutManager.glyphIndexForCharacter(at: caret)
+        guard glyphIndex < totalGlyphs else { return true }
+        let caretLineRect = layoutManager.lineFragmentRect(
+            forGlyphAt: glyphIndex,
+            effectiveRange: nil
+        )
+        return abs(caretLineRect.minY - lastLineMinY) < 0.5
     }
 }

@@ -17,7 +17,7 @@ struct TerminalHostView: View {
                         workingDirectory: workspace.rootURL,
                         isActive: isActive,
                         config: appState.config,
-                        isOverlayActive: appState.isQuickSwitcherOpen,
+                        isOverlayActive: appState.isQuickSwitcherOpen || appState.isDiffDrawerOpen,
                         blockCopyRequest: isActive ? appState.blockCopyRequest : nil
                     )
                 }

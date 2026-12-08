@@ -365,4 +365,91 @@ struct TerminalInputBarTests {
             ) == "/bin/bash"
         )
     }
+
+    @Test func continuationDetectorHandlesHeredocsQuotesAndTrailingBackslash() {
+        // Plain complete commands never request continuation.
+        #expect(!CommandContinuationDetector.needsContinuation(""))
+        #expect(!CommandContinuationDetector.needsContinuation("   "))
+        #expect(!CommandContinuationDetector.needsContinuation("ls -la"))
+        #expect(!CommandContinuationDetector.needsContinuation("cat <<< 'here string'"))
+
+        // Trailing unescaped backslash vs escaped backslash.
+        #expect(CommandContinuationDetector.needsContinuation("echo foo \\"))
+        #expect(!CommandContinuationDetector.needsContinuation("echo foo \\\\"))
+
+        // Unbalanced vs balanced single and double quotes.
+        #expect(CommandContinuationDetector.needsContinuation("echo 'unclosed"))
+        #expect(CommandContinuationDetector.needsContinuation(#"echo "unclosed"#))
+        #expect(!CommandContinuationDetector.needsContinuation("echo 'closed'"))
+        #expect(!CommandContinuationDetector.needsContinuation(#"echo "escaped \" quote""#))
+
+        // Unclosed heredocs (`<<EOF`, `<<'EOF'`, `<<"EOF"`, `<<-EOF`).
+        #expect(CommandContinuationDetector.needsContinuation("cat <<EOF"))
+        #expect(CommandContinuationDetector.needsContinuation("cat <<'EOF'\nline 1\nline 2"))
+        #expect(CommandContinuationDetector.needsContinuation("cat <<\"END\"\nhello"))
+        #expect(CommandContinuationDetector.needsContinuation("cat <<-EOF\n\tindented body"))
+        #expect(CommandContinuationDetector.needsContinuation("cat <<EOF\n\tEOF"))
+
+        // Completed heredocs (including apostrophe in body and tab-indented closer for `<<-`).
+        #expect(!CommandContinuationDetector.needsContinuation("cat <<EOF\nwhat's up\nEOF"))
+        #expect(!CommandContinuationDetector.needsContinuation("cat <<'EOF'\nhello\n\nworld\nEOF"))
+        #expect(!CommandContinuationDetector.needsContinuation("cat <<-EOF\n\tbody\n\t\tEOF"))
+    }
+
+    @Test func inputBarLayoutStays44ptForOneLineAndClampsAtEightVisibleLines() {
+        let lineHeight: CGFloat = 16
+        #expect(TerminalInputBarLayout.maxVisibleLines == 8)
+        #expect(TerminalInputBarLayout.minBarHeight == 44)
+
+        // 1 line stays at exact 44pt resting height.
+        let oneLineBar = TerminalInputBarLayout.barHeight(
+            contentHeight: lineHeight,
+            lineHeight: lineHeight
+        )
+        #expect(oneLineBar == 44)
+
+        // 2 lines grows by exactly 1 line height.
+        let twoLineBar = TerminalInputBarLayout.barHeight(
+            contentHeight: lineHeight * 2,
+            lineHeight: lineHeight
+        )
+        #expect(twoLineBar == 44 + lineHeight)
+
+        // 8 lines hits the cap cleanly.
+        let eightLineBar = TerminalInputBarLayout.barHeight(
+            contentHeight: lineHeight * 8,
+            lineHeight: lineHeight
+        )
+        #expect(eightLineBar == 44 + lineHeight * 7)
+
+        // 12 lines clamps identically to 8 lines so vertical scrolling takes over.
+        let twelveLineBar = TerminalInputBarLayout.barHeight(
+            contentHeight: lineHeight * 12,
+            lineHeight: lineHeight
+        )
+        #expect(twelveLineBar == eightLineBar)
+        #expect(
+            TerminalInputBarLayout.editorHeight(contentHeight: lineHeight * 12, lineHeight: lineHeight)
+                == lineHeight * 8
+        )
+
+        // Small pane or large font clamps to 40% of availablePaneHeight (preserving >= 60% canvas).
+        let largeFontLineHeight: CGFloat = 32
+        let minWindowPaneHeight: CGFloat = 468
+        let cappedBar = TerminalInputBarLayout.barHeight(
+            contentHeight: largeFontLineHeight * 8,
+            lineHeight: largeFontLineHeight,
+            availablePaneHeight: minWindowPaneHeight
+        )
+        #expect(cappedBar == floor(minWindowPaneHeight * 0.40))
+        #expect(cappedBar <= minWindowPaneHeight * 0.40)
+
+        // Very short pane still respects minBarHeight (44pt).
+        let tinyPaneBar = TerminalInputBarLayout.barHeight(
+            contentHeight: lineHeight * 8,
+            lineHeight: lineHeight,
+            availablePaneHeight: 90
+        )
+        #expect(tinyPaneBar == TerminalInputBarLayout.minBarHeight)
+    }
 }
