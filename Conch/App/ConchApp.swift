@@ -72,11 +72,6 @@ struct ConchApp: App {
                         KeyEquivalent(Character("\(index)")), modifiers: [.command, .option]
                     )
                 }
-
-                Divider()
-
-                Button("Toggle Diff Drawer") { appState.isDiffDrawerOpen.toggle() }
-                    .keyboardShortcut("d", modifiers: [.command, .shift])
             }
 
             CommandMenu("Tabs") {

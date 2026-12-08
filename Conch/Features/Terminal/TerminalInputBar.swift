@@ -510,7 +510,7 @@ struct TerminalInputBar: View {
                     onCtrlC: handleCtrlC
                 )
                 .frame(height: editorHeight)
-                .padding(.top, topPadding)
+                .padding(.vertical, topPadding)
             }
             .padding(.horizontal, TerminalConfigAdapter.windowPaddingX)
             .frame(height: barHeight, alignment: .top)

@@ -9,10 +9,19 @@ Minimalistic native macOS developer terminal built around a **Workspace Sidebar*
 ## Features
 
 - **Persistent Multi-Workspace PTYs:** Switch between project containers without killing running AI agents, dev servers, or shells; inactive surfaces pause Metal rendering automatically.
-- **Calm Monochrome UI:** Hidden-titlebar 32pt header strip, animated 224pt workspace sidebar (`⌘B`), and shrinking tabs (`84pt–170pt`) with `⌘1–9` hints and silent overflow scrolling.
-- **Workspace Quick Switcher (`⌘K`):** Fuzzy-filter and jump between open workspaces from the keyboard.
-- **Per-Repo Tab Recipes (`.conch.toml`):** Auto-spawn `Agent`, `Server`, and `Shell` tabs when adding or restoring a workspace.
-- **Live Theme & Font Settings (`⌘,`):** Ghostty Dark (`#111216`), Catppuccin Mocha, and Tokyo Night presets applied live without restarting PTYs.
+- **Native Multi-Line Bottom Input Bar:** Docked calm monochrome command editor for `Shell` tabs with auto-growing `<<EOF` heredoc and multi-line support (up to 8 visible lines), automatic 150ms raw-PTY handoff for interactive TUIs (`antigravity`, `vim`, `htop`, `fzf`), and zero-config bundled zsh integration.
+- **Upward Autocomplete Popover:** Off-`@MainActor` completion engine merging `~/.zsh_history`, live `pwd` paths, dynamic `package.json` scripts & `.git` branches, and curated specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`/`agy`).
+- **`Cmd + Click` Links & Per-Block Copy:** Plain, un-underlined output by default; hold `⌘` to underline and open URLs or local `file:line:col` paths in your editor, and copy command/output blocks via `⌘⇧C` or the 3-icon per-block hover toolbar.
+- **Calm Monochrome UI:** Hidden-titlebar 32pt header strip, animated 224pt workspace sidebar (`⌘B`), shrinking tabs (`84pt–170pt`) with `⌘1–9` hints, Workspace Quick Switcher (`⌘K`), `.conch.toml` tab recipes, and live Theme & Font Settings (`⌘,`).
+
+## Installation
+
+Download the latest `Conch.app` archive from [GitHub Releases](https://github.com/Verzional/conch/releases) and move `Conch.app` into `/Applications`.
+
+> **Unsigned app note:** Until notarized builds are enabled, macOS Gatekeeper may flag downloaded `.app` archives. Clear the quarantine attribute once before launching:
+> ```sh
+> xattr -cr /Applications/Conch.app
+> ```
 
 ## Build from Source
 
@@ -71,6 +80,10 @@ kind = "shell"
 | `⌘B` | Toggle Workspace Sidebar |
 | `⌘⇧C` | Copy last command block output |
 | `⌘,` | Open Settings |
+| `Tab` / `↑` `↓` / `Esc` | Accept, navigate, or dismiss autocomplete |
+| `Shift+Enter` / `Option+Enter` | Insert newline in bottom input bar |
+| `⌘+Enter` | Submit multi-line input immediately |
+| `Cmd + Click` | Open URL in browser or local `file:line:col` in editor |
 
 ## Development
 
