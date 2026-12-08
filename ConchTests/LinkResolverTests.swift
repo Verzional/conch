@@ -29,7 +29,8 @@ struct LinkResolverTests {
         )
         #expect(
             balancedParens
-                == .webURL(URL(string: "https://en.wikipedia.org/wiki/Swift_(programming_language)")!)
+                == .webURL(
+                    URL(string: "https://en.wikipedia.org/wiki/Swift_(programming_language)")!)
         )
     }
 

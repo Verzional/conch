@@ -67,7 +67,8 @@ struct ConchConfigTests {
         try config.save(to: url)
 
         #expect(ConchConfig.load(from: url) == config)
-        #expect(ConchConfig.load(from: directory.appendingPathComponent("missing.toml")) == .default)
+        #expect(
+            ConchConfig.load(from: directory.appendingPathComponent("missing.toml")) == .default)
     }
 
     @Test func normalizesBlankValues() {

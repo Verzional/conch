@@ -48,7 +48,8 @@ nonisolated enum TitlebarFillCalculator {
         minSize: CGSize = CGSize(width: 780, height: 500)
     ) -> CGRect {
         let width = min(visibleFrame.width, max(minSize.width, floor(visibleFrame.width * 0.72)))
-        let height = min(visibleFrame.height, max(minSize.height, floor(visibleFrame.height * 0.78)))
+        let height = min(
+            visibleFrame.height, max(minSize.height, floor(visibleFrame.height * 0.78)))
         let x = visibleFrame.minX + floor((visibleFrame.width - width) / 2)
         let y = visibleFrame.minY + floor((visibleFrame.height - height) / 2)
         return CGRect(x: x, y: y, width: width, height: height)

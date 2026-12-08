@@ -180,7 +180,8 @@ nonisolated struct WorkspaceRecipe: Equatable, Sendable {
 
             let resolvedKind =
                 kind.flatMap { TerminalTab.Kind(rawValue: $0.lowercased()) } ?? .shell
-            let resolvedName = trimmedName.isEmpty ? Self.defaultName(for: resolvedKind) : trimmedName
+            let resolvedName =
+                trimmedName.isEmpty ? Self.defaultName(for: resolvedKind) : trimmedName
             return TabRecipe(
                 name: resolvedName,
                 kind: resolvedKind,

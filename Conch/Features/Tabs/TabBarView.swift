@@ -21,9 +21,9 @@ struct TabBarView: View {
                         availableWidth: proxy.size.width,
                         onAddTab: { appState.addTab(to: workspace) }
                     )
-                        .id(workspace.id)
-                        .frame(
-                            width: proxy.size.width, height: proxy.size.height, alignment: .leading)
+                    .id(workspace.id)
+                    .frame(
+                        width: proxy.size.width, height: proxy.size.height, alignment: .leading)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 

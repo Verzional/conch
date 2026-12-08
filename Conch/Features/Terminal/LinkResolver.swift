@@ -290,7 +290,9 @@ nonisolated enum LinkResolver {
     private static func explicitURLScheme(in text: String) -> String? {
         guard let colon = text.firstIndex(of: ":"), colon > text.startIndex else { return nil }
         let prefix = text[..<colon]
-        guard prefix.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == "." }),
+        guard
+            prefix.allSatisfy({ $0.isLetter || $0.isNumber || $0 == "+" || $0 == "-" || $0 == "." }
+            ),
             prefix.first?.isLetter == true
         else { return nil }
         return prefix.lowercased()
@@ -329,9 +331,11 @@ nonisolated enum LinkResolver {
 /// Launches resolved local files in the user's configured external editor (fallback until Phase 4's MiniEditorDrawer).
 nonisolated enum ExternalEditorLauncher {
     static func arguments(for location: FileLocation, editor: String) -> [String] {
-        let normalized = URL(fileURLWithPath: editor.trimmingCharacters(in: .whitespacesAndNewlines))
-            .lastPathComponent
-            .lowercased()
+        let normalized = URL(
+            fileURLWithPath: editor.trimmingCharacters(in: .whitespacesAndNewlines)
+        )
+        .lastPathComponent
+        .lowercased()
         let path = location.url.path
         let pathWithLocation = location.displayPath
 

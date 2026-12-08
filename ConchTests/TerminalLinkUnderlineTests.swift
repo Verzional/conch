@@ -91,11 +91,21 @@ struct TerminalLinkUnderlineTests {
 
     @Test func computesViewportRowFromTopDownSurfaceY() {
         // scale = 2.0 => cellHeight = 18pt, paddingY = 8pt
-        #expect(TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 7, metrics: metrics, scale: 2.0) == nil)
-        #expect(TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 8, metrics: metrics, scale: 2.0) == 0)
-        #expect(TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 25.9, metrics: metrics, scale: 2.0) == 0)
-        #expect(TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 26, metrics: metrics, scale: 2.0) == 1)
-        #expect(TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 500, metrics: metrics, scale: 2.0) == nil)
+        #expect(
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 7, metrics: metrics, scale: 2.0)
+                == nil)
+        #expect(
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 8, metrics: metrics, scale: 2.0)
+                == 0)
+        #expect(
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 25.9, metrics: metrics, scale: 2.0)
+                == 0)
+        #expect(
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 26, metrics: metrics, scale: 2.0)
+                == 1)
+        #expect(
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 500, metrics: metrics, scale: 2.0)
+                == nil)
     }
 
     @Test func computesAndClampsBlockAnchorY() {
