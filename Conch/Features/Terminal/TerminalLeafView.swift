@@ -80,7 +80,7 @@ struct TerminalLeafView: View {
             ZStack {
                 TerminalSurfaceView(context: state)
                     .opacity(isActive ? 1 : 0)
-                    .transaction { $0.animation = nil }
+                    .animation(nil, value: isActive)
                     .allowsHitTesting(isActive)
 
                 if isActive && !bootState.isReady {
@@ -106,11 +106,10 @@ struct TerminalLeafView: View {
                     onForwardCtrlC: forwardCtrlCToPTY
                 )
                 .opacity(isActive ? 1 : 0)
-                .transaction { $0.animation = nil }
+                .animation(nil, value: isActive)
                 .allowsHitTesting(isActive)
             }
         }
-        .transaction { $0.animation = nil }
         .onAppear {
             TerminalSurfaceBootstrapper.configureIfNeeded(
                 tab: tab,

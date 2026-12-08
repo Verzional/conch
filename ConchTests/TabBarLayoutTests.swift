@@ -41,4 +41,30 @@ struct TabBarLayoutTests {
         #expect(!layout.isOverflowing)
         #expect(layout.showShortcutHints)
     }
+
+    @Test func nonOverflowingStripNeverExceedsAvailableWidthAcrossCountsAndFractionalWidths() {
+        let widths: [CGFloat] = [
+            320.3, 417.5, 512.7, 640.25, 731.9, 800.0, 913.4, 1024.5, 1187.8, 1440.1,
+        ]
+
+        for availableWidth in widths {
+            for tabCount in 1...16 {
+                let layout = TabBarLayout.compute(
+                    availableWidth: availableWidth,
+                    tabCount: tabCount
+                )
+                guard !layout.isOverflowing else { continue }
+
+                let renderedStripWidth =
+                    CGFloat(tabCount) * layout.tabMaxWidth
+                    + CGFloat(max(0, tabCount - 1)) * TabBarLayout.tabSpacing
+                    + TabBarLayout.addButtonReservedWidth
+
+                #expect(
+                    renderedStripWidth <= availableWidth,
+                    "Strip width \(renderedStripWidth) exceeded availableWidth \(availableWidth) for \(tabCount) tabs"
+                )
+            }
+        }
+    }
 }

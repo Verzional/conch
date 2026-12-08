@@ -20,7 +20,7 @@ nonisolated struct TabBarLayout: Equatable, Sendable {
 
         let tabsBudget = max(0, availableWidth - addButtonReservedWidth)
         let totalSpacing = CGFloat(max(0, tabCount - 1)) * tabSpacing
-        let perTabBudget = (tabsBudget - totalSpacing) / CGFloat(tabCount)
+        let perTabBudget = floor((tabsBudget - totalSpacing) / CGFloat(tabCount))
 
         if perTabBudget >= shortcutHintThreshold {
             return TabBarLayout(

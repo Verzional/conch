@@ -71,6 +71,7 @@ private struct TabStrip: View {
                     HStack(spacing: TabBarLayout.tabSpacing) {
                         tabPills(layout: layout, activeTabID: activeTabID)
                     }
+                    .padding(.trailing, layout.isOverflowing ? 18 : 0)
                 }
                 .scrollIndicators(.never)
                 .scrollDisabled(!layout.isOverflowing)
@@ -89,11 +90,8 @@ private struct TabStrip: View {
             }
 
             IconButton(symbol: "plus", help: "New Tab (⌘T)", action: onAddTab)
-
-            if !layout.isOverflowing {
-                Spacer(minLength: 0)
-            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .animation(tabAnimation, value: tabIDs)
         .animation(tabAnimation, value: activeTabID)
     }
