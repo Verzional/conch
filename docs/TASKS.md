@@ -12,7 +12,7 @@
 | **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green  |
 | **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, `.conch.toml`, & `⌘,` Settings work      |
 | **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work          |
-| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `TODO` | 0 / 4 | Native bottom input bar + autocomplete auto-suppress on TUIs       |
+| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `IN PROGRESS` | 2 / 4 | Native bottom input bar + autocomplete auto-suppress on TUIs       |
 | **Phase 4** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly |
 | **Phase 5** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow        |
 
@@ -92,16 +92,16 @@ Goal: Unlock fast navigation from terminal output to browser/editor and one-keys
 
 ---
 
-## Phase 3: Warp-Style Native Bottom Input Bar & Autocomplete (`TODO`)
+## Phase 3: Warp-Style Native Bottom Input Bar & Autocomplete (`IN PROGRESS`)
 
-Goal: Layer on a dedicated native SwiftUI bottom input bar docked beneath `TerminalSurfaceView` and an upward-anchored autocomplete popover that auto-suppresses on interactive TUIs and `Agent` / `Server` tabs.
+Goal: Layer on a dedicated native bottom input bar docked beneath `TerminalSurfaceView` and an upward-anchored autocomplete popover that auto-suppresses on interactive TUIs and `Agent` / `Server` tabs.
 
-- [ ] **P3-01 — Native Bottom Input Bar (`Conch/Features/Terminal/`)**
-  - Dock a SwiftUI input bar beneath `TerminalSurfaceView` separated by a 1pt `ConchTheme.hairline`, showing the active folder/cwd + `>` chevron and monospaced command input in `ConchTheme` calm monochrome styling.
-  - Submit commands to the live PTY via `GhosttyTerminal` 2.2's `paste(text:)` + `sendKey(_:)`.
+- [x] **P3-01 — Native Bottom Input Bar (`Conch/Features/Terminal/TerminalInputBar.swift`, `Conch/Resources/ShellIntegration/`)**
+  - Dock a native AppKit-backed input bar beneath `TerminalSurfaceView` separated by a 1pt `ConchTheme.hairline`, showing the active folder/cwd + `›` chevron and monospaced command input in `ConchTheme` calm monochrome styling.
+  - Submit commands to the live PTY via `GhosttyTerminal` 2.2's `paste(text:)` + `sendKey(_:)`, backed by bundled zero-config zsh integration (`ZDOTDIR` staging, bottom-up anchor, per-tab boot veil, and `<zsh> -l` launch).
 
-- [ ] **P3-02 — TUI & Tab-Kind Auto-Suppression**
-  - Automatically hand off / hide into raw PTY passthrough whenever a foreground command or interactive TUI (`antigravity`, `vim`, `htop`, `fzf`) is active, and keep hidden on `Agent` / `Server` tabs.
+- [x] **P3-02 — TUI & Tab-Kind Auto-Suppression (`TerminalInputBar.swift`, `TerminalLeafView.swift`)**
+  - Automatically hand off / hide into raw PTY passthrough after a 150ms command-active grace period (or immediately for known interactive TUIs like `antigravity`, `agy`, `vim`, `htop`, `fzf`), restore on OSC 133 completion, and keep hidden on `Agent` / `Server` tabs.
 
 - [ ] **P3-03 — Completion Engine (`Conch/Features/Autocomplete/CompletionEngine.swift`)**
   - Build off-`@MainActor` actor merging `~/.zsh_history`, local filesystem paths relative to live `pwd`, and curated `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`).

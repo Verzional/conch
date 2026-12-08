@@ -102,7 +102,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 ### 4.5 Warp-Style Native Bottom Input Bar & Autocomplete (Phase 3)
 
-- **Bottom-Pinned Input & Bottom-Up Output:** In `Shell` and `Agent` tabs, anchor the prompt at the bottom and stack output upward so the user's focal point stays fixed. Automatically drop into raw full-screen passthrough when an alternate-screen TUI (`vim`, `htop`, `fzf`) is active.
+- **Bottom-Pinned Input & Bottom-Up Output (`Shell` Tabs Only):** In `Shell` tabs, anchor the prompt at the bottom and stack output upward so the user's focal point stays fixed, while keeping `Agent` and `Server` tabs in raw PTY mode. Automatically hand off into raw full-screen passthrough when a foreground command exceeds the 150ms grace period or an interactive TUI (`antigravity`, `vim`, `htop`, `fzf`) is active.
 - **Floating Autocomplete Popover:** Borderless, non-activating `NSPanel` anchored **upward** above the prompt cursor. Merges three fast sources: `~/.zsh_history`, local filesystem paths relative to live `pwd`, and a curated set of `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`). Automatically dismissed when the Mini Editor Drawer opens or takes focus.
 
 ---
