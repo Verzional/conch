@@ -1,0 +1,150 @@
+# Conch native input-bar shell integration for zsh.
+# - Chains Ghostty's bundled zsh integration (OSC 7 pwd + OSC 133 A/B/C/D) so
+#   every command completion fires GHOSTTY_ACTION_COMMAND_FINISHED cleanly
+# - Falls back to direct OSC 133 A/B/C/D + OSC 7 emission if Ghostty's script is absent
+# - Wipes the `Last login:` banner once on initial startup and anchors to the bottom row
+# - Keeps the initial/post-clear cursor anchored to the bottom row across launch resizes (TRAPWINCH)
+# - Suppresses duplicate idle prompt without clearing or shifting command output
+# - Replaces only the echoed command line(s) in preexec with a monochrome `❯ <command>` header
+
+(( ${+_conch_integration_loaded} )) && return
+typeset -g _conch_integration_loaded=1
+
+[[ -o interactive && -t 1 ]] || return
+
+# Chain Ghostty's bundled zsh integration first so `_ghostty_precmd` and `_ghostty_preexec`
+# emit OSC 133 A/B/C/D and OSC 7 before Conch's hooks run.
+if (( ! ${+_ghostty_integration_loaded} )); then
+  typeset -g _conch_ghostty_script="${_conch_ghostty_resources_dir:-${GHOSTTY_RESOURCES_DIR:-}}/shell-integration/zsh/ghostty-integration"
+  if [[ -r "$_conch_ghostty_script" ]]; then
+    builtin source -- "$_conch_ghostty_script"
+  fi
+  unset _conch_ghostty_script
+fi
+
+builtin autoload -Uz add-zsh-hook
+
+typeset -g _conch_did_initial_anchor=0
+typeset -g _CONCH_AT_INITIAL_ANCHOR=0
+typeset -g _conch_fallback_command_ran=0
+typeset -g PROMPT_EOL_MARK=""
+
+clear() {
+  command clear "$@"
+  _CONCH_AT_INITIAL_ANCHOR=1
+  builtin printf '\e[999;1H'
+}
+
+# Chain any existing TRAPWINCH so launch-time / fullscreen resizes keep an empty
+# fresh (or freshly cleared) viewport anchored to the bottom row.
+if (( $+functions[TRAPWINCH] )) && (( ! $+functions[_conch_orig_trapwinch] )); then
+  functions[_conch_orig_trapwinch]="$functions[TRAPWINCH]"
+fi
+
+TRAPWINCH() {
+  if (( $+functions[_conch_orig_trapwinch] )); then
+    _conch_orig_trapwinch "$@"
+  fi
+  if (( _CONCH_AT_INITIAL_ANCHOR )); then
+    builtin printf '\e[999;1H'
+  fi
+}
+
+_conch_encoded_pwd() {
+  builtin setopt localoptions nomultibyte
+  local out= byte
+  for byte in ${(s::)PWD}; do
+    case "$byte" in
+      [A-Za-z0-9/_.~-]) out+="$byte" ;;
+      *) out+="$(builtin printf '%%%02X' "'$byte")" ;;
+    esac
+  done
+  builtin print -rn -- "$out"
+}
+
+_conch_precmd() {
+  local _conch_exit_code=$?
+
+  # Keep Conch's prompt suppression last so prompt themes (Starship, p10k, OMZ) and
+  # Ghostty's hook run first (preserving OSC 7 pwd and OSC 133 A/B/C/D).
+  if [[ "${precmd_functions[-1]:-}" != "_conch_precmd" ]]; then
+    precmd_functions=(${precmd_functions:#_conch_precmd} _conch_precmd)
+  fi
+
+  PROMPT=$'%{\e]133;B\a%}'
+  PS1="$PROMPT"
+  RPROMPT=""
+  RPS1=""
+  PROMPT2=""
+  PS2=""
+
+  # Wipe any startup output, anchor to the bottom row, and hide the idle cursor BEFORE
+  # emitting the initial post-wipe OSC 7 readiness signal.
+  local _conch_is_initial=0
+  if (( ! _conch_did_initial_anchor )); then
+    _conch_did_initial_anchor=1
+    _CONCH_AT_INITIAL_ANCHOR=1
+    _conch_is_initial=1
+    builtin printf '\e[2J\e[3J\e[999;1H\e[?25l'
+  else
+    # Hide the idle terminal cursor without saving/restoring cursor or erasing any lines.
+    builtin printf '\e[?25l'
+  fi
+
+  # Fallback OSC 133 D / A + OSC 7 when Ghostty's bundled script was not loaded,
+  # plus an explicit post-wipe OSC 7 on initial ready so the host boot veil lifts
+  # only after the wipe and cursor hide have reached Ghostty.
+  if (( ! ${+_ghostty_integration_loaded} )); then
+    if (( _conch_fallback_command_ran )); then
+      builtin print -n -- $'\e]133;D;'"$_conch_exit_code"$'\a'
+      _conch_fallback_command_ran=0
+    fi
+    builtin print -n -- $'\e]133;A\a'
+    builtin print -n -- $'\e]7;file://'"${HOST-}$(_conch_encoded_pwd)"$'\a'
+  elif (( _conch_is_initial )); then
+    builtin print -n -- $'\e]7;file://'"${HOST-}$(_conch_encoded_pwd)"$'\a'
+  fi
+}
+
+_conch_preexec() {
+  local _conch_cmd="$1"
+  local _conch_cols=${COLUMNS:-80}
+  (( _conch_cols < 1 )) && _conch_cols=80
+
+  local _conch_rows=0
+  local _conch_line
+  for _conch_line in "${(@f)_conch_cmd}"; do
+    local _conch_len=${#_conch_line}
+    if (( _conch_len > 0 )); then
+      (( _conch_rows += ((_conch_len - 1) / _conch_cols) + 1 ))
+    else
+      (( _conch_rows += 1 ))
+    fi
+  done
+  (( _conch_rows < 1 )) && _conch_rows=1
+
+  # Replace only the echoed command line(s) using per-line erase (\e[2K) — never \e[J
+  # or cursor save/restore — so subsequent stdout/stderr is completely untouched.
+  local _conch_i=0
+  while (( _conch_i < _conch_rows )); do
+    builtin printf '\e[1A\r\e[2K'
+    (( _conch_i += 1 ))
+  done
+
+  # If the shell was still at its initial (or post-clear) anchor, force bottom row
+  # right before printing the first command header so launch-time resizes never strand it.
+  if (( _CONCH_AT_INITIAL_ANCHOR )); then
+    _CONCH_AT_INITIAL_ANCHOR=0
+    builtin printf '\e[999;1H'
+  fi
+
+  builtin printf '\e[2m❯\e[0m %s\n\e[?25h' "$_conch_cmd"
+
+  if (( ! ${+_ghostty_integration_loaded} )); then
+    _conch_fallback_command_ran=1
+    builtin print -n -- $'\e]133;C\a'
+  fi
+}
+
+add-zsh-hook precmd _conch_precmd
+add-zsh-hook preexec _conch_preexec
