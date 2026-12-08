@@ -13,7 +13,7 @@ struct ContentView: View {
         if appState.isSidebarVisible {
             return ConchTheme.sidebarWidth - 14 - 24
         }
-        return isFullScreen ? 10 : 76
+        return isFullScreen ? 10 : 80
     }
 
     var body: some View {
@@ -46,6 +46,7 @@ struct ContentView: View {
             .frame(width: sidebarDrawerWidth)
             .frame(width: appState.isSidebarVisible ? sidebarDrawerWidth : 0, alignment: .trailing)
             .clipped()
+            .zIndex(1)
             .allowsHitTesting(appState.isSidebarVisible)
             .accessibilityHidden(!appState.isSidebarVisible)
 
@@ -58,13 +59,20 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            IconButton(
-                symbol: "sidebar.left",
-                help: appState.isSidebarVisible ? "Hide Sidebar (⌘B)" : "Show Sidebar (⌘B)"
-            ) {
-                withAnimation(ConchTheme.sidebarAnimation) {
-                    appState.isSidebarVisible.toggle()
+            HStack(spacing: 8) {
+                IconButton(
+                    symbol: "sidebar.left",
+                    help: appState.isSidebarVisible ? "Hide Sidebar (⌘B)" : "Show Sidebar (⌘B)"
+                ) {
+                    withAnimation(ConchTheme.sidebarAnimation) {
+                        appState.isSidebarVisible.toggle()
+                    }
                 }
+
+                ConchTheme.hairline
+                    .frame(width: 1, height: 14)
+                    .opacity(appState.isSidebarVisible ? 0 : 1)
+                    .allowsHitTesting(false)
             }
             .frame(height: ConchTheme.headerHeight)
             .offset(x: toggleLeadingOffset)
