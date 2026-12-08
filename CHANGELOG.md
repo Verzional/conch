@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Added
 
+- **terminal:** wire multi-line input bar, heredoc continuation, and upward autocomplete
+- **autocomplete:** add off-main-actor completion engine, popover, and curated specs
 - **terminal:** add docked native bottom input bar with raw PTY handoff
 - **terminal:** add zero-config zsh integration and bottom-anchored command headers
 - **terminal:** add per-block hover copy toolbar and OSC 133 block extraction
@@ -29,6 +31,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ### Fixed
 
+- **ui:** restore sidebar collapse slide animation and prevent right-edge tab clipping
 - **terminal:** add per-tab boot veil, opaque backing layer, and input bar lifecycle
 - **terminal:** align bottom-anchored block extraction and unfocused hover interaction
 - **terminal:** eliminate new-tab surface initialization flicker
