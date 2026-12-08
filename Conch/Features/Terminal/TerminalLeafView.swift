@@ -1,3 +1,4 @@
+import Combine
 import GhosttyTerminal
 import SwiftUI
 
@@ -16,6 +17,17 @@ struct TerminalLeafView: View {
     @State private var hoveredBlockTarget: HoveredBlockTarget?
     @State private var isPillHovered = false
     @State private var clearBlockHoverTask: Task<Void, Never>?
+
+    @State private var inputDraft = ""
+    @State private var commandHistory = CommandHistoryRing()
+    @State private var executionVisibility = CommandExecutionVisibilityState()
+    @State private var isManualPTYFocus = false
+    @State private var hideBarGraceTask: Task<Void, Never>?
+    @State private var isInputBarFocused = false
+    @State private var bootState: TerminalSurfaceBootState
+    @State private var bootRevealTask: Task<Void, Never>?
+    @State private var bootSafetyTask: Task<Void, Never>?
+
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -33,19 +45,72 @@ struct TerminalLeafView: View {
         self.isOverlayActive = isOverlayActive
         self.blockCopyRequest = blockCopyRequest
         self._state = ObservedObject(wrappedValue: tab.terminalState)
+        let usesShellIntegration =
+            tab.kind == .shell
+            && tab.initialCommand == nil
+            && ConchShellIntegration.isZshShell(
+                defaultShell: config.normalizedDefaultShell,
+                userEnvironment: ProcessInfo.processInfo.environment
+            )
+        self._bootState = State(
+            initialValue: TerminalSurfaceBootState(
+                usesShellIntegration: usesShellIntegration,
+                initiallyReady: tab.hasCompletedInitialBoot
+            )
+        )
+    }
+
+    private var shouldShowInputBar: Bool {
+        TerminalInputBarPolicy.shouldShowBar(
+            tabKind: tab.kind,
+            isCommandHidden: executionVisibility.isBarHidden,
+            isMouseCaptured: state.isMouseCaptured
+        )
+    }
+
+    private var activeFolderName: String {
+        TerminalInputBarPolicy.displayFolderName(
+            liveWorkingDirectory: state.workingDirectory,
+            fallbackWorkingDirectory: workingDirectory
+        )
     }
 
     var body: some View {
-        ZStack {
-            TerminalSurfaceView(context: state)
+        VStack(spacing: 0) {
+            ZStack {
+                TerminalSurfaceView(context: state)
+                    .opacity(isActive ? 1 : 0)
+                    .transaction { $0.animation = nil }
+                    .allowsHitTesting(isActive)
+
+                if isActive && !bootState.isReady {
+                    TerminalConfigAdapter.backgroundColor(for: config)
+                        .allowsHitTesting(false)
+                        .transaction { $0.animation = nil }
+                }
+
+                if isActive {
+                    terminalOverlays
+                }
+            }
+
+            if shouldShowInputBar {
+                TerminalInputBar(
+                    folderName: activeFolderName,
+                    config: config,
+                    draft: $inputDraft,
+                    history: $commandHistory,
+                    isFocused: $isInputBarFocused,
+                    onSubmit: handleSubmitCommand,
+                    onDropFocusToPTY: dropFocusToPTY,
+                    onForwardCtrlC: forwardCtrlCToPTY
+                )
                 .opacity(isActive ? 1 : 0)
                 .transaction { $0.animation = nil }
                 .allowsHitTesting(isActive)
-
-            if isActive {
-                terminalOverlays
             }
         }
+        .transaction { $0.animation = nil }
         .onAppear {
             TerminalSurfaceBootstrapper.configureIfNeeded(
                 tab: tab,
@@ -57,40 +122,51 @@ struct TerminalLeafView: View {
             if state.isSurfaceVisible != isActive {
                 state.isSurfaceVisible = isActive
             }
-            if isActive && !isOverlayActive {
-                state.requestFocus()
-            }
+            armBootSafetyTimeoutIfNeeded()
+            syncFocus()
         }
         .onChange(of: isActive) { _, active in
             state.isSurfaceVisible = active
             interactionController.invalidateBlockCache(clearHover: true)
+            interactionController.attachPlatformViewHooks(on: state, isActive: active)
             if active {
-                interactionController.attachPlatformViewHooks(on: state)
-                if !isOverlayActive {
-                    state.requestFocus()
+                if tab.hasCompletedInitialBoot && !bootState.isReady {
+                    completeInitialBoot()
+                } else {
+                    armBootSafetyTimeoutIfNeeded()
                 }
+                syncFocus()
             } else {
                 hoveredLinkPreview = nil
+                isInputBarFocused = false
                 clearHoveredBlockImmediately()
             }
         }
         .onChange(of: isOverlayActive) { _, overlayActive in
             if overlayActive {
+                isInputBarFocused = false
                 clearHoveredBlockImmediately()
             } else if isActive {
-                state.requestFocus()
+                syncFocus()
+            }
+        }
+        .onChange(of: isInputBarFocused) { _, focused in
+            if focused {
+                isManualPTYFocus = false
             }
         }
         .onChange(of: config) { _, newConfig in
             interactionController.externalEditor = newConfig.externalEditor
             TerminalSurfaceBootstrapper.applyAppearance(config: newConfig, to: tab)
         }
-        .onChange(of: state.lastCommandExitCode) { _, exitCode in
-            tab.hasError = (exitCode ?? 0) != 0
-            interactionController.invalidateBlockCache(clearHover: false)
+        .onReceive(state.$workingDirectory.dropFirst()) { pwd in
+            guard pwd != nil else { return }
+            handleBootTrigger(bootState.receivedShellReadySignal())
         }
-        .onChange(of: state.lastCommandDurationNanos) { _, _ in
-            interactionController.invalidateBlockCache(clearHover: false)
+        .onReceive(state.$lastCommandDurationNanos.dropFirst()) { durationNanos in
+            guard durationNanos != nil else { return }
+            tab.hasError = (state.lastCommandExitCode ?? 0) != 0
+            handleCommandFinished()
         }
         .onChange(of: state.title) { _, _ in
             interactionController.invalidateBlockCache(clearHover: false)
@@ -101,12 +177,15 @@ struct TerminalLeafView: View {
         }
         .onDisappear {
             clearBlockHoverTask?.cancel()
+            hideBarGraceTask?.cancel()
+            bootRevealTask?.cancel()
+            bootSafetyTask?.cancel()
         }
     }
 
     private var terminalOverlays: some View {
         ZStack(alignment: .topTrailing) {
-            // Block-anchored floating Copy Cmd | Copy Output pill
+            // Block-anchored floating 3-icon clipboard pill
             if let target = hoveredBlockTarget {
                 BlockCopyPill(
                     block: target.block,
@@ -153,6 +232,136 @@ struct TerminalLeafView: View {
         .animation(reduceMotion ? nil : .easeOut(duration: 0.14), value: hoveredBlockTarget != nil)
     }
 
+    // MARK: - Input Bar & PTY Handoff
+
+    private func handleSubmitCommand(_ command: String) {
+        handleBootTrigger(bootState.userSubmittedCommand())
+        interactionController.invalidateBlockCache(clearHover: true)
+        if !command.isEmpty {
+            _ = state.paste(text: command)
+        }
+        _ = state.sendKey(.enter)
+
+        hideBarGraceTask?.cancel()
+        hideBarGraceTask = nil
+
+        switch executionVisibility.beginCommand(command) {
+        case .none:
+            break
+        case .hideImmediately:
+            isInputBarFocused = false
+            state.requestFocus()
+        case .startGraceTimer:
+            hideBarGraceTask = Task {
+                try? await Task.sleep(
+                    for: .milliseconds(CommandExecutionVisibilityState.graceDelayMilliseconds)
+                )
+                guard !Task.isCancelled else { return }
+                if executionVisibility.graceTimerFired() {
+                    isInputBarFocused = false
+                    state.requestFocus()
+                }
+            }
+        }
+    }
+
+    private func handleCommandFinished() {
+        interactionController.attachPlatformViewHooks(on: state, isActive: isActive)
+        interactionController.invalidateBlockCache(clearHover: false)
+        hideBarGraceTask?.cancel()
+        hideBarGraceTask = nil
+        if executionVisibility.commandFinished() {
+            syncFocus()
+        }
+    }
+
+    private func dropFocusToPTY() {
+        isManualPTYFocus = true
+        isInputBarFocused = false
+        state.requestFocus()
+    }
+
+    private func forwardCtrlCToPTY() {
+        isManualPTYFocus = true
+        isInputBarFocused = false
+        state.requestFocus()
+        _ = state.sendKey(.c, modifiers: .ctrl)
+    }
+
+    private func syncFocus() {
+        guard isActive && !isOverlayActive else {
+            isInputBarFocused = false
+            return
+        }
+
+        if TerminalInputBarPolicy.shouldFocusBar(
+            isActive: isActive,
+            isOverlayActive: isOverlayActive,
+            isBarVisible: shouldShowInputBar,
+            isManualPTYFocus: isManualPTYFocus
+        ) {
+            DispatchQueue.main.async {
+                if TerminalInputBarPolicy.shouldFocusBar(
+                    isActive: isActive,
+                    isOverlayActive: isOverlayActive,
+                    isBarVisible: shouldShowInputBar,
+                    isManualPTYFocus: isManualPTYFocus
+                ) {
+                    isInputBarFocused = true
+                }
+            }
+        } else {
+            isInputBarFocused = false
+            state.requestFocus()
+        }
+    }
+
+    // MARK: - Boot Veil Readiness
+
+    private func armBootSafetyTimeoutIfNeeded() {
+        guard !bootState.isReady, bootSafetyTask == nil else { return }
+        bootSafetyTask = Task {
+            try? await Task.sleep(
+                for: .milliseconds(TerminalSurfaceBootState.safetyTimeoutMilliseconds)
+            )
+            guard !Task.isCancelled else { return }
+            if bootState.safetyTimeoutFired() {
+                completeInitialBoot()
+            }
+        }
+    }
+
+    private func handleBootTrigger(_ trigger: TerminalSurfaceBootState.Trigger) {
+        switch trigger {
+        case .none:
+            return
+        case .revealImmediately:
+            completeInitialBoot()
+        case .scheduleReveal(let delayMilliseconds):
+            bootRevealTask?.cancel()
+            bootRevealTask = Task {
+                try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+                guard !Task.isCancelled else { return }
+                if bootState.revealTimerFired() {
+                    completeInitialBoot()
+                }
+            }
+        }
+    }
+
+    private func completeInitialBoot() {
+        tab.hasCompletedInitialBoot = true
+        bootRevealTask?.cancel()
+        bootRevealTask = nil
+        bootSafetyTask?.cancel()
+        bootSafetyTask = nil
+        if !bootState.isReady {
+            _ = bootState.revealTimerFired()
+        }
+    }
+
+    // MARK: - Interaction Controller
+
     private func configureInteractionController() {
         interactionController.fallbackWorkingDirectory = workingDirectory
         interactionController.externalEditor = config.externalEditor
@@ -162,11 +371,24 @@ struct TerminalLeafView: View {
         interactionController.onHoveredBlockChange = { target, immediate in
             handleHoveredBlockChange(target, immediate: immediate)
         }
+        interactionController.onTerminalMouseDown = {
+            if shouldShowInputBar {
+                isManualPTYFocus = true
+            }
+            isInputBarFocused = false
+        }
+        interactionController.onRestoreFocusAfterCommandClick = {
+            isManualPTYFocus = false
+            syncFocus()
+        }
+        interactionController.onSurfaceNonZeroLayout = {
+            handleBootTrigger(bootState.surfaceDidLayoutNonZero())
+        }
         interactionController.attach(to: state)
 
         // Ensure platform-view hooks attach once makeNSView has installed ConchTerminalView.
         DispatchQueue.main.async {
-            interactionController.attachPlatformViewHooks(on: state)
+            interactionController.attachPlatformViewHooks(on: state, isActive: isActive)
         }
     }
 

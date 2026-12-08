@@ -99,4 +99,109 @@ struct TerminalConfigAdapterTests {
         #expect(added.terminalState.configuration.workingDirectory == root.standardizedFileURL.path)
         #expect(added.terminalState.makePlatformView != nil)
     }
+
+    @Test func monospacedNSFontAlwaysResolvesFixedPitchFont() {
+        let families = ["SF Mono", "sf mono", "JetBrains Mono", "Menlo", "", "DefinitelyNotAFont"]
+
+        for family in families {
+            var config = ConchConfig.default
+            config.fontFamily = family
+            config.fontSize = 14
+
+            let resolved = TerminalConfigAdapter.monospacedNSFont(for: config)
+            #expect(resolved.isFixedPitch, "Expected fixed-pitch font for family '\(family)'")
+            #expect(abs(resolved.pointSize - 14) < 0.01)
+            #expect(resolved.fontName != NSFont.systemFont(ofSize: 14).fontName)
+        }
+
+        // Menlo is bundled on every macOS machine and must resolve to Menlo directly.
+        var menloConfig = ConchConfig.default
+        menloConfig.fontFamily = "Menlo"
+        menloConfig.fontSize = 15
+        let menlo = TerminalConfigAdapter.monospacedNSFont(for: menloConfig)
+        #expect(menlo.isFixedPitch)
+        #expect(menlo.familyName?.localizedCaseInsensitiveContains("Menlo") == true)
+        #expect(abs(menlo.pointSize - 15) < 0.01)
+    }
+
+    @Test func bootStateRevealsIntegratedTabAfterShellReadySignal() {
+        var boot = TerminalSurfaceBootState(usesShellIntegration: true)
+        #expect(!boot.isReady)
+
+        // Non-zero layout alone does not schedule reveal for integrated zsh tabs.
+        let layoutTrigger = boot.surfaceDidLayoutNonZero()
+        #expect(layoutTrigger == .none)
+        #expect(!boot.isReady)
+
+        let trigger = boot.receivedShellReadySignal()
+        #expect(
+            trigger
+                == .scheduleReveal(
+                    delayMilliseconds: TerminalSurfaceBootState.integratedPostSignalDelayMilliseconds
+                )
+        )
+        #expect(!boot.isReady)
+        // Duplicate shell-ready signals while already scheduled are no-ops.
+        let duplicateSignal = boot.receivedShellReadySignal()
+        #expect(duplicateSignal == .none)
+
+        let didReveal = boot.revealTimerFired()
+        #expect(didReveal)
+        #expect(boot.isReady)
+        // Subsequent signals and timers are idempotent once uncovered.
+        let secondReveal = boot.revealTimerFired()
+        let lateSafety = boot.safetyTimeoutFired()
+        let lateSignal = boot.receivedShellReadySignal()
+        #expect(!secondReveal)
+        #expect(!lateSafety)
+        #expect(lateSignal == .none)
+    }
+
+    @Test func bootStateRevealsNonIntegratedTabOnLayoutAndUncoversImmediatelyOnCommand() {
+        var serverBoot = TerminalSurfaceBootState(usesShellIntegration: false)
+        #expect(!serverBoot.isReady)
+        let ignoredShellSignal = serverBoot.receivedShellReadySignal()
+        #expect(ignoredShellSignal == .none)
+        let layoutTrigger = serverBoot.surfaceDidLayoutNonZero()
+        #expect(
+            layoutTrigger
+                == .scheduleReveal(
+                    delayMilliseconds: TerminalSurfaceBootState.nonIntegratedFirstFrameDelayMilliseconds
+                )
+        )
+        let didReveal = serverBoot.revealTimerFired()
+        #expect(didReveal)
+        #expect(serverBoot.isReady)
+
+        // Immediate escape hatch when user submits a command before boot finishes.
+        var fastTypistBoot = TerminalSurfaceBootState(usesShellIntegration: true)
+        let submitTrigger = fastTypistBoot.userSubmittedCommand()
+        #expect(submitTrigger == .revealImmediately)
+        #expect(fastTypistBoot.isReady)
+        let secondSubmitTrigger = fastTypistBoot.userSubmittedCommand()
+        #expect(secondSubmitTrigger == .none)
+    }
+
+    @Test func bootStateSafetyTimeoutAndPersistenceAcrossTabSwitches() {
+        var slowBoot = TerminalSurfaceBootState(usesShellIntegration: true)
+        #expect(TerminalSurfaceBootState.safetyTimeoutMilliseconds == 220)
+        let didTimeoutReveal = slowBoot.safetyTimeoutFired()
+        #expect(didTimeoutReveal)
+        #expect(slowBoot.isReady)
+        let secondTimeout = slowBoot.safetyTimeoutFired()
+        #expect(!secondTimeout)
+
+        // Re-initializing from an already-booted tab stays uncovered with zero veil.
+        var switchedBack = TerminalSurfaceBootState(
+            usesShellIntegration: true,
+            initiallyReady: true
+        )
+        #expect(switchedBack.isReady)
+        let signalTrigger = switchedBack.receivedShellReadySignal()
+        let layoutTrigger = switchedBack.surfaceDidLayoutNonZero()
+        let submitTrigger = switchedBack.userSubmittedCommand()
+        #expect(signalTrigger == .none)
+        #expect(layoutTrigger == .none)
+        #expect(submitTrigger == .none)
+    }
 }

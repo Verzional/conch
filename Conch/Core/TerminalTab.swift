@@ -31,6 +31,9 @@ final class TerminalTab: Identifiable {
     @ObservationIgnored
     var hasConfiguredSurface = false
 
+    @ObservationIgnored
+    var hasCompletedInitialBoot = false
+
     init(
         id: UUID = UUID(),
         name: String,

@@ -2,6 +2,68 @@ import CoreGraphics
 import Foundation
 import GhosttyTerminal
 
+/// Pure per-tab boot-veil readiness state machine.
+///
+/// Newly spawned tabs start veiled (`isReady == false`) so Metal first-frame setup and
+/// initial shell wipe/anchor never flash on screen. Once uncovered, `isReady` stays `true`
+/// permanently across tab and workspace switches.
+nonisolated struct TerminalSurfaceBootState: Equatable, Sendable {
+    static let integratedPostSignalDelayMilliseconds: Int = 24
+    static let nonIntegratedFirstFrameDelayMilliseconds: Int = 40
+    static let safetyTimeoutMilliseconds: Int = 220
+
+    enum Trigger: Equatable, Sendable {
+        case none
+        case scheduleReveal(delayMilliseconds: Int)
+        case revealImmediately
+    }
+
+    let usesShellIntegration: Bool
+    private(set) var isReady: Bool
+    private(set) var hasScheduledReveal: Bool = false
+
+    init(usesShellIntegration: Bool, initiallyReady: Bool = false) {
+        self.usesShellIntegration = usesShellIntegration
+        self.isReady = initiallyReady
+        self.hasScheduledReveal = initiallyReady
+    }
+
+    mutating func receivedShellReadySignal() -> Trigger {
+        guard !isReady, usesShellIntegration, !hasScheduledReveal else { return .none }
+        hasScheduledReveal = true
+        return .scheduleReveal(delayMilliseconds: Self.integratedPostSignalDelayMilliseconds)
+    }
+
+    mutating func surfaceDidLayoutNonZero() -> Trigger {
+        guard !isReady, !usesShellIntegration, !hasScheduledReveal else { return .none }
+        hasScheduledReveal = true
+        return .scheduleReveal(delayMilliseconds: Self.nonIntegratedFirstFrameDelayMilliseconds)
+    }
+
+    mutating func userSubmittedCommand() -> Trigger {
+        guard !isReady else { return .none }
+        isReady = true
+        hasScheduledReveal = true
+        return .revealImmediately
+    }
+
+    @discardableResult
+    mutating func revealTimerFired() -> Bool {
+        guard !isReady else { return false }
+        isReady = true
+        hasScheduledReveal = true
+        return true
+    }
+
+    @discardableResult
+    mutating func safetyTimeoutFired() -> Bool {
+        guard !isReady else { return false }
+        isReady = true
+        hasScheduledReveal = true
+        return true
+    }
+}
+
 /// Configures `TerminalViewState` synchronously before SwiftUI mounts `TerminalSurfaceView`,
 /// preventing a default-theme / double-surface initialization flash on new tabs.
 @MainActor
@@ -28,11 +90,24 @@ enum TerminalSurfaceBootstrapper {
         state.controller.setTerminalConfiguration(
             TerminalConfigAdapter.terminalConfiguration(for: config)
         )
+        let shellIntegrationEnv = ConchShellIntegration.environmentVariables(
+            tabKind: tab.kind,
+            initialCommand: tab.initialCommand,
+            defaultShell: config.normalizedDefaultShell,
+            ghosttyResourcesPath: GhosttyRuntimeResources.directoryURL?.path
+        )
+        let launchCommand = ConchShellIntegration.launchCommand(
+            tabKind: tab.kind,
+            initialCommand: tab.initialCommand,
+            defaultShell: config.normalizedDefaultShell
+        )
+
         state.isSurfaceVisible = isActive
         state.configuration = TerminalSurfaceOptions(
             backend: .exec,
             workingDirectory: workingDirectory.path,
-            command: tab.initialCommand ?? config.normalizedDefaultShell,
+            envVars: shellIntegrationEnv,
+            command: launchCommand,
             waitAfterCommand: tab.initialCommand != nil ? true : nil,
             resizeThrottleMilliseconds: 40
         )

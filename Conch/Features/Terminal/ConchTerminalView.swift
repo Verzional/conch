@@ -140,8 +140,11 @@ nonisolated enum TerminalLinkUnderlineLayout {
 final class ConchTerminalView: TerminalView {
     private var themeBackgroundColor: CGColor
     private var commandClickDownPoint: CGPoint?
+    private weak var commandClickPriorResponder: NSResponder?
     private var isShowingLinkCursor = false
     private var lastPassiveHoverRow: Int?
+    private var hoverTrackingArea: NSTrackingArea?
+    private nonisolated(unsafe) var flagsChangedMonitor: Any?
     private let linkUnderlineLayer: CALayer = {
         let layer = CALayer()
         layer.backgroundColor = NSColor.white.withAlphaComponent(0.62).cgColor
@@ -150,14 +153,30 @@ final class ConchTerminalView: TerminalView {
         return layer
     }()
 
+    var isInteractionEnabled: Bool = true {
+        didSet {
+            guard isInteractionEnabled != oldValue else { return }
+            if isInteractionEnabled {
+                installFlagsChangedMonitorIfNeeded()
+            } else {
+                removeFlagsChangedMonitor()
+                clearCommandHover()
+                lastPassiveHoverRow = nil
+            }
+        }
+    }
+
     var surfaceMetricsProvider: (() -> TerminalGridMetrics?)?
     var onWillHandleMouseUp: (() -> Void)?
-    var onCommandClickFallback: ((_ surfacePoint: CGPoint, _ scale: CGFloat) -> Bool)?
+    var onCommandClickResolve: ((_ surfacePoint: CGPoint, _ scale: CGFloat) -> Bool)?
     var onCommandHover: ((_ surfacePoint: CGPoint, _ scale: CGFloat) -> TerminalCommandHoverResult)?
     var onCommandHoverExit: (() -> Void)?
     var onPassiveHoverRow: ((_ row: Int, _ viewHeight: CGFloat, _ scale: CGFloat) -> Void)?
     var onPassiveHoverExit: (() -> Void)?
     var onContentInvalidated: (() -> Void)?
+    var onMouseDownFocus: (() -> Void)?
+    var onRestoreFocusAfterCommandClick: (() -> Void)?
+    var onNonZeroLayout: (() -> Void)?
 
     init(frame: NSRect, backgroundColor: CGColor) {
         self.themeBackgroundColor = backgroundColor
@@ -175,9 +194,22 @@ final class ConchTerminalView: TerminalView {
         ensureUnderlineLayerAttached()
     }
 
+    deinit {
+        if let monitor = flagsChangedMonitor {
+            NSEvent.removeMonitor(monitor)
+        }
+    }
+
     func setThemeBackgroundColor(_ color: CGColor) {
         themeBackgroundColor = color
         applyLayerBackgroundColor()
+    }
+
+    override func viewWillMove(toWindow newWindow: NSWindow?) {
+        if newWindow == nil {
+            removeFlagsChangedMonitor()
+        }
+        super.viewWillMove(toWindow: newWindow)
     }
 
     override func viewDidMoveToWindow() {
@@ -185,6 +217,31 @@ final class ConchTerminalView: TerminalView {
         super.viewDidMoveToWindow()
         applyLayerBackgroundColor()
         ensureUnderlineLayerAttached()
+        if let window {
+            window.acceptsMouseMovedEvents = true
+            updateTrackingAreas()
+            installFlagsChangedMonitorIfNeeded()
+            if bounds.width > 0 && bounds.height > 0 {
+                onNonZeroLayout?()
+            }
+        } else {
+            removeFlagsChangedMonitor()
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+        }
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
+        addTrackingArea(area)
+        hoverTrackingArea = area
     }
 
     override func updateLayer() {
@@ -194,9 +251,16 @@ final class ConchTerminalView: TerminalView {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
         super.setFrameSize(newSize)
+        applyLayerBackgroundColor()
+        CATransaction.commit()
         hideLinkUnderline()
         invalidatePassiveHover()
+        if newSize.width > 0 && newSize.height > 0 {
+            onNonZeroLayout?()
+        }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -222,35 +286,58 @@ final class ConchTerminalView: TerminalView {
     }
 
     override func mouseDown(with event: NSEvent) {
-        if event.modifierFlags.contains(.command) && event.clickCount == 1 {
+        let isCommandClick = event.modifierFlags.contains(.command) && event.clickCount == 1
+        if isCommandClick {
             commandClickDownPoint = convert(event.locationInWindow, from: nil)
+            commandClickPriorResponder = window?.firstResponder
         } else {
             commandClickDownPoint = nil
+            commandClickPriorResponder = nil
+            onMouseDownFocus?()
         }
         super.mouseDown(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
         let downPoint = commandClickDownPoint
+        let priorResponder = commandClickPriorResponder
         commandClickDownPoint = nil
+        commandClickPriorResponder = nil
         onWillHandleMouseUp?()
 
         super.mouseUp(with: event)
 
-        guard let downPoint, event.modifierFlags.contains(.command) else { return }
+        guard let downPoint else { return }
         let upPoint = convert(event.locationInWindow, from: nil)
-        guard hypot(upPoint.x - downPoint.x, upPoint.y - downPoint.y) < 4 else { return }
+        let isCommandHeld =
+            event.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.command)
+
+        guard isCommandHeld, hypot(upPoint.x - downPoint.x, upPoint.y - downPoint.y) < 4 else {
+            onMouseDownFocus?()
+            return
+        }
 
         let surfacePoint = CGPoint(x: upPoint.x, y: bounds.height - upPoint.y)
         let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        _ = onCommandClickFallback?(surfacePoint, scale)
+        let openedLink = onCommandClickResolve?(surfacePoint, scale) ?? false
+
+        if openedLink {
+            if let priorResponder, priorResponder !== self {
+                onRestoreFocusAfterCommandClick?()
+            }
+        } else {
+            onMouseDownFocus?()
+        }
     }
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        guard isInteractionEnabled else { return }
         let localPoint = convert(event.locationInWindow, from: nil)
+        let isCommandHeld =
+            event.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.command)
 
-        if event.modifierFlags.contains(.command) {
+        if isCommandHeld {
             lastPassiveHoverRow = nil
             evaluateCommandHover(at: localPoint)
             return
@@ -265,17 +352,53 @@ final class ConchTerminalView: TerminalView {
 
     override func flagsChanged(with event: NSEvent) {
         super.flagsChanged(with: event)
-        guard event.modifierFlags.contains(.command), let window else {
-            clearCommandHover()
+        handleWindowFlagsChanged(event)
+    }
+
+    private func installFlagsChangedMonitorIfNeeded() {
+        guard flagsChangedMonitor == nil, window != nil, isInteractionEnabled else { return }
+        flagsChangedMonitor = NSEvent.addLocalMonitorForEvents(matching: .flagsChanged) {
+            [weak self] event in
+            MainActor.assumeIsolated {
+                self?.handleWindowFlagsChanged(event)
+            }
+            return event
+        }
+    }
+
+    private func removeFlagsChangedMonitor() {
+        if let monitor = flagsChangedMonitor {
+            NSEvent.removeMonitor(monitor)
+            flagsChangedMonitor = nil
+        }
+    }
+
+    private func handleWindowFlagsChanged(_ event: NSEvent) {
+        guard isInteractionEnabled,
+            let window,
+            window.isKeyWindow,
+            event.window == nil || event.window === window
+        else {
             return
         }
+
         let localPoint = convert(window.mouseLocationOutsideOfEventStream, from: nil)
         guard bounds.contains(localPoint) else {
-            clearCommandHover()
+            if isShowingLinkCursor || !linkUnderlineLayer.isHidden {
+                clearCommandHover()
+            }
             return
         }
-        lastPassiveHoverRow = nil
-        evaluateCommandHover(at: localPoint)
+
+        let isCommandHeld =
+            event.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.command)
+        if isCommandHeld {
+            lastPassiveHoverRow = nil
+            evaluateCommandHover(at: localPoint)
+        } else {
+            clearCommandHover()
+            evaluatePassiveHover(at: localPoint)
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -380,6 +503,18 @@ final class ConchTerminalView: TerminalView {
     }
 
     private func applyLayerBackgroundColor() {
-        layer?.backgroundColor = themeBackgroundColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        if let rootLayer = layer {
+            rootLayer.isOpaque = true
+            rootLayer.backgroundColor = themeBackgroundColor
+            if let sublayers = rootLayer.sublayers {
+                for sublayer in sublayers where sublayer is CAMetalLayer {
+                    sublayer.isOpaque = true
+                    sublayer.backgroundColor = themeBackgroundColor
+                }
+            }
+        }
+        CATransaction.commit()
     }
 }
