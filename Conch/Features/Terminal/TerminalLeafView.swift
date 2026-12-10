@@ -5,11 +5,15 @@ import SwiftUI
 @MainActor
 struct TerminalLeafView: View {
     let tab: TerminalTab
+    let workspaceID: UUID
     let workingDirectory: URL
     let isActive: Bool
     let config: ConchConfig
     let isOverlayActive: Bool
+    let sessionStore: SQLiteSessionStore
     let blockCopyRequest: AppState.BlockCopyRequest?
+    let onSpawnPreset: (String?) -> Void
+    let onWorkingDirectoryChange: (URL) -> Void
 
     @ObservedObject private var state: TerminalViewState
     @State private var interactionController = TerminalInteractionController()
@@ -20,6 +24,7 @@ struct TerminalLeafView: View {
 
     @State private var inputDraft = ""
     @State private var commandHistory = CommandHistoryRing()
+    @State private var hasLoadedTabHistory = false
     @State private var executionVisibility = CommandExecutionVisibilityState()
     @State private var isManualPTYFocus = false
     @State private var hideBarGraceTask: Task<Void, Never>?
@@ -36,18 +41,26 @@ struct TerminalLeafView: View {
 
     init(
         tab: TerminalTab,
+        workspaceID: UUID,
         workingDirectory: URL,
         isActive: Bool,
         config: ConchConfig,
         isOverlayActive: Bool,
-        blockCopyRequest: AppState.BlockCopyRequest? = nil
+        sessionStore: SQLiteSessionStore,
+        blockCopyRequest: AppState.BlockCopyRequest? = nil,
+        onSpawnPreset: @escaping (String?) -> Void = { _ in },
+        onWorkingDirectoryChange: @escaping (URL) -> Void = { _ in }
     ) {
         self.tab = tab
+        self.workspaceID = workspaceID
         self.workingDirectory = workingDirectory
         self.isActive = isActive
         self.config = config
         self.isOverlayActive = isOverlayActive
+        self.sessionStore = sessionStore
         self.blockCopyRequest = blockCopyRequest
+        self.onSpawnPreset = onSpawnPreset
+        self.onWorkingDirectoryChange = onWorkingDirectoryChange
         self._state = ObservedObject(wrappedValue: tab.terminalState)
         let usesShellIntegration =
             tab.kind == .shell
@@ -180,6 +193,7 @@ struct TerminalLeafView: View {
             if state.isSurfaceVisible != isActive {
                 state.isSurfaceVisible = isActive
             }
+            seedTabHistoryIfNeeded()
             armBootSafetyTimeoutIfNeeded()
             syncFocus()
         }
@@ -234,8 +248,17 @@ struct TerminalLeafView: View {
             TerminalSurfaceBootstrapper.applyAppearance(config: newConfig, to: tab)
         }
         .onReceive(state.$workingDirectory.dropFirst()) { pwd in
-            guard pwd != nil else { return }
+            guard let pwd, !pwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                return
+            }
             handleBootTrigger(bootState.receivedShellReadySignal())
+            let resolvedURL: URL
+            if pwd.lowercased().hasPrefix("file://"), let url = URL(string: pwd), url.isFileURL {
+                resolvedURL = url.standardizedFileURL
+            } else {
+                resolvedURL = URL(fileURLWithPath: pwd, isDirectory: true).standardizedFileURL
+            }
+            onWorkingDirectoryChange(resolvedURL)
         }
         .onReceive(state.$lastCommandDurationNanos.dropFirst()) { durationNanos in
             guard durationNanos != nil else { return }
@@ -312,6 +335,28 @@ struct TerminalLeafView: View {
     private func handleSubmitCommand(_ command: String) {
         dismissAutocomplete(reset: true)
         handleBootTrigger(bootState.userSubmittedCommand())
+
+        // Intercept native `conch spawn [preset]` without forwarding to zsh.
+        if case .spawn(let presetName) = ConchSpawnCommandParser.parse(command) {
+            onSpawnPreset(presetName)
+            return
+        }
+
+        if !command.isEmpty {
+            let store = sessionStore
+            let wsID = workspaceID
+            let tabID = tab.id
+            let cwdPath = effectiveWorkingDirectoryURL.path
+            Task.detached(priority: .utility) {
+                await store.recordCommand(
+                    workspaceID: wsID,
+                    tabID: tabID,
+                    command: command,
+                    cwd: cwdPath
+                )
+            }
+        }
+
         interactionController.invalidateBlockCache(clearHover: true)
         if !command.isEmpty {
             _ = state.paste(text: command)
@@ -430,6 +475,8 @@ struct TerminalLeafView: View {
         let snapshotDraft = draft
         let cwd = effectiveWorkingDirectoryURL
         let sessionEntries = commandHistory.entries
+        let store = sessionStore
+        let wsID = workspaceID
 
         autocompleteTask = Task {
             if debounceMilliseconds > 0 {
@@ -437,10 +484,17 @@ struct TerminalLeafView: View {
             }
             guard !Task.isCancelled else { return }
 
+            let workspaceFrequencies = await store.workspaceCommandFrequencies(
+                workspaceID: wsID,
+                limit: 100
+            )
+            guard !Task.isCancelled else { return }
+
             let results = await CompletionEngine.shared.suggest(
                 for: snapshotDraft,
                 workingDirectory: cwd,
-                sessionHistory: sessionEntries
+                sessionHistory: sessionEntries,
+                workspaceCommandFrequencies: workspaceFrequencies
             )
 
             guard !Task.isCancelled,
@@ -513,6 +567,26 @@ struct TerminalLeafView: View {
             autocompleteState.reset()
         } else {
             autocompleteState.dismiss(forDraft: inputDraft)
+        }
+    }
+
+    private func seedTabHistoryIfNeeded() {
+        guard !hasLoadedTabHistory else { return }
+        hasLoadedTabHistory = true
+        let store = sessionStore
+        let tabID = tab.id
+        Task {
+            let persisted = await store.tabHistory(tabID: tabID, limit: commandHistory.capacity)
+            guard !persisted.isEmpty else { return }
+            let existing = commandHistory.entries
+            var merged = CommandHistoryRing(capacity: commandHistory.capacity)
+            for entry in persisted {
+                merged.append(entry)
+            }
+            for entry in existing {
+                merged.append(entry)
+            }
+            commandHistory = merged
         }
     }
 

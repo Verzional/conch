@@ -29,12 +29,21 @@ final class Workspace: Identifiable {
         linesAdded > 0 || linesRemoved > 0
     }
 
-    init(id: UUID = UUID(), rootURL: URL, tabs: [TerminalTab]? = nil) {
+    init(
+        id: UUID = UUID(),
+        rootURL: URL,
+        tabs: [TerminalTab]? = nil,
+        activeTabID: UUID? = nil
+    ) {
         self.id = id
         self.rootURL = rootURL
         let initialTabs = tabs ?? [TerminalTab(name: "Shell", kind: .shell)]
         self.tabs = initialTabs
-        self.activeTabID = initialTabs.first?.id
+        if let activeTabID, initialTabs.contains(where: { $0.id == activeTabID }) {
+            self.activeTabID = activeTabID
+        } else {
+            self.activeTabID = initialTabs.first?.id
+        }
     }
 
     @discardableResult

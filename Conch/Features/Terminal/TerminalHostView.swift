@@ -14,11 +14,19 @@ struct TerminalHostView: View {
 
                     TerminalLeafView(
                         tab: tab,
+                        workspaceID: workspace.id,
                         workingDirectory: workspace.rootURL,
                         isActive: isActive,
                         config: appState.config,
                         isOverlayActive: appState.isQuickSwitcherOpen || appState.isDiffDrawerOpen,
-                        blockCopyRequest: isActive ? appState.blockCopyRequest : nil
+                        sessionStore: appState.sessionStore,
+                        blockCopyRequest: isActive ? appState.blockCopyRequest : nil,
+                        onSpawnPreset: { presetName in
+                            _ = appState.spawnPreset(named: presetName, in: workspace)
+                        },
+                        onWorkingDirectoryChange: { newDirectory in
+                            appState.updateTabWorkingDirectory(newDirectory, for: tab, in: workspace)
+                        }
                     )
                 }
             }

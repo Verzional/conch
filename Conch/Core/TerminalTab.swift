@@ -34,15 +34,20 @@ final class TerminalTab: Identifiable {
     @ObservationIgnored
     var hasCompletedInitialBoot = false
 
+    @ObservationIgnored
+    var lastWorkingDirectory: URL?
+
     init(
         id: UUID = UUID(),
         name: String,
         kind: Kind = .shell,
-        initialCommand: String? = nil
+        initialCommand: String? = nil,
+        lastWorkingDirectory: URL? = nil
     ) {
         self.id = id
         self.name = name
         self.kind = kind
         self.initialCommand = initialCommand
+        self.lastWorkingDirectory = lastWorkingDirectory
     }
 }

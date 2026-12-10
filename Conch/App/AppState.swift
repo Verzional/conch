@@ -1,10 +1,34 @@
 import Foundation
 import Observation
 
+/// Pure parser for the built-in `conch spawn [preset]` command intercepted before the PTY.
+nonisolated enum ConchSpawnCommandParser {
+    enum Result: Equatable, Sendable {
+        case spawn(presetName: String?)
+    }
+
+    static func parse(_ rawCommand: String) -> Result? {
+        let trimmed = rawCommand.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, !trimmed.contains("\n") else { return nil }
+
+        let tokens = trimmed.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard tokens.count == 2 || tokens.count == 3 else { return nil }
+        guard tokens[0].lowercased() == "conch", tokens[1].lowercased() == "spawn" else {
+            return nil
+        }
+
+        if tokens.count == 2 {
+            return .spawn(presetName: nil)
+        }
+        let preset = tokens[2].trimmingCharacters(in: CharacterSet(charactersIn: "\"'"))
+        return .spawn(presetName: preset.isEmpty ? nil : preset)
+    }
+}
+
 @Observable
 @MainActor
 final class AppState {
-    private static let persistedPathsKey = "conch.workspacePaths"
+    static let legacyPersistedPathsKey = "conch.workspacePaths"
 
     struct BlockCopyRequest: Equatable, Sendable {
         let id: UUID
@@ -12,16 +36,25 @@ final class AppState {
     }
 
     var workspaces: [Workspace] = []
-    var activeWorkspaceID: UUID?
+    var activeWorkspaceID: UUID? {
+        didSet {
+            if activeWorkspaceID != oldValue, !isRestoringSession {
+                schedulePersistSession()
+            }
+        }
+    }
     var isSidebarVisible: Bool = true
     var isDiffDrawerOpen: Bool = false
     var isQuickSwitcherOpen: Bool = false
     var blockCopyRequest: BlockCopyRequest?
     var config: ConchConfig
 
+    @ObservationIgnored let sessionStore: SQLiteSessionStore
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let configURL: URL
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var sessionSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var isRestoringSession = false
 
     var activeWorkspace: Workspace? {
         workspaces.first { $0.id == activeWorkspaceID } ?? workspaces.first
@@ -30,13 +63,15 @@ final class AppState {
     init(
         userDefaults: UserDefaults = .standard,
         configURL: URL = ConchConfig.defaultURL,
+        databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL,
         loadPersistedWorkspaces: Bool = true
     ) {
         self.userDefaults = userDefaults
         self.configURL = configURL
+        self.sessionStore = SQLiteSessionStore(databaseURL: databaseURL)
         self.config = ConchConfig.load(from: configURL)
         if loadPersistedWorkspaces {
-            restoreWorkspaces()
+            restoreWorkspaces(from: databaseURL)
         }
     }
 
@@ -52,7 +87,7 @@ final class AppState {
         let workspace = makeWorkspace(rootURL: standardized, isActiveWorkspace: true)
         workspaces.append(workspace)
         activeWorkspaceID = workspace.id
-        persistWorkspaces()
+        schedulePersistSession()
         return workspace
     }
 
@@ -64,7 +99,7 @@ final class AppState {
             activeWorkspaceID =
                 workspaces.indices.contains(nextIndex) ? workspaces[nextIndex].id : nil
         }
-        persistWorkspaces()
+        schedulePersistSession()
     }
 
     func selectWorkspace(offset: Int) {
@@ -121,7 +156,43 @@ final class AppState {
             config: config,
             isActive: workspace.id == activeWorkspace?.id
         )
+        schedulePersistSession()
         return tab
+    }
+
+    /// Spawns a named global preset (or built-in `default` when `presetName` is `nil`)
+    /// into `workspace`, focuses the first spawned tab, and persists the updated tabs.
+    @discardableResult
+    func spawnPreset(named presetName: String? = nil, in workspace: Workspace) -> [TerminalTab] {
+        guard let recipes = config.resolvedPreset(named: presetName), !recipes.isEmpty else {
+            return []
+        }
+
+        let isActiveWorkspace = workspace.id == activeWorkspace?.id
+        var spawned: [TerminalTab] = []
+        spawned.reserveCapacity(recipes.count)
+
+        for (index, recipe) in recipes.enumerated() {
+            let tab = TerminalTab(
+                name: recipe.name,
+                kind: recipe.kind,
+                initialCommand: recipe.cmd
+            )
+            workspace.tabs.append(tab)
+            TerminalSurfaceBootstrapper.configureIfNeeded(
+                tab: tab,
+                workingDirectory: workspace.rootURL,
+                config: config,
+                isActive: isActiveWorkspace && index == 0
+            )
+            spawned.append(tab)
+        }
+
+        if let firstSpawned = spawned.first {
+            workspace.activeTabID = firstSpawned.id
+        }
+        schedulePersistSession()
+        return spawned
     }
 
     func newTabInActiveWorkspace() {
@@ -129,22 +200,98 @@ final class AppState {
         addTab(to: workspace)
     }
 
+    func selectTab(id: UUID, in workspace: Workspace) {
+        guard workspace.tabs.contains(where: { $0.id == id }) else { return }
+        if workspace.activeTabID != id {
+            workspace.activeTabID = id
+            schedulePersistSession()
+        }
+    }
+
+    func closeTab(id: UUID, in workspace: Workspace) {
+        let beforeCount = workspace.tabs.count
+        workspace.closeTab(id: id)
+        if workspace.tabs.count != beforeCount {
+            schedulePersistSession()
+        }
+    }
+
+    func renameTab(id: UUID, to newName: String, in workspace: Workspace) {
+        let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+            let tab = workspace.tabs.first(where: { $0.id == id }),
+            tab.name != trimmed
+        else {
+            return
+        }
+        tab.name = trimmed
+        schedulePersistSession()
+    }
+
+    func moveTab(from sourceIndex: Int, to destinationIndex: Int, in workspace: Workspace) {
+        guard workspace.tabs.indices.contains(sourceIndex),
+            workspace.tabs.indices.contains(destinationIndex),
+            sourceIndex != destinationIndex
+        else {
+            return
+        }
+        let tab = workspace.tabs.remove(at: sourceIndex)
+        workspace.tabs.insert(tab, at: destinationIndex)
+        schedulePersistSession()
+    }
+
+    func updateTabWorkingDirectory(_ directory: URL, for tab: TerminalTab, in workspace: Workspace) {
+        let standardized = directory.standardizedFileURL
+        guard tab.lastWorkingDirectory?.standardizedFileURL != standardized else { return }
+        tab.lastWorkingDirectory = standardized
+        schedulePersistSession()
+    }
+
     func closeActiveTab() {
         guard let workspace = activeWorkspace, let tabID = workspace.activeTab?.id else { return }
-        workspace.closeTab(id: tabID)
+        closeTab(id: tabID, in: workspace)
     }
 
     func selectTabInActiveWorkspace(at oneBasedIndex: Int) {
-        activeWorkspace?.selectTab(at: oneBasedIndex)
+        guard let workspace = activeWorkspace else { return }
+        let index = oneBasedIndex - 1
+        guard workspace.tabs.indices.contains(index) else { return }
+        selectTab(id: workspace.tabs[index].id, in: workspace)
+    }
+
+    func makeSessionSnapshot() -> SessionSnapshot {
+        let workspaceSnapshots = workspaces.enumerated().map { wsIndex, workspace in
+            let tabSnapshots = workspace.tabs.enumerated().map { tabIndex, tab in
+                PersistedTabSnapshot(
+                    id: tab.id,
+                    name: tab.name,
+                    kind: tab.kind,
+                    initialCommand: tab.initialCommand,
+                    lastWorkingDirectory: tab.lastWorkingDirectory?.path,
+                    sortOrder: tabIndex
+                )
+            }
+            return PersistedWorkspaceSnapshot(
+                id: workspace.id,
+                path: workspace.rootURL.standardizedFileURL.path,
+                sortOrder: wsIndex,
+                activeTabID: workspace.activeTab?.id,
+                tabs: tabSnapshots
+            )
+        }
+        return SessionSnapshot(
+            workspaces: workspaceSnapshots,
+            activeWorkspaceID: activeWorkspace?.id
+        )
+    }
+
+    /// Awaits any in-flight asynchronous SQLite session save (used by tests and clean shutdown).
+    func flushPersistence() async {
+        await sessionSaveTask?.value
     }
 
     private func makeWorkspace(rootURL: URL, isActiveWorkspace: Bool) -> Workspace {
-        let workspace: Workspace
-        if let recipe = WorkspaceRecipe.load(forWorkspaceAt: rootURL) {
-            workspace = Workspace(rootURL: rootURL, tabs: recipe.makeTabs())
-        } else {
-            workspace = Workspace(rootURL: rootURL)
-        }
+        let workspace = Workspace(rootURL: rootURL)
         let activeTabID = workspace.activeTab?.id
         for tab in workspace.tabs {
             TerminalSurfaceBootstrapper.configureIfNeeded(
@@ -157,28 +304,92 @@ final class AppState {
         return workspace
     }
 
-    private func restoreWorkspaces() {
-        let paths = userDefaults.stringArray(forKey: Self.persistedPathsKey) ?? []
-        let validURLs =
-            paths
-            .map { URL(fileURLWithPath: $0, isDirectory: true) }
+    private func restoreWorkspaces(from databaseURL: URL) {
+        isRestoringSession = true
+        defer { isRestoringSession = false }
+
+        let snapshot = SQLiteSessionStore.loadSnapshotSync(from: databaseURL)
+        let validPersisted = snapshot.workspaces.filter {
+            FileManager.default.fileExists(atPath: $0.path)
+        }
+
+        if !validPersisted.isEmpty {
+            let restoredActiveID =
+                snapshot.activeWorkspaceID.flatMap { candidate in
+                    validPersisted.contains(where: { $0.id == candidate }) ? candidate : nil
+                } ?? validPersisted.first?.id
+
+            workspaces = validPersisted.map { wsSnapshot in
+                let rootURL = URL(fileURLWithPath: wsSnapshot.path, isDirectory: true)
+                    .standardizedFileURL
+                let isActiveWorkspace = (wsSnapshot.id == restoredActiveID)
+                let restoredTabs: [TerminalTab] =
+                    wsSnapshot.tabs.isEmpty
+                    ? [TerminalTab(name: "Shell", kind: .shell)]
+                    : wsSnapshot.tabs.map { tabSnap in
+                        let lastCWD = tabSnap.lastWorkingDirectory.map {
+                            URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL
+                        }
+                        return TerminalTab(
+                            id: tabSnap.id,
+                            name: tabSnap.name,
+                            kind: tabSnap.kind,
+                            initialCommand: tabSnap.initialCommand,
+                            lastWorkingDirectory: lastCWD
+                        )
+                    }
+                let workspace = Workspace(
+                    id: wsSnapshot.id,
+                    rootURL: rootURL,
+                    tabs: restoredTabs,
+                    activeTabID: wsSnapshot.activeTabID
+                )
+                let activeTabID = workspace.activeTab?.id
+                for tab in workspace.tabs {
+                    TerminalSurfaceBootstrapper.configureIfNeeded(
+                        tab: tab,
+                        workingDirectory: workspace.rootURL,
+                        config: config,
+                        isActive: isActiveWorkspace && tab.id == activeTabID
+                    )
+                }
+                return workspace
+            }
+            activeWorkspaceID = restoredActiveID
+            return
+        }
+
+        // One-time migration from legacy UserDefaults `conch.workspacePaths`.
+        let legacyPaths = userDefaults.stringArray(forKey: Self.legacyPersistedPathsKey) ?? []
+        let validLegacyURLs =
+            legacyPaths
+            .map { URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL }
             .filter { FileManager.default.fileExists(atPath: $0.path) }
 
-        if validURLs.isEmpty {
-            let home = FileManager.default.homeDirectoryForCurrentUser
-            let fallback = makeWorkspace(rootURL: home, isActiveWorkspace: true)
-            workspaces = [fallback]
-            activeWorkspaceID = fallback.id
-        } else {
-            workspaces = validURLs.enumerated().map { index, url in
+        if !validLegacyURLs.isEmpty {
+            workspaces = validLegacyURLs.enumerated().map { index, url in
                 makeWorkspace(rootURL: url, isActiveWorkspace: index == 0)
             }
             activeWorkspaceID = workspaces.first?.id
+            userDefaults.removeObject(forKey: Self.legacyPersistedPathsKey)
+            schedulePersistSession()
+            return
         }
+
+        let home = FileManager.default.homeDirectoryForCurrentUser
+        let fallback = makeWorkspace(rootURL: home, isActiveWorkspace: true)
+        workspaces = [fallback]
+        activeWorkspaceID = fallback.id
+        schedulePersistSession()
     }
 
-    private func persistWorkspaces() {
-        let paths = workspaces.map { $0.rootURL.path }
-        userDefaults.set(paths, forKey: Self.persistedPathsKey)
+    private func schedulePersistSession() {
+        let snapshot = makeSessionSnapshot()
+        let store = sessionStore
+        let previous = sessionSaveTask
+        sessionSaveTask = Task.detached(priority: .utility) {
+            await previous?.value
+            await store.saveSnapshot(snapshot)
+        }
     }
 }

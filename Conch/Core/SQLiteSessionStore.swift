@@ -1,0 +1,511 @@
+import Foundation
+import SQLite3
+
+nonisolated struct PersistedTabSnapshot: Equatable, Sendable {
+    let id: UUID
+    let name: String
+    let kind: TerminalTab.Kind
+    let initialCommand: String?
+    let lastWorkingDirectory: String?
+    let sortOrder: Int
+}
+
+nonisolated struct PersistedWorkspaceSnapshot: Equatable, Sendable {
+    let id: UUID
+    let path: String
+    let sortOrder: Int
+    let activeTabID: UUID?
+    let tabs: [PersistedTabSnapshot]
+}
+
+nonisolated struct SessionSnapshot: Equatable, Sendable {
+    let workspaces: [PersistedWorkspaceSnapshot]
+    let activeWorkspaceID: UUID?
+
+    static let empty = SessionSnapshot(workspaces: [], activeWorkspaceID: nil)
+}
+
+nonisolated struct CommandFrequency: Equatable, Sendable {
+    let command: String
+    let count: Int
+    let lastUsedAt: TimeInterval
+}
+
+/// Off-`@MainActor` SQLite store for workspace/tab layout persistence and per-tab/workspace
+/// command history, backed by macOS's built-in `SQLite3` in WAL mode.
+actor SQLiteSessionStore {
+    static var defaultDatabaseURL: URL {
+        let appSupport =
+            FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Application Support", isDirectory: true)
+        return appSupport
+            .appendingPathComponent("Conch", isDirectory: true)
+            .appendingPathComponent("conch.sqlite", isDirectory: false)
+    }
+
+    private static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
+    private static let currentSchemaVersion = "1"
+
+    let databaseURL: URL
+    private nonisolated(unsafe) var db: OpaquePointer?
+
+    init(databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL) {
+        self.databaseURL = databaseURL
+    }
+
+    deinit {
+        if let db {
+            sqlite3_close_v2(db)
+        }
+    }
+
+    /// Synchronous snapshot loader used once during `AppState.init` so persisted workspaces
+    /// and tabs are ready at frame 0 without flashing a fallback workspace.
+    nonisolated static func loadSnapshotSync(from databaseURL: URL) -> SessionSnapshot {
+        guard FileManager.default.fileExists(atPath: databaseURL.path) else {
+            return .empty
+        }
+        guard let handle = openDatabase(at: databaseURL) else {
+            return .empty
+        }
+        defer { sqlite3_close_v2(handle) }
+        return readSnapshot(from: handle)
+    }
+
+    func loadSnapshot() -> SessionSnapshot {
+        guard let handle = ensureOpen() else { return .empty }
+        return Self.readSnapshot(from: handle)
+    }
+
+    func saveSnapshot(_ snapshot: SessionSnapshot) {
+        guard let handle = ensureOpen() else { return }
+
+        guard Self.exec("BEGIN IMMEDIATE;", on: handle) else { return }
+        var didCommit = false
+        defer {
+            if !didCommit {
+                _ = Self.exec("ROLLBACK;", on: handle)
+            }
+        }
+
+        // Delete only removed workspaces so `command_history` for surviving workspaces is preserved.
+        let workspaceIDs = snapshot.workspaces.map { $0.id.uuidString }
+        if workspaceIDs.isEmpty {
+            _ = Self.exec("DELETE FROM workspaces;", on: handle)
+        } else {
+            let placeholders = Array(repeating: "?", count: workspaceIDs.count).joined(separator: ",")
+            var stmt: OpaquePointer?
+            if sqlite3_prepare_v2(
+                handle,
+                "DELETE FROM workspaces WHERE id NOT IN (\(placeholders));",
+                -1,
+                &stmt,
+                nil
+            ) == SQLITE_OK, let stmt {
+                defer { sqlite3_finalize(stmt) }
+                for (index, id) in workspaceIDs.enumerated() {
+                    Self.bindText(id, at: Int32(index + 1), in: stmt)
+                }
+                _ = sqlite3_step(stmt)
+            }
+        }
+
+        // Upsert workspaces.
+        var wsStmt: OpaquePointer?
+        let upsertWorkspaceSQL = """
+            INSERT INTO workspaces (id, path, sort_order, active_tab_id)
+            VALUES (?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                path = excluded.path,
+                sort_order = excluded.sort_order,
+                active_tab_id = excluded.active_tab_id;
+            """
+        if sqlite3_prepare_v2(handle, upsertWorkspaceSQL, -1, &wsStmt, nil) == SQLITE_OK,
+            let wsStmt
+        {
+            defer { sqlite3_finalize(wsStmt) }
+            for workspace in snapshot.workspaces {
+                sqlite3_reset(wsStmt)
+                sqlite3_clear_bindings(wsStmt)
+                Self.bindText(workspace.id.uuidString, at: 1, in: wsStmt)
+                Self.bindText(workspace.path, at: 2, in: wsStmt)
+                sqlite3_bind_int(wsStmt, 3, Int32(workspace.sortOrder))
+                Self.bindOptionalText(workspace.activeTabID?.uuidString, at: 4, in: wsStmt)
+                _ = sqlite3_step(wsStmt)
+            }
+        }
+
+        // Sync tabs per workspace.
+        var tabUpsertStmt: OpaquePointer?
+        let upsertTabSQL = """
+            INSERT INTO tabs (id, workspace_id, name, kind, initial_command, last_cwd, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                workspace_id = excluded.workspace_id,
+                name = excluded.name,
+                kind = excluded.kind,
+                initial_command = excluded.initial_command,
+                last_cwd = excluded.last_cwd,
+                sort_order = excluded.sort_order;
+            """
+        if sqlite3_prepare_v2(handle, upsertTabSQL, -1, &tabUpsertStmt, nil) == SQLITE_OK,
+            let tabUpsertStmt
+        {
+            defer { sqlite3_finalize(tabUpsertStmt) }
+            for workspace in snapshot.workspaces {
+                let tabIDs = workspace.tabs.map { $0.id.uuidString }
+                if tabIDs.isEmpty {
+                    var delStmt: OpaquePointer?
+                    if sqlite3_prepare_v2(
+                        handle,
+                        "DELETE FROM tabs WHERE workspace_id = ?;",
+                        -1,
+                        &delStmt,
+                        nil
+                    ) == SQLITE_OK, let delStmt {
+                        defer { sqlite3_finalize(delStmt) }
+                        Self.bindText(workspace.id.uuidString, at: 1, in: delStmt)
+                        _ = sqlite3_step(delStmt)
+                    }
+                } else {
+                    let placeholders = Array(repeating: "?", count: tabIDs.count).joined(
+                        separator: ",")
+                    var delStmt: OpaquePointer?
+                    if sqlite3_prepare_v2(
+                        handle,
+                        "DELETE FROM tabs WHERE workspace_id = ? AND id NOT IN (\(placeholders));",
+                        -1,
+                        &delStmt,
+                        nil
+                    ) == SQLITE_OK, let delStmt {
+                        defer { sqlite3_finalize(delStmt) }
+                        Self.bindText(workspace.id.uuidString, at: 1, in: delStmt)
+                        for (index, tabID) in tabIDs.enumerated() {
+                            Self.bindText(tabID, at: Int32(index + 2), in: delStmt)
+                        }
+                        _ = sqlite3_step(delStmt)
+                    }
+                }
+
+                for tab in workspace.tabs {
+                    sqlite3_reset(tabUpsertStmt)
+                    sqlite3_clear_bindings(tabUpsertStmt)
+                    Self.bindText(tab.id.uuidString, at: 1, in: tabUpsertStmt)
+                    Self.bindText(workspace.id.uuidString, at: 2, in: tabUpsertStmt)
+                    Self.bindText(tab.name, at: 3, in: tabUpsertStmt)
+                    Self.bindText(tab.kind.rawValue, at: 4, in: tabUpsertStmt)
+                    Self.bindOptionalText(tab.initialCommand, at: 5, in: tabUpsertStmt)
+                    Self.bindOptionalText(tab.lastWorkingDirectory, at: 6, in: tabUpsertStmt)
+                    sqlite3_bind_int(tabUpsertStmt, 7, Int32(tab.sortOrder))
+                    _ = sqlite3_step(tabUpsertStmt)
+                }
+            }
+        }
+
+        // Persist active workspace ID in app_meta.
+        var metaStmt: OpaquePointer?
+        if sqlite3_prepare_v2(
+            handle,
+            "INSERT INTO app_meta (key, value) VALUES ('active_workspace_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+            -1,
+            &metaStmt,
+            nil
+        ) == SQLITE_OK, let metaStmt {
+            defer { sqlite3_finalize(metaStmt) }
+            Self.bindOptionalText(snapshot.activeWorkspaceID?.uuidString, at: 1, in: metaStmt)
+            _ = sqlite3_step(metaStmt)
+        }
+
+        if Self.exec("COMMIT;", on: handle) {
+            didCommit = true
+        }
+    }
+
+    func recordCommand(
+        workspaceID: UUID,
+        tabID: UUID,
+        command: String,
+        cwd: String?,
+        createdAt: TimeInterval = Date().timeIntervalSince1970
+    ) {
+        let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty, let handle = ensureOpen() else { return }
+
+        var stmt: OpaquePointer?
+        let sql = """
+            INSERT INTO command_history (workspace_id, tab_id, command, cwd, created_at)
+            VALUES (?, ?, ?, ?, ?);
+            """
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return }
+        defer { sqlite3_finalize(stmt) }
+
+        Self.bindText(workspaceID.uuidString, at: 1, in: stmt)
+        Self.bindText(tabID.uuidString, at: 2, in: stmt)
+        Self.bindText(trimmed, at: 3, in: stmt)
+        Self.bindOptionalText(cwd, at: 4, in: stmt)
+        sqlite3_bind_double(stmt, 5, createdAt)
+        _ = sqlite3_step(stmt)
+    }
+
+    /// Returns chronological (oldest -> newest) command history for a tab, capped at `limit`.
+    func tabHistory(tabID: UUID, limit: Int = 200) -> [String] {
+        guard limit > 0, let handle = ensureOpen() else { return [] }
+
+        var stmt: OpaquePointer?
+        let sql = """
+            SELECT command FROM (
+                SELECT id, command FROM command_history
+                WHERE tab_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+            ) ORDER BY id ASC;
+            """
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        Self.bindText(tabID.uuidString, at: 1, in: stmt)
+        sqlite3_bind_int(stmt, 2, Int32(limit))
+
+        var commands: [String] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if let text = Self.columnText(at: 0, in: stmt) {
+                commands.append(text)
+            }
+        }
+        return commands
+    }
+
+    func workspaceCommandFrequencies(
+        workspaceID: UUID,
+        limit: Int = 100
+    ) -> [CommandFrequency] {
+        guard limit > 0, let handle = ensureOpen() else { return [] }
+
+        var stmt: OpaquePointer?
+        let sql = """
+            SELECT command, COUNT(*) AS freq, MAX(created_at) AS last_used
+            FROM command_history
+            WHERE workspace_id = ?
+            GROUP BY command
+            ORDER BY freq DESC, last_used DESC
+            LIMIT ?;
+            """
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        Self.bindText(workspaceID.uuidString, at: 1, in: stmt)
+        sqlite3_bind_int(stmt, 2, Int32(limit))
+
+        var frequencies: [CommandFrequency] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let command = Self.columnText(at: 0, in: stmt) else { continue }
+            let count = Int(sqlite3_column_int(stmt, 1))
+            let lastUsed = sqlite3_column_double(stmt, 2)
+            frequencies.append(
+                CommandFrequency(command: command, count: count, lastUsedAt: lastUsed)
+            )
+        }
+        return frequencies
+    }
+
+    // MARK: - Connection & Schema Helpers
+
+    private func ensureOpen() -> OpaquePointer? {
+        if let db { return db }
+        let opened = Self.openDatabase(at: databaseURL)
+        self.db = opened
+        return opened
+    }
+
+    private nonisolated static func openDatabase(at url: URL) -> OpaquePointer? {
+        do {
+            try FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+        } catch {
+            return nil
+        }
+
+        var handle: OpaquePointer?
+        let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
+        guard sqlite3_open_v2(url.path, &handle, flags, nil) == SQLITE_OK, let handle else {
+            if let handle { sqlite3_close_v2(handle) }
+            return nil
+        }
+
+        _ = exec("PRAGMA journal_mode = WAL;", on: handle)
+        _ = exec("PRAGMA synchronous = NORMAL;", on: handle)
+        _ = exec("PRAGMA foreign_keys = ON;", on: handle)
+        _ = exec("PRAGMA busy_timeout = 5000;", on: handle)
+
+        let schemaSQL = """
+            CREATE TABLE IF NOT EXISTS app_meta (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            );
+            CREATE TABLE IF NOT EXISTS workspaces (
+                id TEXT PRIMARY KEY,
+                path TEXT NOT NULL UNIQUE,
+                sort_order INTEGER NOT NULL,
+                active_tab_id TEXT
+            );
+            CREATE TABLE IF NOT EXISTS tabs (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                initial_command TEXT,
+                last_cwd TEXT,
+                sort_order INTEGER NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS command_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                tab_id TEXT NOT NULL,
+                command TEXT NOT NULL,
+                cwd TEXT,
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_tabs_workspace_order
+                ON tabs (workspace_id, sort_order);
+            CREATE INDEX IF NOT EXISTS idx_history_tab_id
+                ON command_history (tab_id, id DESC);
+            CREATE INDEX IF NOT EXISTS idx_history_workspace_cmd
+                ON command_history (workspace_id, command);
+            INSERT OR IGNORE INTO app_meta (key, value)
+                VALUES ('schema_version', '\(currentSchemaVersion)');
+            """
+        guard exec(schemaSQL, on: handle) else {
+            sqlite3_close_v2(handle)
+            return nil
+        }
+
+        return handle
+    }
+
+    private nonisolated static func readSnapshot(from handle: OpaquePointer) -> SessionSnapshot {
+        var activeWorkspaceID: UUID?
+        var metaStmt: OpaquePointer?
+        if sqlite3_prepare_v2(
+            handle,
+            "SELECT value FROM app_meta WHERE key = 'active_workspace_id';",
+            -1,
+            &metaStmt,
+            nil
+        ) == SQLITE_OK, let metaStmt {
+            defer { sqlite3_finalize(metaStmt) }
+            if sqlite3_step(metaStmt) == SQLITE_ROW, let raw = columnText(at: 0, in: metaStmt) {
+                activeWorkspaceID = UUID(uuidString: raw)
+            }
+        }
+
+        // Read all tabs grouped by workspace ID.
+        var tabsByWorkspace: [UUID: [PersistedTabSnapshot]] = [:]
+        var tabStmt: OpaquePointer?
+        let tabSQL = """
+            SELECT id, workspace_id, name, kind, initial_command, last_cwd, sort_order
+            FROM tabs
+            ORDER BY sort_order ASC;
+            """
+        if sqlite3_prepare_v2(handle, tabSQL, -1, &tabStmt, nil) == SQLITE_OK, let tabStmt {
+            defer { sqlite3_finalize(tabStmt) }
+            while sqlite3_step(tabStmt) == SQLITE_ROW {
+                guard let idRaw = columnText(at: 0, in: tabStmt),
+                    let id = UUID(uuidString: idRaw),
+                    let wsIDRaw = columnText(at: 1, in: tabStmt),
+                    let wsID = UUID(uuidString: wsIDRaw),
+                    let name = columnText(at: 2, in: tabStmt),
+                    let kindRaw = columnText(at: 3, in: tabStmt)
+                else {
+                    continue
+                }
+                let kind = TerminalTab.Kind(rawValue: kindRaw) ?? .shell
+                let initialCommand = columnText(at: 4, in: tabStmt)
+                let lastCWD = columnText(at: 5, in: tabStmt)
+                let sortOrder = Int(sqlite3_column_int(tabStmt, 6))
+                let tab = PersistedTabSnapshot(
+                    id: id,
+                    name: name,
+                    kind: kind,
+                    initialCommand: initialCommand,
+                    lastWorkingDirectory: lastCWD,
+                    sortOrder: sortOrder
+                )
+                tabsByWorkspace[wsID, default: []].append(tab)
+            }
+        }
+
+        // Read workspaces in sort_order.
+        var workspaces: [PersistedWorkspaceSnapshot] = []
+        var wsStmt: OpaquePointer?
+        let wsSQL = """
+            SELECT id, path, sort_order, active_tab_id
+            FROM workspaces
+            ORDER BY sort_order ASC;
+            """
+        if sqlite3_prepare_v2(handle, wsSQL, -1, &wsStmt, nil) == SQLITE_OK, let wsStmt {
+            defer { sqlite3_finalize(wsStmt) }
+            while sqlite3_step(wsStmt) == SQLITE_ROW {
+                guard let idRaw = columnText(at: 0, in: wsStmt),
+                    let id = UUID(uuidString: idRaw),
+                    let path = columnText(at: 1, in: wsStmt)
+                else {
+                    continue
+                }
+                let sortOrder = Int(sqlite3_column_int(wsStmt, 2))
+                let activeTabID = columnText(at: 3, in: wsStmt).flatMap(UUID.init(uuidString:))
+                let tabs = tabsByWorkspace[id] ?? []
+                workspaces.append(
+                    PersistedWorkspaceSnapshot(
+                        id: id,
+                        path: path,
+                        sortOrder: sortOrder,
+                        activeTabID: activeTabID,
+                        tabs: tabs
+                    )
+                )
+            }
+        }
+
+        return SessionSnapshot(workspaces: workspaces, activeWorkspaceID: activeWorkspaceID)
+    }
+
+    private nonisolated static func exec(_ sql: String, on handle: OpaquePointer) -> Bool {
+        sqlite3_exec(handle, sql, nil, nil, nil) == SQLITE_OK
+    }
+
+    private nonisolated static func bindText(
+        _ value: String,
+        at index: Int32,
+        in stmt: OpaquePointer
+    ) {
+        sqlite3_bind_text(stmt, index, value, -1, sqliteTransient)
+    }
+
+    private nonisolated static func bindOptionalText(
+        _ value: String?,
+        at index: Int32,
+        in stmt: OpaquePointer
+    ) {
+        if let value {
+            sqlite3_bind_text(stmt, index, value, -1, sqliteTransient)
+        } else {
+            sqlite3_bind_null(stmt, index)
+        }
+    }
+
+    private nonisolated static func columnText(at index: Int32, in stmt: OpaquePointer) -> String? {
+        guard sqlite3_column_type(stmt, index) != SQLITE_NULL,
+            let cStr = sqlite3_column_text(stmt, index)
+        else {
+            return nil
+        }
+        return String(cString: cStr)
+    }
+}

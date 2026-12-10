@@ -19,7 +19,9 @@ struct TabBarView: View {
                     TabStrip(
                         workspace: workspace,
                         availableWidth: proxy.size.width,
-                        onAddTab: { appState.addTab(to: workspace) }
+                        onAddTab: { appState.addTab(to: workspace) },
+                        onSelectTab: { tabID in appState.selectTab(id: tabID, in: workspace) },
+                        onCloseTab: { tabID in appState.closeTab(id: tabID, in: workspace) }
                     )
                     .id(workspace.id)
                     .frame(
@@ -51,6 +53,8 @@ private struct TabStrip: View {
     let workspace: Workspace
     let availableWidth: CGFloat
     let onAddTab: () -> Void
+    let onSelectTab: (UUID) -> Void
+    let onCloseTab: (UUID) -> Void
 
     @Namespace private var activeTabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -113,8 +117,8 @@ private struct TabStrip: View {
                 showShortcutHint: layout.showShortcutHints,
                 maxWidth: layout.tabMaxWidth,
                 activeTabNamespace: activeTabNamespace,
-                onSelect: { workspace.activeTabID = tab.id },
-                onClose: { workspace.closeTab(id: tab.id) }
+                onSelect: { onSelectTab(tab.id) },
+                onClose: { onCloseTab(tab.id) }
             )
             .id(tab.id)
             .transition(

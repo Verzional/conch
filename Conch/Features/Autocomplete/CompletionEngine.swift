@@ -219,6 +219,7 @@ actor CompletionEngine {
         for input: String,
         workingDirectory: URL,
         sessionHistory: [String] = [],
+        workspaceCommandFrequencies: [CommandFrequency] = [],
         limit: Int = 12
     ) async -> [CompletionItem] {
         let trimmedInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -230,12 +231,13 @@ actor CompletionEngine {
 
         var candidates: [CompletionItem] = []
 
-        // 1. History suggestions (full-line matches from ~/.zsh_history + sessionHistory)
+        // 1. History suggestions (full-line matches from ~/.zsh_history + sessionHistory + SQLite workspace frequencies)
         candidates.append(
             contentsOf: historySuggestions(
                 for: input,
                 trimmedInput: trimmedInput,
-                sessionHistory: sessionHistory
+                sessionHistory: sessionHistory,
+                workspaceCommandFrequencies: workspaceCommandFrequencies
             )
         )
 
@@ -500,17 +502,32 @@ actor CompletionEngine {
     private func historySuggestions(
         for rawInput: String,
         trimmedInput: String,
-        sessionHistory: [String]
+        sessionHistory: [String],
+        workspaceCommandFrequencies: [CommandFrequency]
     ) -> [CompletionItem] {
         reloadHistoryIfNeeded()
 
-        var merged: [String: (frequency: Int, recencyOrder: Int)] = [:]
-        merged.reserveCapacity(cachedHistoryEntries.count + sessionHistory.count)
+        var merged: [String: (frequency: Int, recencyOrder: Int, workspaceFrequency: Int)] = [:]
+        merged.reserveCapacity(
+            cachedHistoryEntries.count + sessionHistory.count + workspaceCommandFrequencies.count
+        )
 
         var maxOrder = 0
         for entry in cachedHistoryEntries {
-            merged[entry.command] = (entry.frequency, entry.recencyOrder)
+            merged[entry.command] = (entry.frequency, entry.recencyOrder, 0)
             if entry.recencyOrder > maxOrder { maxOrder = entry.recencyOrder }
+        }
+
+        for entry in workspaceCommandFrequencies {
+            let cleaned = entry.command.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty else { continue }
+            maxOrder += 1
+            let prev = merged[cleaned]
+            merged[cleaned] = (
+                (prev?.frequency ?? 0) + entry.count,
+                maxOrder,
+                (prev?.workspaceFrequency ?? 0) + entry.count
+            )
         }
 
         for command in sessionHistory {
@@ -518,7 +535,11 @@ actor CompletionEngine {
             guard !cleaned.isEmpty else { continue }
             maxOrder += 1
             let prev = merged[cleaned]
-            merged[cleaned] = ((prev?.frequency ?? 0) + 1, maxOrder)
+            merged[cleaned] = (
+                (prev?.frequency ?? 0) + 1,
+                maxOrder,
+                prev?.workspaceFrequency ?? 0
+            )
         }
 
         guard !merged.isEmpty else { return [] }
@@ -535,15 +556,16 @@ actor CompletionEngine {
 
             let recencyBonus = Int((Double(stats.recencyOrder) / Double(totalEntries)) * 120.0)
             let frequencyBonus = min(60, stats.frequency * 12)
+            let workspaceBonus = min(140, stats.workspaceFrequency * 25)
             items.append(
                 CompletionItem(
                     title: command,
-                    subtitle: "History",
+                    subtitle: stats.workspaceFrequency > 0 ? "Workspace" : "History",
                     kind: .history,
                     insertText: command,
                     replacesEntireLine: true,
                     appendSpaceOnAccept: false,
-                    score: baseScore + recencyBonus + frequencyBonus
+                    score: baseScore + recencyBonus + frequencyBonus + workspaceBonus
                 )
             )
         }

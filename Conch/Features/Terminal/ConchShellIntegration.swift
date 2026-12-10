@@ -90,17 +90,29 @@ enum ConchShellIntegration {
 
     /// Returns the launch command for `TerminalSurfaceOptions.command`.
     ///
-    /// For `Shell` tabs with no `initialCommand` running `zsh`, launches `<zsh> -l` directly
-    /// so macOS `/usr/bin/login` is bypassed (eliminating the `Last login:` flash) while still
-    /// running login startup (`/etc/zprofile`, `~/.zprofile`, `~/.zshrc`, `~/.zlogin`).
+    /// - When `initialCommand` is non-nil (e.g., `Agent` / `Server` preset tabs), wraps it in
+    ///   `<resolvedShell> -lic <singleQuotedCommand>` so Finder-launched `/Applications/Conch.app`
+    ///   resolves Homebrew, nvm, and pnpm `PATH` entries cleanly.
+    /// - For `Shell` tabs with no `initialCommand` running `zsh`, launches `<zsh> -l` directly
+    ///   so macOS `/usr/bin/login` is bypassed (eliminating the `Last login:` flash) while still
+    ///   running login startup (`/etc/zprofile`, `~/.zprofile`, `~/.zshrc`, `~/.zlogin`).
     nonisolated static func launchCommand(
         tabKind: TerminalTab.Kind,
         initialCommand: String?,
         defaultShell: String?,
         userEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) -> String? {
-        if let initialCommand {
-            return initialCommand
+        if let rawInitial = initialCommand?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !rawInitial.isEmpty
+        {
+            let effectiveShell = resolvedShellPath(
+                defaultShell: defaultShell,
+                userEnvironment: userEnvironment
+            )
+            let shellExecutable =
+                effectiveShell.split(whereSeparator: \.isWhitespace).first.map(String.init)
+                ?? "/bin/zsh"
+            return "\(shellExecutable) -lic \(singleQuoted(rawInitial))"
         }
 
         guard tabKind == .shell,
@@ -117,6 +129,10 @@ enum ConchShellIntegration {
             return effectiveShell
         }
         return "\(effectiveShell) -l"
+    }
+
+    nonisolated static func singleQuoted(_ command: String) -> String {
+        "'\(command.replacingOccurrences(of: "'", with: "'\\''"))'"
     }
 
     nonisolated static func isZshShell(

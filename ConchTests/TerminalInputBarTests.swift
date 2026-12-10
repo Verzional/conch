@@ -346,7 +346,15 @@ struct TerminalInputBarTests {
                 initialCommand: "pnpm dev",
                 defaultShell: "/bin/zsh",
                 userEnvironment: ["SHELL": "/bin/zsh"]
-            ) == "pnpm dev"
+            ) == "/bin/zsh -lic 'pnpm dev'"
+        )
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .agent,
+                initialCommand: "echo 'hi'",
+                defaultShell: "/opt/homebrew/bin/zsh",
+                userEnvironment: ["SHELL": "/bin/bash"]
+            ) == "/opt/homebrew/bin/zsh -lic 'echo '\\''hi'\\'''"
         )
         #expect(
             ConchShellIntegration.launchCommand(

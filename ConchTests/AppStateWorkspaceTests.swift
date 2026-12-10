@@ -12,13 +12,17 @@ struct AppStateWorkspaceTests {
         return directory
     }
 
-    private func makeAppState(root: URL) -> (AppState, UserDefaults, String) {
+    private func makeAppState(
+        root: URL,
+        loadPersistedWorkspaces: Bool = false
+    ) -> (AppState, UserDefaults, String) {
         let suiteName = "conch.tests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName) ?? .standard
         let state = AppState(
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
-            loadPersistedWorkspaces: false
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            loadPersistedWorkspaces: loadPersistedWorkspaces
         )
         return (state, defaults, suiteName)
     }
@@ -57,37 +61,64 @@ struct AppStateWorkspaceTests {
         #expect(workspace.activeTab?.id == second.id)
     }
 
-    @Test func workspaceWithRecipeSpawnsConfiguredTabs() throws {
+    @Test func newWorkspaceAlwaysStartsWithSingleShellAndSpawnPresetAddsConfiguredTabs() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let project = root.appendingPathComponent("project", isDirectory: true)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
-        let toml = """
-            [[tabs]]
-            name = "Agent"
-            kind = "agent"
-            cmd = "antigravity"
 
-            [[tabs]]
-            name = "Server"
+        // Even if a legacy `.conch.toml` exists in the repo, adding the workspace starts with 1 Shell tab.
+        try "[[tabs]]\nname = \"Legacy\"\nkind = \"server\"\ncmd = \"pnpm dev\"\n".write(
+            to: project.appendingPathComponent(".conch.toml"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        let globalConfig = """
+            font_family = "SF Mono"
+            font_size = 13
+
+            [[presets.web.tabs]]
+            name = "API"
+            kind = "server"
+            cmd = "go run ."
+
+            [[presets.web.tabs]]
+            name = "Frontend"
             kind = "server"
             cmd = "pnpm dev"
-
-            [[tabs]]
-            name = "Shell"
-            kind = "shell"
             """
-        try toml.write(
-            to: project.appendingPathComponent(".conch.toml"), atomically: true, encoding: .utf8)
+        try globalConfig.write(
+            to: root.appendingPathComponent("config.toml"),
+            atomically: true,
+            encoding: .utf8
+        )
 
         let (state, defaults, suite) = makeAppState(root: root)
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let workspace = state.addWorkspace(url: project)
-        #expect(workspace.tabs.map(\.name) == ["Agent", "Server", "Shell"])
-        #expect(workspace.tabs.map(\.kind) == [.agent, .server, .shell])
-        #expect(workspace.tabs.map(\.initialCommand) == ["antigravity", "pnpm dev", nil])
+        #expect(workspace.tabs.count == 1)
+        #expect(workspace.tabs[0].kind == .shell)
+        #expect(workspace.tabs[0].initialCommand == nil)
         #expect(state.activeWorkspaceID == workspace.id)
+
+        // Built-in default preset via `conch spawn`
+        #expect(ConchSpawnCommandParser.parse("conch spawn") == .spawn(presetName: nil))
+        #expect(ConchSpawnCommandParser.parse("conch spawn web") == .spawn(presetName: "web"))
+        #expect(ConchSpawnCommandParser.parse("echo conch spawn") == nil)
+
+        let defaultSpawned = state.spawnPreset(named: nil, in: workspace)
+        #expect(defaultSpawned.map(\.name) == ["Agent", "Server", "Shell"])
+        #expect(defaultSpawned.map(\.kind) == [.agent, .server, .shell])
+        #expect(defaultSpawned.map(\.initialCommand) == ["antigravity", "pnpm dev", nil])
+        #expect(workspace.activeTab?.id == defaultSpawned.first?.id)
+
+        // Named global preset `web`
+        let webSpawned = state.spawnPreset(named: "web", in: workspace)
+        #expect(webSpawned.map(\.name) == ["API", "Frontend"])
+        #expect(webSpawned.map(\.initialCommand) == ["go run .", "pnpm dev"])
+        #expect(workspace.activeTab?.id == webSpawned.first?.id)
     }
 
     @Test func workspaceWithoutRecipeGetsSingleShell() throws {

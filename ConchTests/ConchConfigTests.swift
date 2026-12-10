@@ -78,6 +78,51 @@ struct ConchConfigTests {
         #expect(config.normalizedFontFamily == "SF Mono")
         #expect(config.normalizedDefaultShell == "/bin/bash")
     }
+
+    @Test func parsesSerializesAndResolvesGlobalPresets() {
+        let toml = """
+            font_family = "SF Mono"
+            font_size = 13
+
+            [[presets.web.tabs]]
+            name = "API"
+            kind = "server"
+            cmd = "pnpm api"
+
+            [[presets.web.tabs]]
+            name = "Web"
+            kind = "server"
+            cmd = "pnpm dev"
+
+            [[presets.default.tabs]]
+            name = "Custom Agent"
+            kind = "agent"
+            cmd = "agy"
+            """
+
+        let parsed = ConchConfig.parse(toml)
+        #expect(
+            parsed.resolvedPreset(named: "web") == [
+                TabRecipe(name: "API", kind: .server, cmd: "pnpm api"),
+                TabRecipe(name: "Web", kind: .server, cmd: "pnpm dev"),
+            ]
+        )
+        #expect(
+            parsed.resolvedPreset(named: nil) == [
+                TabRecipe(name: "Custom Agent", kind: .agent, cmd: "agy")
+            ]
+        )
+        #expect(parsed.resolvedPreset(named: "missing") == nil)
+
+        // Serialization preserves presets across round-trips.
+        let roundTripped = ConchConfig.parse(parsed.serializedTOML())
+        #expect(roundTripped == parsed)
+
+        // Built-in default preset is provided when config defines no `default` preset.
+        let emptyPresets = ConchConfig.default
+        #expect(emptyPresets.resolvedPreset(named: nil) == ConchConfig.builtInDefaultPreset)
+        #expect(emptyPresets.resolvedPreset(named: "default") == ConchConfig.builtInDefaultPreset)
+    }
 }
 
 struct WorkspaceRecipeTests {

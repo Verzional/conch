@@ -1,0 +1,241 @@
+import Foundation
+import GhosttyTerminal
+import Testing
+
+@testable import Conch
+
+struct SQLiteSessionStoreTests {
+    private func makeTempDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-sqlite-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    @Test func roundTripsWorkspacesTabsOrderLastCwdAndActiveSelections() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let ws1ID = UUID()
+        let ws2ID = UUID()
+        let tab1ID = UUID()
+        let tab2ID = UUID()
+        let tab3ID = UUID()
+
+        let snapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: ws1ID,
+                    path: "/hm/dev/alpha",
+                    sortOrder: 0,
+                    activeTabID: tab2ID,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tab1ID,
+                            name: "Agent",
+                            kind: .agent,
+                            initialCommand: "antigravity",
+                            lastWorkingDirectory: "/hm/dev/alpha",
+                            sortOrder: 0
+                        ),
+                        PersistedTabSnapshot(
+                            id: tab2ID,
+                            name: "Shell",
+                            kind: .shell,
+                            initialCommand: nil,
+                            lastWorkingDirectory: "/hm/dev/alpha/src",
+                            sortOrder: 1
+                        ),
+                    ]
+                ),
+                PersistedWorkspaceSnapshot(
+                    id: ws2ID,
+                    path: "/hm/dev/beta",
+                    sortOrder: 1,
+                    activeTabID: tab3ID,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tab3ID,
+                            name: "Server",
+                            kind: .server,
+                            initialCommand: "pnpm dev",
+                            lastWorkingDirectory: nil,
+                            sortOrder: 0
+                        )
+                    ]
+                ),
+            ],
+            activeWorkspaceID: ws2ID
+        )
+
+        await store.saveSnapshot(snapshot)
+
+        let loaded = await store.loadSnapshot()
+        #expect(loaded == snapshot)
+
+        let syncLoaded = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(syncLoaded == snapshot)
+    }
+
+    @Test func recordsTabHistoryWorkspaceFrequenciesAndPreservesHistoryAcrossSnapshotSaves()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let ws1ID = UUID()
+        let ws2ID = UUID()
+        let tab1ID = UUID()
+        let tab2ID = UUID()
+
+        let initialSnapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: ws1ID,
+                    path: "/hm/dev/one",
+                    sortOrder: 0,
+                    activeTabID: tab1ID,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tab1ID, name: "Shell", kind: .shell,
+                            initialCommand: nil, lastWorkingDirectory: nil, sortOrder: 0
+                        )
+                    ]
+                ),
+                PersistedWorkspaceSnapshot(
+                    id: ws2ID,
+                    path: "/hm/dev/two",
+                    sortOrder: 1,
+                    activeTabID: tab2ID,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tab2ID, name: "Shell", kind: .shell,
+                            initialCommand: nil, lastWorkingDirectory: nil, sortOrder: 0
+                        )
+                    ]
+                ),
+            ],
+            activeWorkspaceID: ws1ID
+        )
+        await store.saveSnapshot(initialSnapshot)
+
+        await store.recordCommand(
+            workspaceID: ws1ID, tabID: tab1ID, command: "git status", cwd: "/hm/dev/one",
+            createdAt: 100
+        )
+        await store.recordCommand(
+            workspaceID: ws1ID, tabID: tab1ID, command: "pnpm test", cwd: "/hm/dev/one",
+            createdAt: 101
+        )
+        await store.recordCommand(
+            workspaceID: ws1ID, tabID: tab1ID, command: "pnpm test", cwd: "/hm/dev/one",
+            createdAt: 102
+        )
+        await store.recordCommand(
+            workspaceID: ws2ID, tabID: tab2ID, command: "cargo check", cwd: "/hm/dev/two",
+            createdAt: 103
+        )
+
+        // Saving a snapshot that removes ws2 must cascade-delete ws2's history while preserving ws1's.
+        let trimmedSnapshot = SessionSnapshot(
+            workspaces: [initialSnapshot.workspaces[0]],
+            activeWorkspaceID: ws1ID
+        )
+        await store.saveSnapshot(trimmedSnapshot)
+
+        let tab1History = await store.tabHistory(tabID: tab1ID, limit: 10)
+        #expect(tab1History == ["git status", "pnpm test", "pnpm test"])
+
+        let ws1Freqs = await store.workspaceCommandFrequencies(workspaceID: ws1ID, limit: 10)
+        #expect(ws1Freqs.first?.command == "pnpm test")
+        #expect(ws1Freqs.first?.count == 2)
+
+        let ws2Freqs = await store.workspaceCommandFrequencies(workspaceID: ws2ID, limit: 10)
+        #expect(ws2Freqs.isEmpty)
+
+        // CompletionEngine ranks workspace-frequent commands ahead of less frequent ones.
+        let engine = CompletionEngine(
+            historyFileURL: root.appendingPathComponent(".missing_history"),
+            homeDirectoryURL: root
+        )
+        let suggestions = await engine.suggest(
+            for: "pnpm ",
+            workingDirectory: root,
+            workspaceCommandFrequencies: ws1Freqs
+        )
+        let topHistory = suggestions.first { $0.kind == .history }
+        #expect(topHistory?.insertText == "pnpm test")
+        #expect(topHistory?.subtitle == "Workspace")
+    }
+
+    @Test @MainActor func appStateMigratesLegacyUserDefaultsAndRestoresSQLiteSession() async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsA = root.appendingPathComponent("alpha", isDirectory: true)
+        let wsB = root.appendingPathComponent("beta", isDirectory: true)
+        let nestedA = wsA.appendingPathComponent("sub", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wsB, withIntermediateDirectories: true)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let configURL = root.appendingPathComponent("config.toml")
+        let suiteName = "conch.migration.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        defaults.set([wsA.path, wsB.path], forKey: AppState.legacyPersistedPathsKey)
+
+        // 1. First launch migrates legacy UserDefaults paths into SQLite and clears the legacy key.
+        let firstLaunch = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true
+        )
+        await firstLaunch.flushPersistence()
+
+        #expect(firstLaunch.workspaces.map(\.rootURL.standardizedFileURL) == [
+            wsA.standardizedFileURL, wsB.standardizedFileURL,
+        ])
+        #expect(defaults.stringArray(forKey: AppState.legacyPersistedPathsKey) == nil)
+
+        // Mutate tabs, lastWorkingDirectory, and active workspace/tab, then flush to SQLite.
+        let alphaWorkspace = firstLaunch.workspaces[0]
+        let extraTab = firstLaunch.addTab(
+            to: alphaWorkspace,
+            name: "Logs",
+            kind: .shell
+        )
+        firstLaunch.updateTabWorkingDirectory(nestedA, for: extraTab, in: alphaWorkspace)
+        firstLaunch.selectWorkspace(at: 2)
+        await firstLaunch.flushPersistence()
+
+        // 2. Second launch restores exact workspace order, tabs, last_cwd, and active selections.
+        let secondLaunch = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true
+        )
+        #expect(secondLaunch.workspaces.count == 2)
+        #expect(secondLaunch.activeWorkspaceID == firstLaunch.workspaces[1].id)
+        #expect(secondLaunch.workspaces[0].tabs.map(\.name) == ["Shell", "Logs"])
+        #expect(secondLaunch.workspaces[0].activeTabID == extraTab.id)
+        #expect(
+            secondLaunch.workspaces[0].tabs[1].lastWorkingDirectory?.standardizedFileURL
+                == nestedA.standardizedFileURL
+        )
+        #expect(
+            secondLaunch.workspaces[0].tabs[1].terminalState.configuration.workingDirectory
+                == nestedA.standardizedFileURL.path
+        )
+    }
+}

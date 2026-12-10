@@ -22,11 +22,37 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     static let fallbackFontSize = 13.0
     static let `default` = ConchConfig()
 
+    static let builtInDefaultPreset: [TabRecipe] = [
+        TabRecipe(name: "Agent", kind: .agent, cmd: "antigravity"),
+        TabRecipe(name: "Server", kind: .server, cmd: "pnpm dev"),
+        TabRecipe(name: "Shell", kind: .shell, cmd: nil),
+    ]
+
     var fontFamily: String = ConchConfig.fallbackFontFamily
     var fontSize: Double = ConchConfig.fallbackFontSize
     var theme: ConchThemePreset = .ghosttyDark
     var defaultShell: String = ""
     var externalEditor: String = "code"
+    var presets: [String: [TabRecipe]] = [:]
+
+    func resolvedPreset(named rawName: String?) -> [TabRecipe]? {
+        let key: String
+        if let normalized = rawName?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+            !normalized.isEmpty
+        {
+            key = normalized
+        } else {
+            key = "default"
+        }
+
+        if let configured = presets[key], !configured.isEmpty {
+            return configured
+        }
+        if key == "default" {
+            return Self.builtInDefaultPreset
+        }
+        return nil
+    }
 
     static var defaultURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
@@ -50,8 +76,44 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
     static func parse(_ toml: String) -> ConchConfig {
         var config = ConchConfig()
+        var currentPresetName: String?
+        var currentTab: PartialPresetTab?
+
+        func flushPresetTab() {
+            if let presetName = currentPresetName, let tab = currentTab?.resolved() {
+                config.presets[presetName, default: []].append(tab)
+            }
+            currentTab = nil
+        }
+
         for rawLine in toml.split(whereSeparator: \.isNewline) {
-            guard let (key, value) = TOMLLite.keyValue(from: String(rawLine)) else { continue }
+            let trimmed = TOMLLite.stripComment(String(rawLine))
+                .trimmingCharacters(in: .whitespaces)
+            if trimmed.isEmpty { continue }
+
+            if trimmed.hasPrefix("[") {
+                flushPresetTab()
+                if let presetName = parsePresetTabsHeader(trimmed) {
+                    currentPresetName = presetName
+                    currentTab = PartialPresetTab()
+                } else {
+                    currentPresetName = nil
+                }
+                continue
+            }
+
+            guard let (key, value) = TOMLLite.keyValue(from: trimmed) else { continue }
+
+            if currentPresetName != nil {
+                switch key {
+                case "name": currentTab?.name = value
+                case "kind": currentTab?.kind = value
+                case "cmd": currentTab?.cmd = value
+                default: continue
+                }
+                continue
+            }
+
             switch key {
             case "font_family", "font-family":
                 config.fontFamily = value
@@ -69,19 +131,80 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                 continue
             }
         }
+
+        flushPresetTab()
         return config
     }
 
     func serializedTOML() -> String {
-        """
-        # Conch global configuration
-        font_family = \(TOMLLite.quote(fontFamily))
-        font_size = \(TOMLLite.format(Self.clampedFontSize(fontSize)))
-        theme = \(TOMLLite.quote(theme.rawValue))
-        default_shell = \(TOMLLite.quote(defaultShell))
-        external_editor = \(TOMLLite.quote(externalEditor))
+        var output = """
+            # Conch global configuration
+            font_family = \(TOMLLite.quote(fontFamily))
+            font_size = \(TOMLLite.format(Self.clampedFontSize(fontSize)))
+            theme = \(TOMLLite.quote(theme.rawValue))
+            default_shell = \(TOMLLite.quote(defaultShell))
+            external_editor = \(TOMLLite.quote(externalEditor))
 
-        """
+            """
+
+        for presetName in presets.keys.sorted() {
+            guard let tabs = presets[presetName], !tabs.isEmpty else { continue }
+            for tab in tabs {
+                output += "\n[[presets.\(presetName).tabs]]\n"
+                output += "name = \(TOMLLite.quote(tab.name))\n"
+                output += "kind = \(TOMLLite.quote(tab.kind.rawValue))\n"
+                if let cmd = tab.cmd, !cmd.isEmpty {
+                    output += "cmd = \(TOMLLite.quote(cmd))\n"
+                }
+            }
+        }
+
+        return output
+    }
+
+    private static func parsePresetTabsHeader(_ header: String) -> String? {
+        guard header.hasPrefix("[["), header.hasSuffix("]]") else { return nil }
+        let inner = header.dropFirst(2).dropLast(2).trimmingCharacters(in: .whitespaces)
+        let prefix = "presets."
+        let suffix = ".tabs"
+        guard inner.hasPrefix(prefix), inner.hasSuffix(suffix) else { return nil }
+        let rawName = inner.dropFirst(prefix.count).dropLast(suffix.count)
+            .trimmingCharacters(in: .whitespaces)
+        let unquoted = TOMLLite.unquote(rawName)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        guard !unquoted.isEmpty, !unquoted.contains(".") else { return nil }
+        return unquoted
+    }
+
+    private struct PartialPresetTab {
+        var name: String?
+        var kind: String?
+        var cmd: String?
+
+        func resolved() -> TabRecipe? {
+            let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let trimmedCmd = cmd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if name == nil && kind == nil && cmd == nil { return nil }
+
+            let resolvedKind =
+                kind.flatMap { TerminalTab.Kind(rawValue: $0.lowercased()) } ?? .shell
+            let resolvedName =
+                trimmedName.isEmpty ? Self.defaultName(for: resolvedKind) : trimmedName
+            return TabRecipe(
+                name: resolvedName,
+                kind: resolvedKind,
+                cmd: trimmedCmd.isEmpty ? nil : trimmedCmd
+            )
+        }
+
+        private static func defaultName(for kind: TerminalTab.Kind) -> String {
+            switch kind {
+            case .agent: "Agent"
+            case .server: "Server"
+            case .shell: "Shell"
+            }
+        }
     }
 
     static func load(from url: URL = defaultURL) -> ConchConfig {

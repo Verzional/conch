@@ -57,7 +57,7 @@ struct TerminalConfigAdapterTests {
         #expect(tab.terminalState.makePlatformView != nil)
         #expect(tab.terminalState.isSurfaceVisible == true)
         #expect(tab.terminalState.configuration.workingDirectory == firstDir.path)
-        #expect(tab.terminalState.configuration.command == "pnpm dev")
+        #expect(tab.terminalState.configuration.command?.hasSuffix(" -lic 'pnpm dev'") == true)
         #expect(tab.terminalState.configuration.waitAfterCommand == true)
         #expect(tab.terminalState.configuration.resizeThrottleMilliseconds == 40)
 
@@ -86,6 +86,7 @@ struct TerminalConfigAdapterTests {
         let state = AppState(
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
             loadPersistedWorkspaces: false
         )
 

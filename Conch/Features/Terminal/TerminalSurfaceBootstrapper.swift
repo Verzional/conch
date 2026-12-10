@@ -102,15 +102,35 @@ enum TerminalSurfaceBootstrapper {
             defaultShell: config.normalizedDefaultShell
         )
 
+        let initialDirectory = resolvedInitialWorkingDirectory(
+            tab: tab,
+            workspaceDirectory: workingDirectory
+        )
+
         state.isSurfaceVisible = isActive
         state.configuration = TerminalSurfaceOptions(
             backend: .exec,
-            workingDirectory: workingDirectory.path,
+            workingDirectory: initialDirectory.path,
             envVars: shellIntegrationEnv,
             command: launchCommand,
             waitAfterCommand: tab.initialCommand != nil ? true : nil,
             resizeThrottleMilliseconds: 40
         )
+    }
+
+    private static func resolvedInitialWorkingDirectory(
+        tab: TerminalTab,
+        workspaceDirectory: URL
+    ) -> URL {
+        if let lastCWD = tab.lastWorkingDirectory {
+            var isDir: ObjCBool = false
+            if FileManager.default.fileExists(atPath: lastCWD.path, isDirectory: &isDir),
+                isDir.boolValue
+            {
+                return lastCWD
+            }
+        }
+        return workspaceDirectory
     }
 
     static func applyAppearance(config: ConchConfig, to tab: TerminalTab) {
