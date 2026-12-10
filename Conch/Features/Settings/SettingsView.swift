@@ -165,11 +165,10 @@ struct SettingsView: View {
 
     private func revealConfig() {
         let url = ConchConfig.defaultURL
-        if FileManager.default.fileExists(atPath: url.path) {
-            NSWorkspace.shared.activateFileViewerSelecting([url])
-        } else {
-            NSWorkspace.shared.open(url.deletingLastPathComponent())
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? appState.config.save(to: url)
         }
+        NSWorkspace.shared.activateFileViewerSelecting([url])
     }
 }
 

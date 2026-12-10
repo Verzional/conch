@@ -33,7 +33,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var theme: ConchThemePreset = .ghosttyDark
     var defaultShell: String = ""
     var externalEditor: String = "code"
-    var presets: [String: [TabRecipe]] = [:]
+    var presets: [String: [TabRecipe]] = ["default": ConchConfig.builtInDefaultPreset]
 
     func resolvedPreset(named rawName: String?) -> [TabRecipe]? {
         let key: String
@@ -76,12 +76,14 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
     static func parse(_ toml: String) -> ConchConfig {
         var config = ConchConfig()
+        var parsedPresets: [String: [TabRecipe]] = [:]
+        var sawAnyPresetSection = false
         var currentPresetName: String?
         var currentTab: PartialPresetTab?
 
         func flushPresetTab() {
             if let presetName = currentPresetName, let tab = currentTab?.resolved() {
-                config.presets[presetName, default: []].append(tab)
+                parsedPresets[presetName, default: []].append(tab)
             }
             currentTab = nil
         }
@@ -94,6 +96,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             if trimmed.hasPrefix("[") {
                 flushPresetTab()
                 if let presetName = parsePresetTabsHeader(trimmed) {
+                    sawAnyPresetSection = true
                     currentPresetName = presetName
                     currentTab = PartialPresetTab()
                 } else {
@@ -133,6 +136,9 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         }
 
         flushPresetTab()
+        if sawAnyPresetSection {
+            config.presets = parsedPresets
+        }
         return config
     }
 
@@ -147,14 +153,32 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
             """
 
-        for presetName in presets.keys.sorted() {
-            guard let tabs = presets[presetName], !tabs.isEmpty else { continue }
-            for tab in tabs {
-                output += "\n[[presets.\(presetName).tabs]]\n"
-                output += "name = \(TOMLLite.quote(tab.name))\n"
-                output += "kind = \(TOMLLite.quote(tab.kind.rawValue))\n"
-                if let cmd = tab.cmd, !cmd.isEmpty {
-                    output += "cmd = \(TOMLLite.quote(cmd))\n"
+        var orderedPresetNames: [String] = []
+        if presets["default"]?.isEmpty == false {
+            orderedPresetNames.append("default")
+        }
+        for name in presets.keys.sorted() where name != "default" {
+            if presets[name]?.isEmpty == false {
+                orderedPresetNames.append(name)
+            }
+        }
+
+        if !orderedPresetNames.isEmpty {
+            output += "\n# Tab presets for `conch spawn` and `conch spawn <name>`\n"
+            var isFirstBlock = true
+            for presetName in orderedPresetNames {
+                guard let tabs = presets[presetName], !tabs.isEmpty else { continue }
+                for tab in tabs {
+                    if !isFirstBlock {
+                        output += "\n"
+                    }
+                    isFirstBlock = false
+                    output += "[[presets.\(presetName).tabs]]\n"
+                    output += "name = \(TOMLLite.quote(tab.name))\n"
+                    output += "kind = \(TOMLLite.quote(tab.kind.rawValue))\n"
+                    if let cmd = tab.cmd, !cmd.isEmpty {
+                        output += "cmd = \(TOMLLite.quote(cmd))\n"
+                    }
                 }
             }
         }
@@ -214,6 +238,34 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             return .default
         }
         return parse(contents)
+    }
+
+    static func loadOrMaterialize(from url: URL = defaultURL) -> ConchConfig {
+        guard FileManager.default.fileExists(atPath: url.path) else {
+            try? ConchConfig.default.save(to: url)
+            return .default
+        }
+        guard let data = try? Data(contentsOf: url),
+            let contents = String(data: data, encoding: .utf8)
+        else {
+            return .default
+        }
+        let parsed = parse(contents)
+        if !hasPresetSectionHeader(in: contents) {
+            try? parsed.save(to: url)
+        }
+        return parsed
+    }
+
+    private static func hasPresetSectionHeader(in toml: String) -> Bool {
+        for rawLine in toml.split(whereSeparator: \.isNewline) {
+            let trimmed = TOMLLite.stripComment(String(rawLine))
+                .trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("[presets.") || trimmed.hasPrefix("[[presets.") {
+                return true
+            }
+        }
+        return false
     }
 
     func save(to url: URL = ConchConfig.defaultURL) throws {

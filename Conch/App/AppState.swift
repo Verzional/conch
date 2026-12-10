@@ -69,7 +69,7 @@ final class AppState {
         self.userDefaults = userDefaults
         self.configURL = configURL
         self.sessionStore = SQLiteSessionStore(databaseURL: databaseURL)
-        self.config = ConchConfig.load(from: configURL)
+        self.config = ConchConfig.loadOrMaterialize(from: configURL)
         if loadPersistedWorkspaces {
             restoreWorkspaces(from: databaseURL)
         }
@@ -285,8 +285,9 @@ final class AppState {
         )
     }
 
-    /// Awaits any in-flight asynchronous SQLite session save (used by tests and clean shutdown).
+    /// Awaits any in-flight asynchronous SQLite/config saves (used by tests and clean shutdown).
     func flushPersistence() async {
+        await configSaveTask?.value
         await sessionSaveTask?.value
     }
 

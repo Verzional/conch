@@ -114,14 +114,134 @@ struct ConchConfigTests {
         )
         #expect(parsed.resolvedPreset(named: "missing") == nil)
 
-        // Serialization preserves presets across round-trips.
-        let roundTripped = ConchConfig.parse(parsed.serializedTOML())
+        // Serialization emits `default` first with the header comment, then other presets sorted.
+        let serialized = parsed.serializedTOML()
+        #expect(serialized.contains("# Tab presets for `conch spawn` and `conch spawn <name>`"))
+        if let defaultRange = serialized.range(of: "[[presets.default.tabs]]"),
+            let webRange = serialized.range(of: "[[presets.web.tabs]]")
+        {
+            #expect(defaultRange.lowerBound < webRange.lowerBound)
+        } else {
+            Issue.record("Expected both default and web preset blocks in serialized TOML")
+        }
+
+        let roundTripped = ConchConfig.parse(serialized)
         #expect(roundTripped == parsed)
 
-        // Built-in default preset is provided when config defines no `default` preset.
+        // Default config and v0.1.0 configs without `[presets.` inherit `presets["default"]`.
         let emptyPresets = ConchConfig.default
+        #expect(emptyPresets.presets["default"] == ConchConfig.builtInDefaultPreset)
         #expect(emptyPresets.resolvedPreset(named: nil) == ConchConfig.builtInDefaultPreset)
         #expect(emptyPresets.resolvedPreset(named: "default") == ConchConfig.builtInDefaultPreset)
+
+        let legacyV010 = ConchConfig.parse("font_family = \"Menlo\"\nfont_size = 14\n")
+        #expect(legacyV010.presets["default"] == ConchConfig.builtInDefaultPreset)
+    }
+
+    @Test @MainActor func appStateMaterializesDefaultConfigWithPresetsOnStartup() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-materialize-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let suiteName = "conch.materialize.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        #expect(!FileManager.default.fileExists(atPath: configURL.path))
+
+        let state = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true
+        )
+        await state.flushPersistence()
+
+        #expect(FileManager.default.fileExists(atPath: configURL.path))
+        let written = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(written.contains("[[presets.default.tabs]]"))
+        #expect(written.contains("name = \"Agent\""))
+        #expect(written.contains("name = \"Server\""))
+        #expect(written.contains("name = \"Shell\""))
+        #expect(ConchConfig.load(from: configURL) == .default)
+    }
+
+    @Test func loadOrMaterializeCreatesMissingConfigWithDefaultPresets() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-materialize-missing-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("nested/config.toml")
+        #expect(!FileManager.default.fileExists(atPath: configURL.path))
+
+        let loaded = ConchConfig.loadOrMaterialize(from: configURL)
+        #expect(loaded == .default)
+        #expect(FileManager.default.fileExists(atPath: configURL.path))
+
+        let written = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(written.contains("[[presets.default.tabs]]"))
+        #expect(ConchConfig.load(from: configURL) == .default)
+    }
+
+    @Test func loadOrMaterializeBackfillsLegacyConfigWhilePreservingUserKeys() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-materialize-legacy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let legacyTOML = """
+            # Conch global configuration
+            font_family = "JetBrains Mono"
+            font_size = 15
+            theme = "tokyo-night"
+            default_shell = "/opt/homebrew/bin/zsh"
+            external_editor = "cursor"
+            """
+        try legacyTOML.write(to: configURL, atomically: true, encoding: .utf8)
+
+        let loaded = ConchConfig.loadOrMaterialize(from: configURL)
+        #expect(loaded.fontFamily == "JetBrains Mono")
+        #expect(loaded.fontSize == 15)
+        #expect(loaded.theme == .tokyoNight)
+        #expect(loaded.defaultShell == "/opt/homebrew/bin/zsh")
+        #expect(loaded.externalEditor == "cursor")
+        #expect(loaded.presets["default"] == ConchConfig.builtInDefaultPreset)
+
+        let rewritten = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(rewritten.contains("font_family = \"JetBrains Mono\""))
+        #expect(rewritten.contains("theme = \"tokyo-night\""))
+        #expect(rewritten.contains("external_editor = \"cursor\""))
+        #expect(rewritten.contains("[[presets.default.tabs]]"))
+    }
+
+    @Test func loadOrMaterializeDoesNotRewriteConfigWithExistingPresets() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-materialize-existing-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let customTOML = """
+            # Custom user comment that must stay untouched
+            font_family = "Menlo"
+
+            [[presets.web.tabs]]
+            name = "Dev"
+            kind = "server"
+            cmd = "pnpm dev"
+            """
+        try customTOML.write(to: configURL, atomically: true, encoding: .utf8)
+
+        let loaded = ConchConfig.loadOrMaterialize(from: configURL)
+        #expect(loaded.fontFamily == "Menlo")
+        #expect(loaded.presets["web"] == [TabRecipe(name: "Dev", kind: .server, cmd: "pnpm dev")])
+
+        let onDisk = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(onDisk == customTOML)
     }
 }
 
