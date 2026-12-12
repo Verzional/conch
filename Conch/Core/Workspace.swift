@@ -80,4 +80,32 @@ final class Workspace: Identifiable {
         guard tabs.indices.contains(index) else { return }
         activeTabID = tabs[index].id
     }
+
+    @discardableResult
+    func moveTab(fromID sourceID: UUID, toID destinationID: UUID) -> Bool {
+        guard sourceID != destinationID,
+            let sourceIndex = tabs.firstIndex(where: { $0.id == sourceID }),
+            let destinationIndex = tabs.firstIndex(where: { $0.id == destinationID })
+        else {
+            return false
+        }
+        let tab = tabs.remove(at: sourceIndex)
+        tabs.insert(tab, at: destinationIndex)
+        return true
+    }
+
+    @discardableResult
+    func moveActiveTab(offset: Int) -> Bool {
+        guard offset != 0,
+            let activeID = activeTab?.id,
+            let currentIndex = tabs.firstIndex(where: { $0.id == activeID })
+        else {
+            return false
+        }
+        let targetIndex = currentIndex + offset
+        guard tabs.indices.contains(targetIndex) else { return false }
+        let tab = tabs.remove(at: currentIndex)
+        tabs.insert(tab, at: targetIndex)
+        return true
+    }
 }

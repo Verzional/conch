@@ -120,6 +120,35 @@ final class AppState {
         activeWorkspaceID = workspaces[index].id
     }
 
+    func moveWorkspace(fromID sourceID: UUID, toID destinationID: UUID) {
+        guard sourceID != destinationID,
+            let sourceIndex = workspaces.firstIndex(where: { $0.id == sourceID }),
+            let destinationIndex = workspaces.firstIndex(where: { $0.id == destinationID })
+        else {
+            return
+        }
+        let workspace = workspaces.remove(at: sourceIndex)
+        workspaces.insert(workspace, at: destinationIndex)
+        schedulePersistSession()
+    }
+
+    func moveWorkspaces(fromOffsets source: IndexSet, toOffset destination: Int) {
+        let validSource = source.filter { workspaces.indices.contains($0) }
+        guard !validSource.isEmpty else { return }
+        let beforeIDs = workspaces.map(\.id)
+        let moving = validSource.map { workspaces[$0] }
+        let removedBeforeDestination = validSource.filter { $0 < destination }.count
+        for index in validSource.reversed() {
+            workspaces.remove(at: index)
+        }
+        let clampedInsertIndex = max(
+            0, min(destination - removedBeforeDestination, workspaces.count))
+        workspaces.insert(contentsOf: moving, at: clampedInsertIndex)
+        if workspaces.map(\.id) != beforeIDs {
+            schedulePersistSession()
+        }
+    }
+
     func updateConfig(_ newConfig: ConchConfig) {
         var sanitized = newConfig
         sanitized.fontSize = ConchConfig.clampedFontSize(newConfig.fontSize)
@@ -242,6 +271,19 @@ final class AppState {
         let tab = workspace.tabs.remove(at: sourceIndex)
         workspace.tabs.insert(tab, at: destinationIndex)
         schedulePersistSession()
+    }
+
+    func moveTab(fromID sourceID: UUID, toID destinationID: UUID, in workspace: Workspace) {
+        if workspace.moveTab(fromID: sourceID, toID: destinationID) {
+            schedulePersistSession()
+        }
+    }
+
+    func moveActiveTabInActiveWorkspace(offset: Int) {
+        guard let workspace = activeWorkspace else { return }
+        if workspace.moveActiveTab(offset: offset) {
+            schedulePersistSession()
+        }
     }
 
     func updateTabWorkingDirectory(_ directory: URL, for tab: TerminalTab, in workspace: Workspace) {

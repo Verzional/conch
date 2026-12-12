@@ -1,9 +1,18 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 struct WorkspaceSidebar: View {
     let appState: AppState
+
+    @State private var draggingWorkspaceID: UUID?
+    @State private var dropTargetWorkspaceID: UUID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var reorderAnimation: Animation? {
+        reduceMotion ? nil : ConchTheme.tabAnimation
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -35,8 +44,27 @@ struct WorkspaceSidebar: View {
                             workspace: workspace,
                             isActive: workspace.id == appState.activeWorkspace?.id,
                             canRemove: appState.workspaces.count > 1,
+                            isDragging: draggingWorkspaceID == workspace.id,
+                            isDropTarget: dropTargetWorkspaceID == workspace.id
+                                && draggingWorkspaceID != workspace.id,
                             onSelect: { appState.activeWorkspaceID = workspace.id },
                             onRemove: { appState.removeWorkspace(id: workspace.id) }
+                        )
+                        .onDrag {
+                            draggingWorkspaceID = workspace.id
+                            return NSItemProvider(object: workspace.id.uuidString as NSString)
+                        }
+                        .onDrop(
+                            of: [.text],
+                            delegate: WorkspaceRowDropDelegate(
+                                targetID: workspace.id,
+                                draggingID: $draggingWorkspaceID,
+                                dropTargetID: $dropTargetWorkspaceID,
+                                animation: reorderAnimation,
+                                onMove: { sourceID, destinationID in
+                                    appState.moveWorkspace(fromID: sourceID, toID: destinationID)
+                                }
+                            )
                         )
                     }
                 }
@@ -69,6 +97,8 @@ private struct WorkspaceRow: View {
     let workspace: Workspace
     let isActive: Bool
     let canRemove: Bool
+    let isDragging: Bool
+    let isDropTarget: Bool
     let onSelect: () -> Void
     let onRemove: () -> Void
 
@@ -136,6 +166,13 @@ private struct WorkspaceRow: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(rowBackground)
             )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(
+                        isDropTarget ? ConchTheme.hairlineElevated : .clear,
+                        lineWidth: 1
+                    )
+            )
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -159,5 +196,38 @@ private struct WorkspaceRow: View {
     private var rowBackground: Color {
         if isActive { return ConchTheme.activeRow }
         return isHovered ? ConchTheme.hoverRow : .clear
+    }
+}
+
+@MainActor
+private struct WorkspaceRowDropDelegate: DropDelegate {
+    let targetID: UUID
+    @Binding var draggingID: UUID?
+    @Binding var dropTargetID: UUID?
+    let animation: Animation?
+    let onMove: (UUID, UUID) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let sourceID = draggingID, sourceID != targetID else { return }
+        dropTargetID = targetID
+        withAnimation(animation) {
+            onMove(sourceID, targetID)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropTargetID == targetID {
+            dropTargetID = nil
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingID = nil
+        dropTargetID = nil
+        return true
     }
 }

@@ -230,4 +230,108 @@ struct AppStateWorkspaceTests {
         #expect(state.config.fontSize == 32)
         #expect(state.config.theme == .tokyoNight)
     }
+
+    @Test func workspaceReorderingPersistsOrderAcrossReload() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let alphaDir = root.appendingPathComponent("alpha", isDirectory: true)
+        let betaDir = root.appendingPathComponent("beta", isDirectory: true)
+        let gammaDir = root.appendingPathComponent("gamma", isDirectory: true)
+        for dir in [alphaDir, betaDir, gammaDir] {
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let configURL = root.appendingPathComponent("config.toml")
+        let suite = "conch.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let state = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: false
+        )
+        let alpha = state.addWorkspace(url: alphaDir)
+        let beta = state.addWorkspace(url: betaDir)
+        let gamma = state.addWorkspace(url: gammaDir)
+
+        state.moveWorkspace(fromID: gamma.id, toID: alpha.id)
+        #expect(state.workspaces.map(\.id) == [gamma.id, alpha.id, beta.id])
+
+        // Moving via IndexSet (move beta from index 2 to index 1)
+        state.moveWorkspaces(fromOffsets: IndexSet(integer: 2), toOffset: 1)
+        #expect(state.workspaces.map(\.id) == [gamma.id, beta.id, alpha.id])
+
+        await state.flushPersistence()
+
+        let reloaded = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true
+        )
+        #expect(reloaded.workspaces.map(\.id) == [gamma.id, beta.id, alpha.id])
+    }
+
+    @Test func tabReorderingNudgingAndRenamePersistToSQLite() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let projectDir = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let configURL = root.appendingPathComponent("config.toml")
+        let suite = "conch.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let state = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: false
+        )
+        let workspace = state.addWorkspace(url: projectDir)
+        let first = workspace.tabs[0]
+        let second = state.addTab(to: workspace, name: "API", kind: .server)
+        let third = state.addTab(to: workspace, name: "Worker", kind: .shell)
+
+        // Active tab is `third` at index 2. Nudging right at right edge is a no-op.
+        state.moveActiveTabInActiveWorkspace(offset: 1)
+        #expect(workspace.tabs.map(\.id) == [first.id, second.id, third.id])
+
+        // Nudge active tab left twice -> index 0; further left nudge is bounds-safe no-op.
+        state.moveActiveTabInActiveWorkspace(offset: -1)
+        #expect(workspace.tabs.map(\.id) == [first.id, third.id, second.id])
+        state.moveActiveTabInActiveWorkspace(offset: -1)
+        #expect(workspace.tabs.map(\.id) == [third.id, first.id, second.id])
+        state.moveActiveTabInActiveWorkspace(offset: -1)
+        #expect(workspace.tabs.map(\.id) == [third.id, first.id, second.id])
+
+        // Reorder by ID: move `second` to `third`'s slot.
+        state.moveTab(fromID: second.id, toID: third.id, in: workspace)
+        #expect(workspace.tabs.map(\.id) == [second.id, third.id, first.id])
+
+        // Rename tab trims whitespace and ignores blank names.
+        state.renameTab(id: second.id, to: "   ", in: workspace)
+        #expect(second.name == "API")
+        state.renameTab(id: second.id, to: "  Backend  ", in: workspace)
+        #expect(second.name == "Backend")
+
+        await state.flushPersistence()
+
+        let reloaded = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true
+        )
+        let restoredWorkspace = try #require(reloaded.workspaces.first)
+        #expect(restoredWorkspace.tabs.map(\.id) == [second.id, third.id, first.id])
+        #expect(restoredWorkspace.tabs.first?.name == "Backend")
+    }
 }

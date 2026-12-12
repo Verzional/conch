@@ -75,6 +75,18 @@ struct ConchApp: App {
             }
 
             CommandMenu("Tabs") {
+                Button("Move Tab Left") {
+                    appState.moveActiveTabInActiveWorkspace(offset: -1)
+                }
+                .keyboardShortcut(.leftArrow, modifiers: [.command, .shift])
+
+                Button("Move Tab Right") {
+                    appState.moveActiveTabInActiveWorkspace(offset: 1)
+                }
+                .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
+
+                Divider()
+
                 ForEach(1...9, id: \.self) { index in
                     Button("Select Tab \(index)") {
                         appState.selectTabInActiveWorkspace(at: index)

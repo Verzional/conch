@@ -1,4 +1,6 @@
+import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 @MainActor
 struct TabBarView: View {
@@ -21,7 +23,13 @@ struct TabBarView: View {
                         availableWidth: proxy.size.width,
                         onAddTab: { appState.addTab(to: workspace) },
                         onSelectTab: { tabID in appState.selectTab(id: tabID, in: workspace) },
-                        onCloseTab: { tabID in appState.closeTab(id: tabID, in: workspace) }
+                        onCloseTab: { tabID in appState.closeTab(id: tabID, in: workspace) },
+                        onMoveTab: { sourceID, destinationID in
+                            appState.moveTab(fromID: sourceID, toID: destinationID, in: workspace)
+                        },
+                        onRenameTab: { tabID, newName in
+                            appState.renameTab(id: tabID, to: newName, in: workspace)
+                        }
                     )
                     .id(workspace.id)
                     .frame(
@@ -55,9 +63,14 @@ private struct TabStrip: View {
     let onAddTab: () -> Void
     let onSelectTab: (UUID) -> Void
     let onCloseTab: (UUID) -> Void
+    let onMoveTab: (UUID, UUID) -> Void
+    let onRenameTab: (UUID, String) -> Void
 
     @Namespace private var activeTabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var draggingTabID: UUID?
+    @State private var dropTargetTabID: UUID?
+    @State private var editingTabID: UUID?
 
     private var tabAnimation: Animation? {
         reduceMotion ? nil : ConchTheme.tabAnimation
@@ -109,6 +122,7 @@ private struct TabStrip: View {
 
     private func tabPills(layout: TabBarLayout, activeTabID: UUID?) -> some View {
         ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in
+            let isEditing = editingTabID == tab.id
             TabPillView(
                 tab: tab,
                 index: index,
@@ -117,10 +131,47 @@ private struct TabStrip: View {
                 showShortcutHint: layout.showShortcutHints,
                 maxWidth: layout.tabMaxWidth,
                 activeTabNamespace: activeTabNamespace,
+                isEditing: isEditing,
+                isDragging: draggingTabID == tab.id,
+                isDropTarget: dropTargetTabID == tab.id && draggingTabID != tab.id,
                 onSelect: { onSelectTab(tab.id) },
-                onClose: { onCloseTab(tab.id) }
+                onClose: {
+                    if editingTabID == tab.id {
+                        editingTabID = nil
+                    }
+                    onCloseTab(tab.id)
+                },
+                onBeginRename: { editingTabID = tab.id },
+                onCommitRename: { newName in
+                    onRenameTab(tab.id, newName)
+                    if editingTabID == tab.id {
+                        editingTabID = nil
+                    }
+                },
+                onCancelRename: {
+                    if editingTabID == tab.id {
+                        editingTabID = nil
+                    }
+                }
             )
             .id(tab.id)
+            .onDrag {
+                guard editingTabID == nil else {
+                    return NSItemProvider()
+                }
+                draggingTabID = tab.id
+                return NSItemProvider(object: tab.id.uuidString as NSString)
+            }
+            .onDrop(
+                of: [.text],
+                delegate: TabPillDropDelegate(
+                    targetID: tab.id,
+                    draggingID: $draggingTabID,
+                    dropTargetID: $dropTargetTabID,
+                    animation: tabAnimation,
+                    onMove: onMoveTab
+                )
+            )
             .transition(
                 .asymmetric(
                     insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .leading)),
@@ -152,10 +203,19 @@ private struct TabPillView: View {
     let showShortcutHint: Bool
     let maxWidth: CGFloat
     let activeTabNamespace: Namespace.ID
+    let isEditing: Bool
+    let isDragging: Bool
+    let isDropTarget: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
+    let onBeginRename: () -> Void
+    let onCommitRename: (String) -> Void
+    let onCancelRename: () -> Void
 
     @State private var isHovered = false
+    @State private var renameDraft = ""
+    @State private var lastTapTimestamp: TimeInterval?
+    @FocusState private var isRenameFieldFocused: Bool
 
     private var iconColor: Color {
         if tab.hasError { return ConchTheme.errorRose }
@@ -163,11 +223,11 @@ private struct TabPillView: View {
     }
 
     private var showsClose: Bool {
-        canClose && isHovered
+        !isEditing && canClose && isHovered
     }
 
     private var showsHint: Bool {
-        !showsClose && showShortcutHint && index < 9
+        !isEditing && !showsClose && showShortcutHint && index < 9
     }
 
     var body: some View {
@@ -177,20 +237,39 @@ private struct TabPillView: View {
                 .foregroundStyle(iconColor)
                 .frame(width: 14)
 
-            Text(tab.name)
-                .font(
-                    .system(size: 11.5, weight: isActive ? .medium : .regular, design: .monospaced)
-                )
-                .foregroundStyle(isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
+            if isEditing {
+                TextField("", text: $renameDraft)
+                    .textFieldStyle(.plain)
+                    .font(
+                        .system(
+                            size: 11.5, weight: isActive ? .medium : .regular, design: .monospaced)
+                    )
+                    .foregroundStyle(ConchTheme.textPrimary)
+                    .focused($isRenameFieldFocused)
+                    .onSubmit(commitRename)
+                    .onExitCommand(perform: cancelRename)
+                    .onChange(of: isRenameFieldFocused) { wasFocused, nowFocused in
+                        if wasFocused && !nowFocused && isEditing {
+                            commitRename()
+                        }
+                    }
+            } else {
+                Text(tab.name)
+                    .font(
+                        .system(
+                            size: 11.5, weight: isActive ? .medium : .regular, design: .monospaced)
+                    )
+                    .foregroundStyle(isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
 
-            Spacer(minLength: 6)
+                Spacer(minLength: 6)
 
-            if showsClose {
-                closeButton
-            } else if showsHint {
-                shortcutHint
+                if showsClose {
+                    closeButton
+                } else if showsHint {
+                    shortcutHint
+                }
             }
         }
         .padding(.leading, 9)
@@ -213,15 +292,62 @@ private struct TabPillView: View {
                 }
             }
         }
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(
+                    isDropTarget || isEditing ? ConchTheme.hairlineElevated : .clear,
+                    lineWidth: 1
+                )
+        )
         .contentShape(Rectangle())
-        .onTapGesture(perform: onSelect)
+        .onTapGesture {
+            guard !isEditing else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            if isActive, let lastTap = lastTapTimestamp,
+                now - lastTap <= NSEvent.doubleClickInterval
+            {
+                lastTapTimestamp = nil
+                onBeginRename()
+            } else {
+                lastTapTimestamp = now
+                if !isActive {
+                    onSelect()
+                }
+            }
+        }
         .onHover { isHovered = $0 }
+        .onChange(of: isEditing) { _, nowEditing in
+            if nowEditing {
+                renameDraft = tab.name
+                Task { @MainActor in
+                    isRenameFieldFocused = true
+                }
+            } else {
+                isRenameFieldFocused = false
+            }
+        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
         .contextMenu {
+            Button("Rename Tab", action: onBeginRename)
+            Divider()
             Button("Close Tab", action: onClose)
                 .disabled(!canClose)
         }
+    }
+
+    private func commitRename() {
+        let trimmed = renameDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            onCancelRename()
+        } else {
+            onCommitRename(trimmed)
+        }
+    }
+
+    private func cancelRename() {
+        renameDraft = tab.name
+        onCancelRename()
     }
 
     private var shortcutHint: some View {
@@ -239,6 +365,39 @@ private struct TabPillView: View {
     private var closeButton: some View {
         CloseGlyphButton(action: onClose)
             .frame(minWidth: 22, alignment: .trailing)
+    }
+}
+
+@MainActor
+private struct TabPillDropDelegate: DropDelegate {
+    let targetID: UUID
+    @Binding var draggingID: UUID?
+    @Binding var dropTargetID: UUID?
+    let animation: Animation?
+    let onMove: (UUID, UUID) -> Void
+
+    func dropEntered(info: DropInfo) {
+        guard let sourceID = draggingID, sourceID != targetID else { return }
+        dropTargetID = targetID
+        withAnimation(animation) {
+            onMove(sourceID, targetID)
+        }
+    }
+
+    func dropUpdated(info: DropInfo) -> DropProposal? {
+        DropProposal(operation: .move)
+    }
+
+    func dropExited(info: DropInfo) {
+        if dropTargetID == targetID {
+            dropTargetID = nil
+        }
+    }
+
+    func performDrop(info: DropInfo) -> Bool {
+        draggingID = nil
+        dropTargetID = nil
+        return true
     }
 }
 
