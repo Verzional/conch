@@ -17,7 +17,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
   - **Calm Monochrome:** Deep charcoal canvas, hairline borders, zero gratuitous color. Color is reserved strictly for errors (muted rose) and git diff deltas (muted green/red).
   - **Zero Chrome Bloat:** No app title text, no sidebar footer, no redundant badges, no visible tab scrollbars.
   - **Keyboard-First:** Every workspace, tab, drawer, and copy action is reachable without leaving the keyboard.
-  - **Minimal Config:** Works out of the box with automatic state persistence; optional lightweight TOML for preferences and per-repo tab recipes.
+  - **Minimal Config:** Works out of the box with automatic SQLite session persistence; lightweight global TOML (`~/.config/conch/config.toml`) for preferences and named `conch spawn` tab presets.
 
 ---
 
@@ -42,7 +42,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - Unified **32pt** top header strip extending behind the macOS traffic lights.
 - Single persistent sidebar toggle button (`sidebar.left`) anchored in the top-leading overlay:
   - **Expanded:** Aligned directly above the `+` button (`sidebarWidth - 14 - 24`).
-  - **Collapsed (Windowed):** Glides smoothly to `76pt` (beside the green traffic light).
+  - **Collapsed (Windowed):** Glides smoothly to `80pt` (beside the green traffic light, with a subtle vertical divider).
   - **Collapsed (Full Screen):** Glides smoothly to `10pt` (far-left edge, since traffic lights hide).
 
 ### 3.3 Workspace Sidebar (Left, 224pt)
@@ -53,14 +53,15 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - **Workspace Rows:**
   - **Line 1:** Monochrome folder icon + directory name (`lastPathComponent`). No status dots, no green folders, no left accent bars. Tint the folder icon muted rose **only** when a tab inside that workspace has an error.
   - **Line 2 (Git repositories only):** Muted branch (`⎇ main`) on the left + line diff delta (`+18 -6`) on the right. Omit Line 2 completely with zero empty gap for non-Git directories.
-  - **Context Menu:** _Reveal in Finder_, _Remove Workspace_ (disabled when only 1 workspace remains).
+  - **Reordering & Context Menu:** Drag-to-reorder workspace rows (persisted in SQLite). Context menu: _Reveal in Finder_, _Remove Workspace_ (disabled when only 1 workspace remains).
 
 ### 3.4 Horizontal Tab Bar (Top, 32pt, Scoped to Active Workspace)
 
 - Switching workspaces swaps the visible tab bar while keeping all background tabs and PTYs alive.
-- **Collapsed Sidebar Clearance:** Shifts cleanly right of the traffic lights + `[|` button (`108pt` windowed, `42pt` full screen).
+- **Collapsed Sidebar Clearance:** Shifts cleanly right of the traffic lights + `[|` button (`120pt` windowed, `50pt` full screen).
 - **Shrinking Tabs:**
   - Tabs expand up to `max-width: 170pt` and shrink down to `min-width: 84pt` as space tightens, with icon + title on the left, `⌘1–9` / hover `×` flush on the right, and the `+` button tucked immediately after the last tab.
+  - **Reordering & Renaming:** Drag-to-reorder directly on tab pills (leaving empty header space free for window dragging), nudge active tab with `⌘⇧←` / `⌘⇧→`, and rename any tab inline via double-click or the _Rename Tab_ context menu item.
   - **Zero visible scrollbar.** When space gets tight, hide `⌘1–9` hint labels first to preserve tab names (shortcuts remain active). Only if tabs overflow `min-width`, allow silent horizontal scrolling with a subtle right-edge fade mask.
   - Monochrome tab icons (`sparkles` for Agent, `server.rack` for Server, `terminal` for Shell); tint muted rose **only** on error.
 - **Far Right Diff Pill:**
@@ -107,23 +108,24 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 ---
 
-## 5. Configuration Model
+## 5. Configuration & Persistence Model
 
-- **Automatic State Persistence:** Open workspace paths and active selections persist automatically via `UserDefaults` / local state.
-- **Global Config (`~/.config/conch/config.toml`):** Strictly minimal—font family/size, theme preset (Ghostty Dark, Catppuccin Mocha, Tokyo Night), default shell, and preferred external editor. Editable via `⌘,` Settings sheet.
-- **Optional Workspace Recipe (`.conch.toml` in repo root):** Auto-spawns a project's default tabs when opened:
+- **Automatic SQLite Session Persistence (`~/Library/Application Support/Conch/conch.sqlite`):** Workspaces, workspace order, tabs (name, kind, initial command, last working directory, sort order), active selections, and per-tab/workspace command history persist automatically via `SQLiteSessionStore` (WAL mode, off `@MainActor`).
+- **Global Config (`~/.config/conch/config.toml`):** Auto-materialized on first launch—font family/size, theme preset (Ghostty Dark, Catppuccin Mocha, Tokyo Night), default shell, preferred external editor, and named tab presets (`[[presets.<name>.tabs]]`). Editable via `⌘,` Settings sheet or any text editor.
+- **Named Tab Presets & `conch spawn [preset]`:** Per-repo `.conch.toml` is retired in favor of global presets in `~/.config/conch/config.toml`. Running `conch spawn` (or `conch spawn <name>`) in a Shell tab live-reloads `config.toml` and spawns the preset's tabs into the active workspace:
   ```toml
-  [[tabs]]
+  # Tab presets for `conch spawn` and `conch spawn <name>`
+  [[presets.default.tabs]]
   name = "Agent"
   kind = "agent"
   cmd = "antigravity"
 
-  [[tabs]]
+  [[presets.default.tabs]]
   name = "Server"
   kind = "server"
   cmd = "pnpm dev"
 
-  [[tabs]]
+  [[presets.default.tabs]]
   name = "Shell"
   kind = "shell"
   ```
@@ -136,6 +138,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 | :------------ | :------------------------------------------------- |
 | `⌘T` / `⌘W`   | New tab / Close active tab                         |
 | `⌘1` – `⌘9`   | Switch to tab 1–9 in active workspace              |
+| `⌘⇧←` / `⌘⇧→` | Move active tab left / right                       |
 | `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9                            |
 | `⌘K`          | Workspace Quick Switcher                           |
 | `⌘B`          | Toggle Workspace Sidebar                           |
@@ -152,5 +155,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - **Phase 0 (Completed):** Swift 6 + `libghostty-spm` (2.2.20) live PTY, `@Observable` core models, persistent multi-workspace `TerminalHostView`, animated `WorkspaceSidebar` with full-screen-aware toggle, VSA folder structure.
 - **Phase 1 (Completed):** Shrinking `TabBarView` + keyboard shortcuts (`⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`/`⌘K`/`⌘,`), `.conch.toml` & `~/.config/conch/config.toml` + `SettingsView`, `ConchTerminalView` host-shortcut routing.
 - **Phase 2 (Completed):** `Cmd + Click` link/file resolution (`LinkResolver`) + calm `⌘`-hold affordance + `⌘⇧C` OSC 133 block copy (`TerminalBlockExtractor`).
-- **Phase 3 (Next):** Warp-style native bottom input bar + upward-anchored autocomplete popover.
-- **Phase 4–5:** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`), `± N` unstaged popover, and Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.
+- **Phase 3 (Completed):** Warp-style multi-line native bottom input bar (`<<EOF` continuation) + upward-anchored autocomplete popover (`CompletionEngine`, bundled specs, zsh history, live `pwd`).
+- **v0.2.0 Foundations (Completed):** `SQLiteSessionStore` persistence, global `~/.config/conch/config.toml` `[presets.<name>]` + `conch spawn [preset]`, workspace & tab drag/keyboard reordering, and inline tab renaming.
+- **Phase 4 (Next):** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`) and `± N` unstaged changes popover (`⌘⇧D`).
+- **Phase 5:** Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.

@@ -43,12 +43,14 @@ Conch/                                  # Outer Git repository root
     │   ├── ConchApp.swift              # @main, ConchAppDelegate, menu bar commands & shortcuts
     │   ├── AppState.swift              # @Observable root state & workspace persistence
     │   └── ContentView.swift           # Root HStack (sidebar drawer + header + TerminalHostView + overlays)
-    ├── Core/                           # Shared @Observable domain models referenced across slices
-    │   ├── Workspace.swift             # Folder URL, tabs, git branch/diff stats
+    ├── Core/                           # Shared @Observable domain models & persistence
+    │   ├── Workspace.swift             # Folder URL, tabs, reorder helpers, git branch/diff stats
     │   ├── TerminalTab.swift           # Tab metadata + owned TerminalViewState
-    │   └── ConchConfig.swift           # ~/.config/conch/config.toml & .conch.toml schemas
+    │   ├── ConchConfig.swift           # ~/.config/conch/config.toml & global [presets.<name>] schemas
+    │   └── SQLiteSessionStore.swift    # Off-MainActor SQLite (WAL) store for workspaces, tabs & history
     ├── Resources/
-    │   └── ShellIntegration/           # Bundled zero-config zsh bootstrap & OSC 133/7 hooks
+    │   ├── ShellIntegration/           # Bundled zero-config zsh bootstrap & OSC 133/7 hooks
+    │   └── AutocompleteSpecs/          # Curated withfig-style JSON specs (git, pnpm, go, cargo, docker, gh, antigravity)
     ├── Features/                       # Vertical slices (views + slice-local services/helpers)
     │   ├── Terminal/                   # Sole boundary touching GhosttyTerminal & ObservableObject
     │   │   ├── TerminalHostView.swift  # Persistent ZStack mounting all workspaces & tabs
@@ -62,20 +64,21 @@ Conch/                                  # Outer Git repository root
     │   │   ├── TerminalConfigAdapter.swift # Theme/font mapping to Ghostty & AppKit/SwiftUI
     │   │   └── LinkResolver.swift      # OSC 8 + Cmd+Click URL & file:line resolution
     │   ├── Workspaces/
-    │   │   ├── WorkspaceSidebar.swift  # Sidebar UI, NSOpenPanel picker, context menu
+    │   │   ├── WorkspaceSidebar.swift  # Sidebar UI, drag-to-reorder, NSOpenPanel picker, context menu
     │   │   ├── WorkspaceQuickSwitcher.swift # Centered ⌘K workspace switcher
-    │   │   └── WorkspaceWatcher.swift  # (Planned) FSEvents + background git status/diff actor
+    │   │   └── WorkspaceWatcher.swift  # (Planned - Phase 4) FSEvents + background git status/diff actor
     │   ├── Tabs/
-    │   │   ├── TabBarView.swift        # Shrinking tabs, + button, ± N diff pill & popover
+    │   │   ├── TabBarView.swift        # Shrinking tabs, drag-to-reorder, inline rename, + button, ± N pill
     │   │   └── TabBarLayout.swift      # Pure tab-width & overflow layout calculator
     │   ├── DiffDrawer/                 # (Planned - Phase 5)
     │   │   ├── MiniEditorDrawer.swift  # Floating ZStack WKWebView overlay
     │   │   └── EditorWebBridge.swift   # Typed WKScriptMessageHandler (openDiff, save, revert, stage)
     │   ├── Settings/
     │   │   └── SettingsView.swift      # Minimal ⌘, settings sheet
-    │   └── Autocomplete/               # (Planned - Phase 3)
-    │       ├── AutocompletePanel.swift # Borderless non-activating NSPanel
-    │       └── CompletionEngine.swift  # zsh history + live pwd + withfig JSON specs
+    │   └── Autocomplete/
+    │       ├── AutocompletePopover.swift # Upward-anchored SwiftUI autocomplete popover
+    │       ├── CompletionModels.swift  # Shell-aware CommandTokenizer & completion item types
+    │       └── CompletionEngine.swift  # Off-MainActor zsh history + live pwd + bundled JSON specs actor
     ├── Components/                     # Shared UI primitives used by 2+ slices
     │   ├── ConchTheme.swift            # Color tokens, dimensions, shared sidebarAnimation curve
     │   └── IconButton.swift            # Shared 24x24 hoverable SF Symbol button
@@ -99,7 +102,7 @@ Conch/                                  # Outer Git repository root
 
 - `TerminalHostView` iterates over **all** `appState.workspaces` and **all** `workspace.tabs` inside a single `ZStack`—never `ForEach(activeWorkspace.tabs)`.
 - Inactive tabs remain mounted with `.opacity(0)` and `.allowsHitTesting(false)`, and `TerminalLeafView` sets `state.isSurfaceVisible = false` so Ghostty pauses Metal rendering while keeping the underlying PTY, scrollback, and running processes alive.
-- `TerminalSurfaceOptions` uses `.backend = .exec`, `workingDirectory = workspace.rootURL.path`, `waitAfterCommand = true` (when `initialCommand != nil`), and `resizeThrottleMilliseconds = 40` to prevent `SIGWINCH` storms during the 220ms sidebar slide animation.
+- `TerminalSurfaceOptions` uses `.backend = .exec`, `workingDirectory = tab.lastWorkingDirectory ?? workspace.rootURL.path`, `waitAfterCommand = nil` (preset commands chain `; exec <shell> -l` so tabs stay alive in an interactive shell on exit/failure), and `resizeThrottleMilliseconds = 40` to prevent `SIGWINCH` storms during the 220ms sidebar slide animation.
 - `ConchAppDelegate.applicationWillTerminate` calls `TerminalFileStaging.removeAllFiles()` to clean up temporary paste/drop files.
 
 ### 4.2 `@Observable` vs. `ObservableObject` Boundary
@@ -140,7 +143,8 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 |   ✅   |   3.5   | `refactor(structure)` | Adopted VSA layout (`App/`, `Core/`, `Features/`, `Components/`, `Utilities/`) & extracted `IconButton`    |
 |   ✅   | Phase 1 | `feat(tabs/config)`   | `TabBarView`, `TabBarLayout`, `ConchConfig`, `SettingsView`, `WorkspaceQuickSwitcher`, `ConchTerminalView` |
 |   ✅   | Phase 2  | `feat(links)`         | `onOpenURL` + `Cmd + Click` resolution + `⌘⇧C` OSC 133 block copy                                          |
-|   ✅   | Phase 3A | `feat(terminal)`      | Docked `TerminalInputBar`, bundled zsh integration, 150ms PTY handoff & per-tab boot veil                  |
-|   🔜   | Phase 3B | `feat(autocomplete)`  | `CompletionEngine` + upward-anchored `AutocompletePanel` popover                                           |
+|   ✅   | Phase 3A | `feat(terminal)`      | Docked multi-line `TerminalInputBar`, bundled zsh integration, 150ms PTY handoff & per-tab boot veil       |
+|   ✅   | Phase 3B | `feat(autocomplete)`  | `CompletionEngine`, `CommandTokenizer`, curated JSON specs & upward `AutocompletePopover`                  |
+|   ✅   |  v0.2.0  | `feat(persistence/ui)`| `SQLiteSessionStore`, global `[presets.<name>]` + `conch spawn`, workspace/tab reorder & inline tab rename |
 |   🔜   | Phase 4  | `feat(git)`           | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` unstaged changes popover                                    |
 |   🔜   | Phase 5  | `feat(editor)`        | Vite + CodeMirror 6 `mini-editor/` inside floating `WKWebView` `DiffDrawer`                                |

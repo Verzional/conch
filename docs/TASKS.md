@@ -12,8 +12,9 @@
 | **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green  |
 | **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, `.conch.toml`, & `⌘,` Settings work      |
 | **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work          |
-| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `DONE` | 4 / 4 | Native bottom input bar + autocomplete auto-suppress on TUIs       |
-| **Phase 4** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly |
+| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `DONE` | 4 / 4 | Native multi-line bottom input bar + autocomplete auto-suppress on TUIs |
+| **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX  | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
+| **Phase 4** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly      |
 | **Phase 5** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow        |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -109,6 +110,21 @@ Goal: Layer on a dedicated native bottom input bar docked beneath `TerminalSurfa
 - [x] **P3-04 — Upward Autocomplete Popover (`Conch/Features/Autocomplete/AutocompletePopover.swift`)**
   - Build upward-anchored autocomplete popover above the input bar with `↑`/`↓` navigation, `Tab`/`Enter` acceptance, and `Esc` dismissal.
   - **Verify:** Normal shell commands submit cleanly from the bottom input bar while `vim`/`htop`/`antigravity` run in full-screen raw passthrough with zero interference.
+
+---
+
+## v0.2.0: SQLite Persistence, Global Presets & Tab UX (`DONE`)
+
+Goal: Upgrade session persistence from `UserDefaults` to SQLite, retire per-repo `.conch.toml` in favor of global presets + `conch spawn`, and add workspace/tab reordering and inline tab renaming.
+
+- [x] **V2-01 — Off-`@MainActor` SQLite Session Store (`Conch/Core/SQLiteSessionStore.swift`)**
+  - Persist workspaces, sort order, tabs (`name`, `kind`, `initial_command`, `last_cwd`, `sort_order`), active selections, and per-tab/workspace command history in `~/Library/Application Support/Conch/conch.sqlite` (WAL mode) with one-time `UserDefaults` migration.
+
+- [x] **V2-02 — Global Presets & `conch spawn [preset]` (`ConchConfig.swift`, `AppState.swift`, `ConchShellIntegration.swift`)**
+  - Retire per-repo `.conch.toml` auto-spawning; auto-materialize `[[presets.default.tabs]]` in `~/.config/conch/config.toml`, live-reload presets on `conch spawn [preset]`, and chain `; exec <shell> -l` so preset tabs drop into a live shell on exit/failure.
+
+- [x] **V2-03 — Workspace & Tab Reordering + Inline Tab Renaming (`WorkspaceSidebar.swift`, `TabBarView.swift`, `ConchApp.swift`)**
+  - Add drag-to-reorder on sidebar workspace rows and tab pills (preserving `TitlebarDragRegion` on empty header space), `⌘⇧←` / `⌘⇧→` active tab nudging, and inline tab renaming via double-click or context menu, persisted to SQLite.
 
 ---
 
