@@ -121,6 +121,46 @@ struct AppStateWorkspaceTests {
         #expect(workspace.activeTab?.id == webSpawned.first?.id)
     }
 
+    @Test func spawnPresetReloadsEditedConfigFromDiskImmediately() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let project = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let (state, defaults, suite) = makeAppState(root: root)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let workspace = state.addWorkspace(url: project)
+
+        // Simulate external editor updating `~/.config/conch/config.toml` after launch.
+        let editedTOML = """
+            font_family = "SF Mono"
+            font_size = 13
+
+            [[presets.default.tabs]]
+            name = "Agent"
+            kind = "agent"
+            cmd = "agcyolo"
+
+            [[presets.default.tabs]]
+            name = "Server"
+            kind = "server"
+            cmd = "pnpm dev"
+
+            [[presets.default.tabs]]
+            name = "Shell"
+            kind = "shell"
+            """
+        try editedTOML.write(to: configURL, atomically: true, encoding: .utf8)
+
+        let spawned = state.spawnPreset(named: nil, in: workspace)
+        #expect(spawned.map(\.name) == ["Agent", "Server", "Shell"])
+        #expect(spawned.map(\.initialCommand) == ["agcyolo", "pnpm dev", nil])
+        #expect(state.config.resolvedPreset(named: nil)?.first?.cmd == "agcyolo")
+    }
+
     @Test func workspaceWithoutRecipeGetsSingleShell() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

@@ -113,7 +113,7 @@ enum TerminalSurfaceBootstrapper {
             workingDirectory: initialDirectory.path,
             envVars: shellIntegrationEnv,
             command: launchCommand,
-            waitAfterCommand: tab.initialCommand != nil ? true : nil,
+            waitAfterCommand: nil,
             resizeThrottleMilliseconds: 40
         )
     }

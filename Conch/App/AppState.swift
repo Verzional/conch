@@ -164,6 +164,10 @@ final class AppState {
     /// into `workspace`, focuses the first spawned tab, and persists the updated tabs.
     @discardableResult
     func spawnPreset(named presetName: String? = nil, in workspace: Workspace) -> [TerminalTab] {
+        let latestConfig = ConchConfig.load(from: configURL)
+        if latestConfig != config {
+            config = latestConfig
+        }
         guard let recipes = config.resolvedPreset(named: presetName), !recipes.isEmpty else {
             return []
         }

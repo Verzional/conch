@@ -91,8 +91,9 @@ enum ConchShellIntegration {
     /// Returns the launch command for `TerminalSurfaceOptions.command`.
     ///
     /// - When `initialCommand` is non-nil (e.g., `Agent` / `Server` preset tabs), wraps it in
-    ///   `<resolvedShell> -lic <singleQuotedCommand>` so Finder-launched `/Applications/Conch.app`
-    ///   resolves Homebrew, nvm, and pnpm `PATH` entries cleanly.
+    ///   `<resolvedShell> -lic <singleQuoted("<initialCommand>; exec <shellQuoted> -l")>` so
+    ///   Finder-launched `/Applications/Conch.app` resolves Homebrew, nvm, and pnpm `PATH` entries
+    ///   cleanly and hands off to a live interactive login shell when the command exits or fails.
     /// - For `Shell` tabs with no `initialCommand` running `zsh`, launches `<zsh> -l` directly
     ///   so macOS `/usr/bin/login` is bypassed (eliminating the `Last login:` flash) while still
     ///   running login startup (`/etc/zprofile`, `~/.zprofile`, `~/.zshrc`, `~/.zlogin`).
@@ -112,7 +113,8 @@ enum ConchShellIntegration {
             let shellExecutable =
                 effectiveShell.split(whereSeparator: \.isWhitespace).first.map(String.init)
                 ?? "/bin/zsh"
-            return "\(shellExecutable) -lic \(singleQuoted(rawInitial))"
+            let wrappedCommand = "\(rawInitial); exec \(singleQuoted(shellExecutable)) -l"
+            return "\(shellExecutable) -lic \(singleQuoted(wrappedCommand))"
         }
 
         guard tabKind == .shell,

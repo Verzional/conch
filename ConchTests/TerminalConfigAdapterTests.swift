@@ -57,8 +57,14 @@ struct TerminalConfigAdapterTests {
         #expect(tab.terminalState.makePlatformView != nil)
         #expect(tab.terminalState.isSurfaceVisible == true)
         #expect(tab.terminalState.configuration.workingDirectory == firstDir.path)
-        #expect(tab.terminalState.configuration.command?.hasSuffix(" -lic 'pnpm dev'") == true)
-        #expect(tab.terminalState.configuration.waitAfterCommand == true)
+        let expectedCommand = ConchShellIntegration.launchCommand(
+            tabKind: .server,
+            initialCommand: "pnpm dev",
+            defaultShell: config.normalizedDefaultShell
+        )
+        #expect(tab.terminalState.configuration.command == expectedCommand)
+        #expect(tab.terminalState.configuration.command?.contains("pnpm dev; exec ") == true)
+        #expect(tab.terminalState.configuration.waitAfterCommand == nil)
         #expect(tab.terminalState.configuration.resizeThrottleMilliseconds == 40)
 
         // Second call must be a no-op so an already-configured surface is never overwritten.

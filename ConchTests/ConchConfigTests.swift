@@ -243,6 +243,28 @@ struct ConchConfigTests {
         let onDisk = try String(contentsOf: configURL, encoding: .utf8)
         #expect(onDisk == customTOML)
     }
+
+    @Test func parsesCustomizedDefaultPresetCommandWithoutFallingBack() {
+        let toml = """
+            font_family = "SF Mono"
+
+            [[presets.default.tabs]]
+            name = "Agent"
+            kind = "agent"
+            cmd = "agcyolo"
+
+            [[presets.default.tabs]]
+            name = "Shell"
+            kind = "shell"
+            """
+        let parsed = ConchConfig.parse(toml)
+        #expect(
+            parsed.resolvedPreset(named: nil) == [
+                TabRecipe(name: "Agent", kind: .agent, cmd: "agcyolo"),
+                TabRecipe(name: "Shell", kind: .shell, cmd: nil),
+            ]
+        )
+    }
 }
 
 struct WorkspaceRecipeTests {
