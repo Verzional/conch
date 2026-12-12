@@ -77,10 +77,8 @@
         "ENABLE_HARDENED_RUNTIME": "YES",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE": "Info.plist",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
-        "INFOPLIST_KEY_SUEnableAutomaticChecks": "YES",
-        "INFOPLIST_KEY_SUFeedURL": "https://raw.githubusercontent.com/Verzional/conch/main/appcast.xml",
-        "INFOPLIST_KEY_SUPublicEDKey": "iZh/kPSGcm7YBFKNt1jMEWMxuhscNc6c7U83HmzrA2s=",
         "LD_RUNPATH_SEARCH_PATHS": [
           "$(inherited)",
           "@executable_path/../Frameworks",

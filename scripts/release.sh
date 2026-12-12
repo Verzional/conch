@@ -85,7 +85,7 @@ text = re.sub(r'"CURRENT_PROJECT_VERSION":\s*"[^"]+"', f'"CURRENT_PROJECT_VERSIO
 p.write_text(text)
 PY
 
-./scripts/package.sh --timestamp
+NOTARY_PROFILE="${NOTARY_PROFILE:-conch-notary}" ./scripts/package.sh --timestamp
 DMG_SHA256=$(shasum -a 256 Conch.dmg | awk '{print $1}')
 DMG_LEN=$(stat -f%z Conch.dmg)
 PUB_DATE=$(date "+%a, %d %b %Y %H:%M:%S %z")
@@ -177,7 +177,7 @@ cask "conch" do
     strategy :github_latest
   end
 
-  depends_on macos: ">= :sequoia"
+  depends_on macos: :sequoia
 
   app "Conch.app"
 

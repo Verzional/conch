@@ -11,7 +11,7 @@
       <sparkle:version>4</sparkle:version>
       <sparkle:shortVersionString>1.0.1</sparkle:shortVersionString>
       <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
-      <enclosure url="https://github.com/Verzional/conch/releases/download/v1.0.1/Conch.dmg" length="8531297" type="application/octet-stream" sparkle:edSignature="57ITZ03FGyAQbsCg0OrF7pqsr+A0lkrTTIH7pvS/8UDj2sFX9jAg+w65LA8nXLc+5RfHqrOZ8e2wVqfheHYmAg==" />
+      <enclosure url="https://github.com/Verzional/conch/releases/download/v1.0.1/Conch.dmg" length="8533187" type="application/octet-stream" sparkle:edSignature="/SnHoVWvc3RXB2cY0CWOLVG3ZTpWDGCSLFf1pM7qKpx/mkdXNee+gzf8rpUP770gXXcKl0ajKL+82O3tLDAGCQ==" />
     </item>
     <item>
       <title>Conch 1.0.0</title>
