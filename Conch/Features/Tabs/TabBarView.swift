@@ -76,6 +76,11 @@ private struct TabStrip: View {
     @State private var dragStartIndex: Int?
     @State private var dragTranslationX: CGFloat = 0
     @State private var editingTabID: UUID?
+    @State private var hoveredTabIDs: Set<UUID> = []
+
+    private var shouldAllowWindowMove: Bool {
+        hoveredTabIDs.isEmpty && draggedTabID == nil
+    }
 
     private var tabAnimation: Animation? {
         reduceMotion ? nil : ConchTheme.tabAnimation
@@ -128,6 +133,25 @@ private struct TabStrip: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .background {
+            WindowMovabilityBridge(isMovable: shouldAllowWindowMove)
+                .frame(width: 0, height: 0)
+        }
+        .onChange(of: tabIDs) { _, currentIDs in
+            let validIDs = Set(currentIDs)
+            hoveredTabIDs = hoveredTabIDs.intersection(validIDs)
+            if let draggedTabID, !validIDs.contains(draggedTabID) {
+                self.draggedTabID = nil
+                self.dragStartIndex = nil
+                self.dragTranslationX = 0
+            }
+        }
+        .onDisappear {
+            hoveredTabIDs.removeAll()
+            draggedTabID = nil
+            dragStartIndex = nil
+            dragTranslationX = 0
+        }
     }
 
     private func nonOverflowingWidth(layout: TabBarLayout, tabCount: Int) -> CGFloat {
@@ -181,6 +205,13 @@ private struct TabStrip: View {
                 },
                 onDragEnded: {
                     endTabDrag(for: tab)
+                },
+                onTabHoverChange: { hovering in
+                    if hovering {
+                        hoveredTabIDs.insert(tab.id)
+                    } else {
+                        hoveredTabIDs.remove(tab.id)
+                    }
                 }
             )
             .id(tab.id)
@@ -289,6 +320,7 @@ private struct TabPillView: View {
     let onDragStart: () -> Void
     let onDragChanged: (CGFloat) -> Void
     let onDragEnded: () -> Void
+    let onTabHoverChange: (Bool) -> Void
 
     @State private var isPillHovered = false
     @State private var isCloseButtonHovered = false
@@ -431,6 +463,12 @@ private struct TabPillView: View {
                 isRenameFieldFocused = false
             }
         }
+        .onChange(of: isHovered) { _, hovering in
+            onTabHoverChange(hovering)
+        }
+        .onDisappear {
+            onTabHoverChange(false)
+        }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }
@@ -523,6 +561,7 @@ private struct TabPillInteractionView: NSViewRepresentable {
         private var dragStartScreenX: CGFloat?
         private var isDragging = false
         private var hasPushedDragCursor = false
+        private var lastReportedHover = false
 
         override var mouseDownCanMoveWindow: Bool { false }
 
@@ -547,20 +586,26 @@ private struct TabPillInteractionView: NSViewRepresentable {
             }
             let area = NSTrackingArea(
                 rect: .zero,
-                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
                 owner: self,
                 userInfo: nil
             )
             addTrackingArea(area)
             trackingArea = area
+            syncHoverStateWithCurrentMouseLocation()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            syncHoverStateWithCurrentMouseLocation()
         }
 
         override func mouseEntered(with event: NSEvent) {
-            onHoverChange(true)
+            reportHover(true)
         }
 
         override func mouseExited(with event: NSEvent) {
-            onHoverChange(false)
+            reportHover(false)
         }
 
         override func mouseDown(with event: NSEvent) {
@@ -597,10 +642,23 @@ private struct TabPillInteractionView: NSViewRepresentable {
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             if newWindow == nil {
+                reportHover(false)
                 endDragIfNeeded()
                 dragStartScreenX = nil
             }
             super.viewWillMove(toWindow: newWindow)
+        }
+
+        private func syncHoverStateWithCurrentMouseLocation() {
+            guard let window else { return }
+            let localPoint = convert(window.mouseLocationOutsideOfEventStream, from: nil)
+            reportHover(bounds.contains(localPoint))
+        }
+
+        private func reportHover(_ hovering: Bool) {
+            guard hovering != lastReportedHover else { return }
+            lastReportedHover = hovering
+            onHoverChange(hovering)
         }
 
         override func menu(for event: NSEvent) -> NSMenu? {
@@ -656,6 +714,57 @@ private struct TabPillInteractionView: NSViewRepresentable {
                 isDragging = false
                 onDragEnded()
             }
+        }
+    }
+}
+
+@MainActor
+private struct WindowMovabilityBridge: NSViewRepresentable {
+    let isMovable: Bool
+
+    func makeNSView(context: Context) -> BridgeNSView {
+        let view = BridgeNSView()
+        view.desiredMovable = isMovable
+        return view
+    }
+
+    func updateNSView(_ nsView: BridgeNSView, context: Context) {
+        nsView.desiredMovable = isMovable
+        nsView.applyMovability()
+    }
+
+    static func dismantleNSView(_ nsView: BridgeNSView, coordinator: ()) {
+        nsView.restoreWindowMovability()
+    }
+
+    @MainActor
+    final class BridgeNSView: NSView {
+        var desiredMovable = true
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyMovability()
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                restoreWindowMovability()
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        func applyMovability() {
+            guard let window, window.isMovable != desiredMovable else { return }
+            window.isMovable = desiredMovable
+        }
+
+        func restoreWindowMovability() {
+            guard let window, !window.isMovable else { return }
+            window.isMovable = true
         }
     }
 }
