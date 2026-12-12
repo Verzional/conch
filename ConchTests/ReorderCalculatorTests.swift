@@ -147,59 +147,82 @@ struct ReorderCalculatorTests {
         #expect(afterShortSwap.visualOffset == -24)
     }
 
-    @Test func tabReorderLayoutComputesLeftToRightAndRightToLeftOffsetsAndRestingSlot() {
+    @Test func tabReorderLayoutComputesUniformOffsetsClampingAndExactResidual() {
+        let tabWidth: CGFloat = 100
         let spacing: CGFloat = 4
-        let frames = [
-            TabSlotFrame(minX: 0, width: 100),
-            TabSlotFrame(minX: 104, width: 100),
-            TabSlotFrame(minX: 208, width: 100),
-        ]
+        let stride = tabWidth + spacing // 104
 
-        // 1. Left-to-right drag of tab 0 past tab 1's midpoint (mid = 154; dragged live mid = delta + 50).
-        let midStep = TabReorderLayout.compute(
-            frames: frames,
+        // 1. Left-to-right drag of tab 0 past midpoint of tab 1 (`rawDeltaX = 70` -> `70 / 104 = 0.67` -> targetIndex 1).
+        let stepRight = TabReorderLayout.compute(
+            tabCount: 3,
+            startIndex: 0,
+            tabWidth: tabWidth,
             spacing: spacing,
-            draggedStartIndex: 0,
-            rawDeltaX: 110
+            rawDeltaX: 70
         )
-        #expect(midStep.clampedDeltaX == 110)
-        #expect(midStep.targetIndex == 1)
-        #expect(midStep.siblingOffsets == [0, -104, 0])
-        #expect(midStep.restingOffsetX == 104)
+        #expect(stepRight.clampedDeltaX == 70)
+        #expect(stepRight.targetIndex == 1)
+        #expect(stepRight.siblingOffsets == [0, -104, 0])
+        #expect(stepRight.residualOffsetAfterCommit == -34)
+        // Exact visual continuity invariant: newSlotOrigin + residual == oldSlotOrigin + clampedDeltaX
+        #expect(
+            CGFloat(stepRight.targetIndex) * stride + stepRight.residualOffsetAfterCommit
+                == CGFloat(0) * stride + stepRight.clampedDeltaX
+        )
 
-        // 2. Dragging tab 0 far right clamps cleanly at last slot (208) and shifts tabs 1 & 2 left.
+        // 2. Dragging tab 0 far right clamps cleanly at index 2 (`maxDelta = 208`, residual = 0).
         let clampedRight = TabReorderLayout.compute(
-            frames: frames,
+            tabCount: 3,
+            startIndex: 0,
+            tabWidth: tabWidth,
             spacing: spacing,
-            draggedStartIndex: 0,
             rawDeltaX: 500
         )
         #expect(clampedRight.clampedDeltaX == 208)
         #expect(clampedRight.targetIndex == 2)
         #expect(clampedRight.siblingOffsets == [0, -104, -104])
-        #expect(clampedRight.restingOffsetX == 208)
+        #expect(clampedRight.residualOffsetAfterCommit == 0)
 
-        // 3. Right-to-left drag of tab 2 past tab 0's midpoint clamps at -208 and shifts tabs 0 & 1 right.
+        // 3. Right-to-left drag of tab 2 past tab 0 clamps at `-208` and shifts tabs 0 & 1 right.
         let clampedLeft = TabReorderLayout.compute(
-            frames: frames,
+            tabCount: 3,
+            startIndex: 2,
+            tabWidth: tabWidth,
             spacing: spacing,
-            draggedStartIndex: 2,
             rawDeltaX: -400
         )
         #expect(clampedLeft.clampedDeltaX == -208)
         #expect(clampedLeft.targetIndex == 0)
         #expect(clampedLeft.siblingOffsets == [104, 104, 0])
-        #expect(clampedLeft.restingOffsetX == -208)
+        #expect(clampedLeft.residualOffsetAfterCommit == 0)
 
-        // 4. Small drag within own slot keeps targetIndex unchanged and restingOffsetX == 0.
-        let tinyDrag = TabReorderLayout.compute(
-            frames: frames,
+        // 4. Right-to-left partial drag of tab 2 (`rawDeltaX = -80` -> targetIndex 1, residual = +24).
+        let stepLeft = TabReorderLayout.compute(
+            tabCount: 3,
+            startIndex: 2,
+            tabWidth: tabWidth,
             spacing: spacing,
-            draggedStartIndex: 1,
+            rawDeltaX: -80
+        )
+        #expect(stepLeft.clampedDeltaX == -80)
+        #expect(stepLeft.targetIndex == 1)
+        #expect(stepLeft.siblingOffsets == [0, 104, 0])
+        #expect(stepLeft.residualOffsetAfterCommit == 24)
+        #expect(
+            CGFloat(stepLeft.targetIndex) * stride + stepLeft.residualOffsetAfterCommit
+                == CGFloat(2) * stride + stepLeft.clampedDeltaX
+        )
+
+        // 5. Small drag within own slot keeps targetIndex unchanged and residual equals clampedDeltaX.
+        let tinyDrag = TabReorderLayout.compute(
+            tabCount: 3,
+            startIndex: 1,
+            tabWidth: tabWidth,
+            spacing: spacing,
             rawDeltaX: 20
         )
         #expect(tinyDrag.targetIndex == 1)
         #expect(tinyDrag.siblingOffsets == [0, 0, 0])
-        #expect(tinyDrag.restingOffsetX == 0)
+        #expect(tinyDrag.residualOffsetAfterCommit == 20)
     }
 }

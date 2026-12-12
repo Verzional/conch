@@ -76,12 +76,16 @@ struct ConchApp: App {
 
             CommandMenu("Tabs") {
                 Button("Move Tab Left") {
-                    appState.moveActiveTabInActiveWorkspace(offset: -1)
+                    withAnimation(ConchTheme.tabAnimation) {
+                        appState.moveActiveTabInActiveWorkspace(offset: -1)
+                    }
                 }
                 .keyboardShortcut(.leftArrow, modifiers: [.command, .shift])
 
                 Button("Move Tab Right") {
-                    appState.moveActiveTabInActiveWorkspace(offset: 1)
+                    withAnimation(ConchTheme.tabAnimation) {
+                        appState.moveActiveTabInActiveWorkspace(offset: 1)
+                    }
                 }
                 .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
 
