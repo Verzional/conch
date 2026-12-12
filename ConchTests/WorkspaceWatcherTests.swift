@@ -348,4 +348,77 @@ struct WorkspaceWatcherTests {
         #expect(workspace.unstagedFiles.isEmpty)
         #expect(try String(contentsOf: fileURL, encoding: .utf8) == "let a = 1\nlet b = 2\n")
     }
+
+    // MARK: - Unstaged Popover Display & AppState Transitions
+
+    @Test func unstagedFileDisplaySplitsPathsAndMapsStatusBadges() {
+        let rootFile = UnstagedFileDisplay.splitPath("README.md")
+        #expect(rootFile.fileName == "README.md")
+        #expect(rootFile.directoryPath == nil)
+
+        let nestedFile = UnstagedFileDisplay.splitPath("Conch/Features/Tabs/TabBarView.swift")
+        #expect(nestedFile.fileName == "TabBarView.swift")
+        #expect(nestedFile.directoryPath == "Conch/Features/Tabs")
+
+        let rootDir = UnstagedFileDisplay.splitPath("scratch/")
+        #expect(rootDir.fileName == "scratch/")
+        #expect(rootDir.directoryPath == nil)
+
+        let nestedDir = UnstagedFileDisplay.splitPath("docs/drafts/")
+        #expect(nestedDir.fileName == "drafts/")
+        #expect(nestedDir.directoryPath == "docs")
+
+        #expect(UnstagedFileDisplay.statusBadge(for: .modified) == "M")
+        #expect(UnstagedFileDisplay.statusBadge(for: .added) == "A")
+        #expect(UnstagedFileDisplay.statusBadge(for: .deleted) == "D")
+        #expect(UnstagedFileDisplay.statusBadge(for: .renamed) == "R")
+        #expect(UnstagedFileDisplay.statusBadge(for: .untracked) == "?")
+    }
+
+    @Test @MainActor func appStateUnstagedPopoverIsMutuallyExclusiveAndClosesOnWorkspaceSwitch()
+        throws
+    {
+        let root = try makeTempDirectory(prefix: "conch-popover-state")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let ws1Dir = root.appendingPathComponent("one", isDirectory: true)
+        let ws2Dir = root.appendingPathComponent("two", isDirectory: true)
+        try FileManager.default.createDirectory(at: ws1Dir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: ws2Dir, withIntermediateDirectories: true)
+
+        let suiteName = "conch.popover.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let appState = AppState(
+            userDefaults: defaults,
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false
+        )
+        let ws1 = appState.addWorkspace(url: ws1Dir)
+        let ws2 = appState.addWorkspace(url: ws2Dir)
+        appState.activeWorkspaceID = ws1.id
+
+        // Opening Quick Switcher then toggling Unstaged Popover closes Quick Switcher.
+        appState.toggleQuickSwitcher()
+        #expect(appState.isQuickSwitcherOpen)
+        #expect(!appState.isUnstagedPopoverOpen)
+
+        appState.toggleUnstagedPopover()
+        #expect(appState.isUnstagedPopoverOpen)
+        #expect(!appState.isQuickSwitcherOpen)
+
+        // Opening Quick Switcher closes Unstaged Popover.
+        appState.toggleQuickSwitcher()
+        #expect(appState.isQuickSwitcherOpen)
+        #expect(!appState.isUnstagedPopoverOpen)
+
+        // Switching active workspace dismisses Unstaged Popover.
+        appState.toggleUnstagedPopover()
+        #expect(appState.isUnstagedPopoverOpen)
+        appState.activeWorkspaceID = ws2.id
+        #expect(!appState.isUnstagedPopoverOpen)
+    }
 }

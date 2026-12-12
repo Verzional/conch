@@ -13,8 +13,8 @@ private struct WorkspaceRowHeightPreferenceKey: PreferenceKey {
 struct WorkspaceSidebar: View {
     let appState: AppState
 
-    private let rowSpacing: CGFloat = 2
-    private let fallbackRowHeight: CGFloat = 32
+    private let rowSpacing: CGFloat = 4
+    private let fallbackRowHeight: CGFloat = 36
 
     @State private var rowHeights: [UUID: CGFloat] = [:]
     @State private var draggedWorkspaceID: UUID?
@@ -209,7 +209,7 @@ private struct WorkspaceRow: View {
     @Environment(\.conchPalette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 3) {
+        VStack(alignment: .leading, spacing: 5) {
             HStack(spacing: 8) {
                 Image(systemName: "folder")
                     .font(.system(size: 12.5, weight: .regular))
@@ -232,7 +232,7 @@ private struct WorkspaceRow: View {
             }
 
             if let branch = workspace.gitBranch {
-                HStack(alignment: .center, spacing: 6) {
+                HStack(alignment: .center, spacing: 8) {
                     HStack(alignment: .center, spacing: 4) {
                         GitBranchGlyph()
                             .opacity(0.85)
@@ -245,7 +245,7 @@ private struct WorkspaceRow: View {
                         isActive ? palette.textSecondary : palette.textSecondary.opacity(0.68)
                     )
 
-                    Spacer(minLength: 4)
+                    Spacer(minLength: 12)
 
                     if workspace.hasLineDiff {
                         HStack(spacing: 4) {
@@ -270,7 +270,7 @@ private struct WorkspaceRow: View {
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6.5)
+        .padding(.vertical, 8.5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             ZStack {

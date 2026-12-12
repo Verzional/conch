@@ -38,14 +38,32 @@ final class AppState {
     var workspaces: [Workspace] = []
     var activeWorkspaceID: UUID? {
         didSet {
-            if activeWorkspaceID != oldValue, !isRestoringSession {
-                schedulePersistSession()
+            if activeWorkspaceID != oldValue {
+                if isUnstagedPopoverOpen {
+                    isUnstagedPopoverOpen = false
+                }
+                if !isRestoringSession {
+                    schedulePersistSession()
+                }
             }
         }
     }
     var isSidebarVisible: Bool = true
     var isDiffDrawerOpen: Bool = false
-    var isQuickSwitcherOpen: Bool = false
+    var isUnstagedPopoverOpen: Bool = false {
+        didSet {
+            if isUnstagedPopoverOpen && isQuickSwitcherOpen {
+                isQuickSwitcherOpen = false
+            }
+        }
+    }
+    var isQuickSwitcherOpen: Bool = false {
+        didSet {
+            if isQuickSwitcherOpen && isUnstagedPopoverOpen {
+                isUnstagedPopoverOpen = false
+            }
+        }
+    }
     var blockCopyRequest: BlockCopyRequest?
     var config: ConchConfig
 
@@ -184,7 +202,33 @@ final class AppState {
         isQuickSwitcherOpen.toggle()
     }
 
-    func requestBlockCopy(mode: BlockCopyMode = .output) {
+    func toggleUnstagedPopover() {
+        isUnstagedPopoverOpen.toggle()
+        if isUnstagedPopoverOpen, let workspace = activeWorkspace {
+            Task { [weak self] in
+                await self?.refreshGitStatus(for: workspace)
+            }
+        }
+    }
+
+    func openUnstagedFile(_ file: WorkspaceGitFile, in workspace: Workspace) {
+        guard file.status != .deleted,
+            let fileURL = try? WorkspaceWatcherFilter.resolvedFileURL(
+                relativePath: file.path,
+                in: workspace.rootURL
+            ),
+            FileManager.default.fileExists(atPath: fileURL.path)
+        else {
+            return
+        }
+        isUnstagedPopoverOpen = false
+        ExternalEditorLauncher.open(
+            FileLocation(url: fileURL, line: nil, column: nil),
+            editor: config.externalEditor
+        )
+    }
+
+    func requestBlockCopy(mode: BlockCopyMode = .all) {
         blockCopyRequest = BlockCopyRequest(id: UUID(), mode: mode)
     }
 

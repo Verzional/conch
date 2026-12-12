@@ -4,6 +4,7 @@ import SwiftUI
 struct ContentView: View {
     let appState: AppState
     @State private var isFullScreen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var sidebarDrawerWidth: CGFloat {
         ConchTheme.sidebarWidth + 1
@@ -24,10 +25,22 @@ struct ContentView: View {
         ZStack {
             mainLayout
 
+            if appState.isUnstagedPopoverOpen {
+                UnstagedChangesPopover(appState: appState)
+                    .transition(.opacity)
+                    .zIndex(20)
+            }
+
             if appState.isQuickSwitcherOpen {
                 WorkspaceQuickSwitcher(appState: appState)
+                    .transition(.opacity)
+                    .zIndex(30)
             }
         }
+        .animation(
+            reduceMotion ? nil : .easeOut(duration: 0.14),
+            value: appState.isUnstagedPopoverOpen
+        )
         .background(palette.canvas)
         .background(
             WindowFullScreenReader(

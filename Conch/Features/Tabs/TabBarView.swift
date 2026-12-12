@@ -111,8 +111,11 @@ struct TabBarView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 if workspace.unstagedFileCount > 0 {
-                    DiffCountPill(count: workspace.unstagedFileCount) {
-                        appState.isDiffDrawerOpen.toggle()
+                    DiffCountPill(
+                        count: workspace.unstagedFileCount,
+                        isActive: appState.isUnstagedPopoverOpen
+                    ) {
+                        appState.toggleUnstagedPopover()
                     }
                 }
             } else {
@@ -1055,6 +1058,7 @@ private struct CloseGlyphButton: View {
 @MainActor
 private struct DiffCountPill: View {
     let count: Int
+    let isActive: Bool
     let action: () -> Void
 
     @State private var isHovered = false
@@ -1066,18 +1070,20 @@ private struct DiffCountPill: View {
                 .font(.system(size: 11, weight: .medium, design: .monospaced))
                 .monospacedDigit()
                 .foregroundStyle(
-                    isHovered ? palette.textPrimary.opacity(0.86) : palette.textSecondary
+                    isActive
+                        ? palette.textPrimary
+                        : (isHovered ? palette.textPrimary.opacity(0.86) : palette.textSecondary)
                 )
                 .padding(.horizontal, 8)
                 .frame(height: 22)
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(palette.elevated)
+                        .fill(isActive ? palette.activeRow : palette.elevated)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .strokeBorder(
-                            isHovered ? palette.hairlineElevated : palette.hairline,
+                            (isActive || isHovered) ? palette.hairlineElevated : palette.hairline,
                             lineWidth: 1
                         )
                 )

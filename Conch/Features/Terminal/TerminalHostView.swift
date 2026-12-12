@@ -18,7 +18,9 @@ struct TerminalHostView: View {
                         workingDirectory: workspace.rootURL,
                         isActive: isActive,
                         config: appState.config,
-                        isOverlayActive: appState.isQuickSwitcherOpen || appState.isDiffDrawerOpen,
+                        isOverlayActive: appState.isQuickSwitcherOpen
+                            || appState.isUnstagedPopoverOpen
+                            || appState.isDiffDrawerOpen,
                         sessionStore: appState.sessionStore,
                         blockCopyRequest: isActive ? appState.blockCopyRequest : nil,
                         onSpawnPreset: { presetName in

@@ -53,23 +53,26 @@ struct ConchApp: App {
 
             CommandGroup(after: .pasteboard) {
                 Divider()
-                Button("Copy Last Command Output") {
-                    appState.requestBlockCopy(mode: .output)
+                Button("Copy Last Command & Output") {
+                    appState.requestBlockCopy(mode: .all)
                 }
                 .keyboardShortcut("c", modifiers: [.command, .shift])
 
-                Button("Copy Last Command") {
-                    appState.requestBlockCopy(mode: .command)
+                Button("Copy Last Command Output") {
+                    appState.requestBlockCopy(mode: .output)
                 }
 
-                Button("Copy Last Command & Output") {
-                    appState.requestBlockCopy(mode: .all)
+                Button("Copy Last Command") {
+                    appState.requestBlockCopy(mode: .command)
                 }
             }
 
             CommandMenu("Workspaces") {
                 Button("Quick Switcher...") { appState.toggleQuickSwitcher() }
                     .keyboardShortcut("k", modifiers: .command)
+
+                Button("Unstaged Changes") { appState.toggleUnstagedPopover() }
+                    .keyboardShortcut("d", modifiers: [.command, .shift])
 
                 Divider()
 
