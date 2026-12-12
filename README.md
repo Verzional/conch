@@ -8,11 +8,12 @@ Minimalistic native macOS developer terminal built around a **Workspace Sidebar*
 
 ## Features
 
-- **Persistent Multi-Workspace PTYs:** Switch between project containers without killing running AI agents, dev servers, or shells; inactive surfaces pause Metal rendering automatically.
+- **Persistent Multi-Workspace PTYs & SQLite Session Store:** Switch between project containers without killing running AI agents, dev servers, or shells; inactive surfaces pause Metal rendering automatically. Automatic SQLite persistence (`~/Library/Application Support/Conch/conch.sqlite`) restores workspace order, tabs, names/icons, last `cwd`s, and per-tab/workspace command history across quits.
+- **Direct-Manipulation Reordering & Inline Tab Renaming:** Drag-to-reorder workspaces and tabs smoothly in place, nudge the active tab with `⌘⇧←` / `⌘⇧→`, and double-click or right-click any tab to rename it inline with preset-synced SF Symbol icons.
 - **Native Multi-Line Bottom Input Bar:** Docked calm monochrome command editor for `Shell` tabs with auto-growing `<<EOF` heredoc and multi-line support (up to 8 visible lines), automatic 150ms raw-PTY handoff for interactive TUIs (`antigravity`, `vim`, `htop`, `fzf`), and zero-config bundled zsh integration.
 - **Upward Autocomplete Popover:** Off-`@MainActor` completion engine merging `~/.zsh_history`, live `pwd` paths, dynamic `package.json` scripts & `.git` branches, and curated specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`/`agy`).
 - **`Cmd + Click` Links & Per-Block Copy:** Plain, un-underlined output by default; hold `⌘` to underline and open URLs or local `file:line:col` paths in your editor, and copy command/output blocks via `⌘⇧C` or the 3-icon per-block hover toolbar.
-- **Calm Monochrome UI:** Hidden-titlebar 32pt header strip, animated 224pt workspace sidebar (`⌘B`), shrinking tabs (`84pt–170pt`) with `⌘1–9` hints, Workspace Quick Switcher (`⌘K`), `.conch.toml` tab recipes, and live Theme & Font Settings (`⌘,`).
+- **Calm Monochrome UI & Global Presets:** Hidden-titlebar 32pt header strip, animated 224pt workspace sidebar (`⌘B`), shrinking tabs (`84pt–170pt`) with `⌘1–9` hints, Workspace Quick Switcher (`⌘K`), global `~/.config/conch/config.toml` tab presets (`conch spawn [preset]`), and live Theme & Font Settings (`⌘,`).
 
 ## Installation
 
@@ -39,7 +40,7 @@ Or open `Conch.xcodeproj` in Xcode and run (`⌘R`).
 
 ### Global Config (`~/.config/conch/config.toml`)
 
-Editable directly or via **Settings (`⌘,`)**:
+Auto-materialized on launch and editable directly or via **Settings (`⌘,`)**:
 
 ```toml
 font_family = "SF Mono"
@@ -47,27 +48,25 @@ font_size = 13
 theme = "ghostty-dark" # ghostty-dark | catppuccin-mocha | tokyo-night
 default_shell = ""
 external_editor = "code"
-```
 
-### Workspace Recipe (`.conch.toml`)
-
-Place `.conch.toml` in a project root to auto-spawn its default tabs:
-
-```toml
-[[tabs]]
+# Tab presets for `conch spawn` and `conch spawn <name>`
+[[presets.default.tabs]]
 name = "Agent"
 kind = "agent"
 cmd = "antigravity"
+# icon = "sparkles" # optional SF Symbol override
 
-[[tabs]]
+[[presets.default.tabs]]
 name = "Server"
 kind = "server"
 cmd = "pnpm dev"
 
-[[tabs]]
+[[presets.default.tabs]]
 name = "Shell"
 kind = "shell"
 ```
+
+Run `conch spawn` (or `conch spawn <preset>`) inside any `Shell` tab to live-reload `~/.config/conch/config.toml` and spawn the preset's tabs into the active workspace.
 
 ## Keyboard Shortcuts
 
@@ -75,6 +74,7 @@ kind = "shell"
 | :--- | :--- |
 | `⌘T` / `⌘W` | New tab / Close active tab |
 | `⌘1` – `⌘9` | Switch to tab 1–9 in active workspace |
+| `⌘⇧←` / `⌘⇧→` | Move active tab left / right |
 | `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9 |
 | `⌘K` | Workspace Quick Switcher |
 | `⌘B` | Toggle Workspace Sidebar |

@@ -113,7 +113,7 @@ Goal: Layer on a dedicated native bottom input bar docked beneath `TerminalSurfa
 
 ---
 
-## v0.2.0: SQLite Persistence, Global Presets & Tab UX (`DONE`)
+## v0.2.0: Session & Workspace Polish (`DONE`)
 
 Goal: Upgrade session persistence from `UserDefaults` to SQLite, retire per-repo `.conch.toml` in favor of global presets + `conch spawn`, and add workspace/tab reordering and inline tab renaming.
 

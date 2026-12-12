@@ -83,6 +83,7 @@ Conch/                                  # Outer Git repository root
     │   ├── ConchTheme.swift            # Color tokens, dimensions, shared sidebarAnimation curve
     │   └── IconButton.swift            # Shared 24x24 hoverable SF Symbol button
     └── Utilities/                      # Cross-cutting SwiftUI/AppKit helpers
+        ├── ReorderCalculator.swift     # Pure 1D direct-manipulation reorder math
         └── WindowFullScreenReader.swift # Per-window NSWindow full-screen observer
 ```
 
