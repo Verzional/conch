@@ -74,6 +74,7 @@ struct AutocompletePopoverView: View {
     let onAccept: (CompletionItem) -> Void
 
     @State private var hoveredID: String?
+    @Environment(\.conchPalette) private var palette
 
     private static let rowHeight: CGFloat = 28
     private static let maxVisibleRows: Int = 7
@@ -105,11 +106,11 @@ struct AutocompletePopoverView: View {
         .frame(maxWidth: 440, alignment: .leading)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(ConchTheme.sidebar)
+                .fill(palette.elevated)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(ConchTheme.hairlineElevated, lineWidth: 1)
+                .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
     }
@@ -121,12 +122,12 @@ struct AutocompletePopoverView: View {
         return HStack(spacing: 8) {
             Image(systemName: item.kind.symbolName)
                 .font(.system(size: 11.5, weight: .regular))
-                .foregroundStyle(isSelected ? ConchTheme.textPrimary : ConchTheme.textSecondary)
+                .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
                 .frame(width: 14)
 
             Text(item.title)
                 .font(font)
-                .foregroundStyle(isSelected ? ConchTheme.textPrimary : ConchTheme.textSecondary)
+                .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
                 .lineLimit(1)
                 .truncationMode(.tail)
 
@@ -135,7 +136,7 @@ struct AutocompletePopoverView: View {
             if let subtitle = item.subtitle, !subtitle.isEmpty {
                 Text(subtitle)
                     .font(.system(size: 11, weight: .regular))
-                    .foregroundStyle(ConchTheme.textMuted)
+                    .foregroundStyle(palette.textMuted)
                     .lineLimit(1)
                     .truncationMode(.tail)
             }
@@ -143,16 +144,16 @@ struct AutocompletePopoverView: View {
             if isSelected {
                 Text("Tab")
                     .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(ConchTheme.textMuted)
+                    .foregroundStyle(palette.textMuted)
                     .padding(.horizontal, 5)
                     .padding(.vertical, 2)
                     .background(
                         RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .fill(ConchTheme.hoverRow)
+                            .fill(palette.hoverRow)
                     )
                     .overlay(
                         RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .strokeBorder(ConchTheme.hairline, lineWidth: 1)
+                            .strokeBorder(palette.hairline, lineWidth: 1)
                     )
             }
         }
@@ -162,8 +163,8 @@ struct AutocompletePopoverView: View {
             RoundedRectangle(cornerRadius: 5, style: .continuous)
                 .fill(
                     isSelected
-                        ? ConchTheme.activeRow
-                        : (isHovered ? ConchTheme.hoverRow : .clear)
+                        ? palette.activeRow
+                        : (isHovered ? palette.hoverRow : .clear)
                 )
         )
         .contentShape(Rectangle())

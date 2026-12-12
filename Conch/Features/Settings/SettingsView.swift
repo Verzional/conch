@@ -13,6 +13,7 @@ struct SettingsView: View {
     private static let rowHeight: CGFloat = 26
 
     private var config: ConchConfig { appState.config }
+    private var palette: ConchPalette { ConchTheme.palette(for: config.theme) }
 
     private var fontOptions: [String] {
         let current = config.normalizedFontFamily
@@ -54,7 +55,7 @@ struct SettingsView: View {
                     HStack(spacing: 8) {
                         Text("\(Int(config.fontSize)) pt")
                             .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(ConchTheme.textPrimary)
+                            .foregroundStyle(palette.textPrimary)
                         Stepper(
                             "Font Size", value: fontSizeBinding, in: ConchConfig.fontSizeRange,
                             step: 1
@@ -65,7 +66,7 @@ struct SettingsView: View {
                 }
             }
 
-            ConchTheme.hairline.frame(height: 1)
+            palette.hairline.frame(height: 1)
 
             section("ENVIRONMENT") {
                 row("Default Shell") {
@@ -83,13 +84,14 @@ struct SettingsView: View {
                 }
             }
 
-            ConchTheme.hairline.frame(height: 1)
+            palette.hairline.frame(height: 1)
 
             footer
         }
         .padding(20)
         .frame(width: 460)
-        .background(ConchTheme.canvas)
+        .background(palette.canvas)
+        .environment(\.conchPalette, palette)
         .preferredColorScheme(.dark)
         .onAppear(perform: loadDrafts)
         .onDisappear(perform: commitDrafts)
@@ -99,7 +101,7 @@ struct SettingsView: View {
         HStack(spacing: 10) {
             Text("~/.config/conch/config.toml")
                 .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(ConchTheme.textMuted)
+                .foregroundStyle(palette.textMuted)
 
             Spacer()
 
@@ -115,7 +117,7 @@ struct SettingsView: View {
             Text(title)
                 .font(.system(size: 10.5, weight: .medium))
                 .tracking(0.8)
-                .foregroundStyle(ConchTheme.textMuted)
+                .foregroundStyle(palette.textMuted)
                 .frame(maxWidth: .infinity, alignment: .leading)
             content()
         }
@@ -127,7 +129,7 @@ struct SettingsView: View {
         HStack(spacing: 12) {
             Text(label)
                 .font(.system(size: 12.5))
-                .foregroundStyle(ConchTheme.textSecondary)
+                .foregroundStyle(palette.textSecondary)
             Spacer(minLength: 0)
             control()
         }

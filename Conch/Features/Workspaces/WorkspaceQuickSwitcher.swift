@@ -61,6 +61,7 @@ struct WorkspaceQuickSwitcher: View {
     @State private var query = ""
     @State private var selectedIndex = 0
     @FocusState private var isSearchFocused: Bool
+    @Environment(\.conchPalette) private var palette
 
     private var filteredWorkspaces: [Workspace] {
         let candidates = appState.workspaces.map {
@@ -89,16 +90,16 @@ struct WorkspaceQuickSwitcher: View {
     private var card: some View {
         VStack(spacing: 0) {
             searchField
-            ConchTheme.hairline.frame(height: 1)
+            palette.hairline.frame(height: 1)
             results
         }
         .frame(width: 440)
         .background(
-            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(ConchTheme.sidebar)
+            RoundedRectangle(cornerRadius: 10, style: .continuous).fill(palette.sidebar)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .strokeBorder(ConchTheme.hairline, lineWidth: 1)
+                .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .shadow(color: .black.opacity(0.4), radius: 24, y: 8)
@@ -108,12 +109,12 @@ struct WorkspaceQuickSwitcher: View {
         HStack(spacing: 8) {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 12.5))
-                .foregroundStyle(ConchTheme.textMuted)
+                .foregroundStyle(palette.textMuted)
 
             TextField("Switch workspace...", text: $query)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13, design: .monospaced))
-                .foregroundStyle(ConchTheme.textPrimary)
+                .foregroundStyle(palette.textPrimary)
                 .focused($isSearchFocused)
                 .onSubmit(selectCurrent)
                 .onKeyPress(.downArrow) { moveSelection(by: 1) }
@@ -135,7 +136,7 @@ struct WorkspaceQuickSwitcher: View {
                     if workspaces.isEmpty {
                         Text("No matching workspaces")
                             .font(.system(size: 12, design: .monospaced))
-                            .foregroundStyle(ConchTheme.textMuted)
+                            .foregroundStyle(palette.textMuted)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 18)
                     }
@@ -187,6 +188,7 @@ private struct SwitcherRow: View {
     let onSelect: () -> Void
 
     @State private var isHovered = false
+    @Environment(\.conchPalette) private var palette
 
     private var homePath: String {
         FileManager.default.homeDirectoryForCurrentUser.path
@@ -198,13 +200,13 @@ private struct SwitcherRow: View {
                 Image(systemName: "folder")
                     .font(.system(size: 12.5))
                     .foregroundStyle(
-                        workspace.hasError ? ConchTheme.errorRose : ConchTheme.textSecondary
+                        workspace.hasError ? palette.errorRose : palette.textSecondary
                     )
                     .frame(width: 14)
 
                 Text(workspace.name)
                     .font(.system(size: 12.5, design: .monospaced))
-                    .foregroundStyle(ConchTheme.textPrimary)
+                    .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
 
                 Text(
@@ -212,7 +214,7 @@ private struct SwitcherRow: View {
                         workspace.rootURL.path, homePath: homePath)
                 )
                 .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(ConchTheme.textMuted)
+                .foregroundStyle(palette.textMuted)
                 .lineLimit(1)
                 .truncationMode(.head)
 
@@ -221,7 +223,7 @@ private struct SwitcherRow: View {
                 if let branch = workspace.gitBranch {
                     Text(branch)
                         .font(.system(size: 10.5, design: .monospaced))
-                        .foregroundStyle(ConchTheme.textMuted)
+                        .foregroundStyle(palette.textMuted)
                         .lineLimit(1)
                 }
             }
@@ -232,7 +234,7 @@ private struct SwitcherRow: View {
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(
                         isSelected
-                            ? ConchTheme.activeRow : (isHovered ? ConchTheme.hoverRow : .clear))
+                            ? palette.activeRow : (isHovered ? palette.hoverRow : .clear))
             )
             .contentShape(Rectangle())
         }

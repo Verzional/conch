@@ -473,6 +473,7 @@ struct TerminalInputBar: View {
 
     @State private var measuredContentHeight: CGFloat = 0
     @State private var lastReportedPrefixWidth: CGFloat = 0
+    @Environment(\.conchPalette) private var palette
 
     private var resolvedNSFont: NSFont {
         TerminalConfigAdapter.monospacedNSFont(for: config)
@@ -508,19 +509,19 @@ struct TerminalInputBar: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ConchTheme.hairline.frame(height: 1)
+            palette.hairline.frame(height: 1)
 
             HStack(alignment: .top, spacing: 8) {
                 HStack(alignment: .center, spacing: 6) {
                     Text(folderName)
                         .font(prefixFont)
-                        .foregroundStyle(ConchTheme.textMuted)
+                        .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
 
                     Text("›")
                         .font(prefixFont)
-                        .foregroundStyle(ConchTheme.textSecondary)
+                        .foregroundStyle(palette.textPrimary.opacity(0.78))
                 }
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(height: lineHeight, alignment: .center)
@@ -540,6 +541,7 @@ struct TerminalInputBar: View {
                 TerminalCommandEditor(
                     text: $draft,
                     font: resolvedNSFont,
+                    textColor: palette.nsTextPrimary,
                     focusProxy: focusProxy,
                     isFocused: $isFocused,
                     isAutocompleteVisible: isAutocompleteVisible,
@@ -568,7 +570,7 @@ struct TerminalInputBar: View {
             }
             .padding(.horizontal, TerminalConfigAdapter.windowPaddingX)
             .frame(height: barHeight, alignment: .top)
-            .background(ConchTheme.sidebar)
+            .background(palette.sidebar)
         }
         .contentShape(Rectangle())
         .onTapGesture {
@@ -624,6 +626,7 @@ struct TerminalInputBar: View {
 private struct TerminalCommandEditor: NSViewRepresentable {
     @Binding var text: String
     let font: NSFont
+    let textColor: NSColor
     let focusProxy: TerminalInputFocusProxy
     @Binding var isFocused: Bool
     let isAutocompleteVisible: Bool
@@ -642,8 +645,6 @@ private struct TerminalCommandEditor: NSViewRepresentable {
     let onCtrlC: () -> Void
     let hasTerminalSelection: () -> Bool
     let onCopyTerminalSelection: () -> Void
-
-    private static let textColor = NSColor(white: 1.0, alpha: 0.92)
 
     func makeCoordinator() -> Coordinator {
         Coordinator(parent: self)
@@ -714,6 +715,7 @@ private struct TerminalCommandEditor: NSViewRepresentable {
 
         let textChanged = (textView.string != text)
         let fontChanged = (textView.font != font)
+        let colorChanged = (textView.textColor != textColor)
         if textChanged {
             context.coordinator.isProgrammaticUpdate = true
             textView.string = text
@@ -721,7 +723,7 @@ private struct TerminalCommandEditor: NSViewRepresentable {
             textView.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
             context.coordinator.isProgrammaticUpdate = false
             textView.scrollRangeToVisible(textView.selectedRange())
-        } else if fontChanged {
+        } else if fontChanged || colorChanged {
             applyStyling(to: textView, font: font)
         }
 
@@ -763,11 +765,11 @@ private struct TerminalCommandEditor: NSViewRepresentable {
     private func applyStyling(to textView: NSTextView, font: NSFont) {
         let attributes: [NSAttributedString.Key: Any] = [
             .font: font,
-            .foregroundColor: Self.textColor,
+            .foregroundColor: textColor,
         ]
         textView.font = font
-        textView.textColor = Self.textColor
-        textView.insertionPointColor = Self.textColor
+        textView.textColor = textColor
+        textView.insertionPointColor = textColor
         textView.typingAttributes = attributes
         if let storage = textView.textStorage, storage.length > 0 {
             storage.addAttributes(attributes, range: NSRange(location: 0, length: storage.length))

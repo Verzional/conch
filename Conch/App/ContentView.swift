@@ -16,6 +16,10 @@ struct ContentView: View {
         return isFullScreen ? 10 : 80
     }
 
+    private var palette: ConchPalette {
+        ConchTheme.palette(for: appState.config.theme)
+    }
+
     var body: some View {
         ZStack {
             mainLayout
@@ -24,7 +28,7 @@ struct ContentView: View {
                 WorkspaceQuickSwitcher(appState: appState)
             }
         }
-        .background(ConchTheme.canvas)
+        .background(palette.canvas)
         .background(
             WindowFullScreenReader(
                 isFullScreen: $isFullScreen.animation(ConchTheme.sidebarAnimation))
@@ -33,6 +37,7 @@ struct ContentView: View {
             WindowBackgroundSync(
                 backgroundColor: TerminalConfigAdapter.backgroundNSColor(for: appState.config))
         )
+        .environment(\.conchPalette, palette)
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 780, minHeight: 500)
     }
@@ -41,7 +46,7 @@ struct ContentView: View {
         HStack(spacing: 0) {
             HStack(spacing: 0) {
                 WorkspaceSidebar(appState: appState)
-                ConchTheme.hairline.frame(width: 1)
+                palette.hairline.frame(width: 1)
             }
             .frame(width: sidebarDrawerWidth)
             .frame(width: appState.isSidebarVisible ? sidebarDrawerWidth : 0, alignment: .trailing)
@@ -53,7 +58,7 @@ struct ContentView: View {
             VStack(spacing: 0) {
                 TabBarView(appState: appState, isFullScreen: isFullScreen)
 
-                ConchTheme.hairline.frame(height: 1)
+                palette.hairline.frame(height: 1)
 
                 TerminalHostView(appState: appState)
             }
@@ -69,7 +74,7 @@ struct ContentView: View {
                     }
                 }
 
-                ConchTheme.hairline
+                palette.hairline
                     .frame(width: 1, height: 14)
                     .opacity(appState.isSidebarVisible ? 0 : 1)
                     .allowsHitTesting(false)

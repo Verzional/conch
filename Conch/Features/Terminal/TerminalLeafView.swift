@@ -39,6 +39,7 @@ struct TerminalLeafView: View {
     @State private var paneHeight: CGFloat = 0
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conchPalette) private var palette
 
     init(
         tab: TerminalTab,
@@ -193,7 +194,7 @@ struct TerminalLeafView: View {
                     // Static resting-height spacer keeps inactive TerminalSurfaceView dimensions
                     // locked (zero PTY SIGWINCH on tab switch) while guaranteeing strictly ONE
                     // mounted NSTextView / CursorUIViewService connection in the window.
-                    ConchTheme.sidebar
+                    palette.sidebar
                         .frame(height: TerminalInputBarLayout.minBarHeight + 1)
                         .opacity(0)
                         .allowsHitTesting(false)
@@ -348,18 +349,18 @@ struct TerminalLeafView: View {
                     HStack {
                         Text(preview)
                             .font(.system(size: 10.5, design: .monospaced))
-                            .foregroundStyle(ConchTheme.textSecondary)
+                            .foregroundStyle(palette.textSecondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
                             .padding(.horizontal, 8)
                             .padding(.vertical, 4)
                             .background(
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .fill(ConchTheme.sidebar)
+                                    .fill(palette.sidebar)
                             )
                             .overlay(
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .strokeBorder(ConchTheme.hairline, lineWidth: 1)
+                                    .strokeBorder(palette.hairline, lineWidth: 1)
                             )
                         Spacer()
                     }
@@ -790,6 +791,7 @@ private struct BlockCopyPill: View {
     @State private var copiedResetTask: Task<Void, Never>?
     @Namespace private var hoverSegmentNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conchPalette) private var palette
 
     private var motionAnimation: Animation? {
         reduceMotion ? nil : ConchTheme.tabAnimation
@@ -804,7 +806,7 @@ private struct BlockCopyPill: View {
                 help: "Copy Command"
             )
 
-            ConchTheme.hairline.frame(width: 1, height: 11)
+            palette.hairline.frame(width: 1, height: 11)
 
             iconButton(
                 symbol: "list.clipboard",
@@ -813,7 +815,7 @@ private struct BlockCopyPill: View {
                 help: "Copy Output (⌘⇧C)"
             )
 
-            ConchTheme.hairline.frame(width: 1, height: 11)
+            palette.hairline.frame(width: 1, height: 11)
 
             iconButton(
                 symbol: "document.on.clipboard",
@@ -826,11 +828,11 @@ private struct BlockCopyPill: View {
         .frame(height: 28)
         .background(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(ConchTheme.sidebar)
+                .fill(palette.elevated)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(ConchTheme.hairlineElevated, lineWidth: 1)
+                .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
         .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
         .contentShape(Rectangle())
@@ -866,17 +868,17 @@ private struct BlockCopyPill: View {
             Image(systemName: isCopied ? "checkmark" : symbol)
                 .font(.system(size: 13, weight: .regular))
                 .foregroundStyle(
-                    (isHovered || isCopied) ? ConchTheme.textPrimary : ConchTheme.textSecondary
+                    (isHovered || isCopied) ? palette.textPrimary : palette.textSecondary
                 )
                 .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
                 .frame(width: 26, height: 22)
                 .background {
                     if isHovered {
                         RoundedRectangle(cornerRadius: 5, style: .continuous)
-                            .fill(ConchTheme.activeRow)
+                            .fill(palette.activeRow)
                             .overlay(
                                 RoundedRectangle(cornerRadius: 5, style: .continuous)
-                                    .strokeBorder(ConchTheme.hairline, lineWidth: 1)
+                                    .strokeBorder(palette.hairline, lineWidth: 1)
                             )
                             .matchedGeometryEffect(
                                 id: "blockCopyHoverSegment", in: hoverSegmentNamespace)
