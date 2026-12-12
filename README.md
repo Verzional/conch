@@ -1,50 +1,38 @@
 # Conch
 
-[![Platform](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)](https://github.com/Verzional/conch)
-[![Swift](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
+[![macOS 15+](https://img.shields.io/badge/macOS-15%2B-000000?style=flat-square&logo=apple)](https://github.com/Verzional/conch)
+[![Swift 6](https://img.shields.io/badge/Swift-6.0-F05138?style=flat-square&logo=swift&logoColor=white)](https://swift.org)
 [![Ghostty](https://img.shields.io/badge/Core-libghostty--spm-111216?style=flat-square)](https://github.com/Lakr233/libghostty-spm)
+[![License: MIT](https://img.shields.io/badge/License-MIT-444444?style=flat-square)](LICENSE)
 
-Minimalistic native macOS developer terminal built around a **Workspace Sidebar** and a **Horizontal Tab Bar**, powered by `GhosttyTerminal`.
-
-## Features
-
-- **Persistent Multi-Workspace PTYs & SQLite Session Store:** Switch between project containers without killing running AI agents, dev servers, or shells; inactive surfaces pause Metal rendering automatically. Automatic SQLite persistence (`~/Library/Application Support/Conch/conch.sqlite`) restores workspace order, tabs, names/icons, last `cwd`s, and per-tab/workspace command history across quits.
-- **Direct-Manipulation Reordering & Inline Tab Renaming:** Drag-to-reorder workspaces and tabs smoothly in place, nudge the active tab with `⌘⇧←` / `⌘⇧→`, and double-click or right-click any tab to rename it inline with preset-synced SF Symbol icons.
-- **Native Multi-Line Bottom Input Bar:** Docked calm monochrome command editor for `Shell` tabs with auto-growing `<<EOF` heredoc and multi-line support (up to 8 visible lines), automatic 150ms raw-PTY handoff for interactive TUIs (`antigravity`, `vim`, `htop`, `fzf`), and zero-config bundled zsh integration.
-- **Upward Autocomplete Popover:** Off-`@MainActor` completion engine merging `~/.zsh_history`, live `pwd` paths, dynamic `package.json` scripts & `.git` branches, and curated specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`/`agy`).
-- **`Cmd + Click` Links & Per-Block Copy:** Plain, un-underlined output by default; hold `⌘` to underline and open URLs or local `file:line:col` paths in your editor, and copy command/output blocks via `⌘⇧C` or the 3-icon per-block hover toolbar.
-- **Live Git Workspace Watcher & Unstaged Changes Popover (`⌘⇧D`):** Off-`@MainActor` `FSEvents` watcher and background `git diff --numstat` engine surface live branch names and `+N -M` deltas in the sidebar and a `± N` pill in the tab bar. Click `± N` or press `⌘⇧D` to inspect unstaged files, stage/revert individually or stage all, and open files in your editor.
-- **Calm Monochrome UI & Theme-Synced Chrome:** Unified `ConchPalette` across `ghostty-dark`, `tokyo-night`, and `catppuccin-mocha`, hidden-titlebar 32pt header strip, animated 224pt workspace sidebar (`⌘B`), shrinking tabs (`84pt–144pt`) with `⌘1–9` hints, Workspace Quick Switcher (`⌘K`), global `~/.config/conch/config.toml` tab presets (`conch spawn [preset]`), and live Theme & Font Settings (`⌘,`).
+A native macOS terminal built around a workspace sidebar and horizontal tab bar, powered by `GhosttyTerminal`.
 
 ## Installation
 
-### Homebrew (recommended)
+### Homebrew
 
 ```sh
 brew install --cask verzional/tap/conch
 ```
 
-### Manual (`.dmg`)
+### Direct Download
 
 Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/releases), open it, and drag `Conch.app` into `/Applications`.
 
-## Build from Source
+Conch checks for updates automatically via Sparkle (`Conch → Check for Updates…`).
 
-Requires **macOS 15+** and **Xcode 27+**.
+## Features
 
-```sh
-git clone https://github.com/Verzional/conch.git
-cd conch
-xcodebuild -project Conch.xcodeproj -scheme Conch -configuration Release -destination 'platform=macOS' build
-```
-
-Or open `Conch.xcodeproj` in Xcode and run (`⌘R`).
+- **Persistent Workspaces & Sessions:** Organize terminals by project in a collapsible sidebar (`⌘B`). Switching workspaces keeps running processes alive in the background while pausing rendering on inactive surfaces. Workspace order, tabs, custom names/icons, working directories, and command history are saved automatically in SQLite (`~/Library/Application Support/Conch/conch.sqlite`).
+- **Live Git Status & Unstaged Changes (`⌘⇧D`):** Watches open workspaces via `FSEvents` and updates each workspace's current branch and line diff (`+N -M`) in the sidebar. Click the `± N` pill in the tab bar or press `⌘⇧D` to view unstaged files, stage or revert individual files, stage all, or open a file in your editor.
+- **Docked Multi-Line Input & Autocomplete:** A bottom input bar for shell tabs with multi-line and `<<EOF` heredoc support, zero-config zsh integration, and automatic handoff to raw terminal input for running commands and interactive TUIs (`vim`, `htop`, `fzf`, `agy`, etc.). Includes an upward autocomplete popover backed by `~/.zsh_history`, live `pwd` paths, `package.json` scripts, `.git` branches, and common CLI specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`).
+- **Tabs & Global Presets:** Drag to reorder workspaces and tabs, nudge tabs with `⌘⇧←` / `⌘⇧→`, double-click any tab to rename it inline, and launch predefined tab sets on demand with `conch spawn [preset]`.
+- **`⌘ + Click` Links & Block Copy:** URLs and file paths stay un-underlined until you hold `⌘`. Click web URLs to open them in your browser, or `file:line:col` paths to open them in your configured editor. Press `⌘⇧C` to copy the last command and output, or hover any command block for the 3-icon copy toolbar.
+- **Themes & Settings (`⌘,`):** Includes `ghostty-dark`, `tokyo-night`, and `catppuccin-mocha` themes synced across the terminal canvas and window chrome, plus configurable font family, font size, default shell, and external editor.
 
 ## Configuration
 
-### Global Config (`~/.config/conch/config.toml`)
-
-Auto-materialized on launch and editable directly or via **Settings (`⌘,`)**:
+Conch creates `~/.config/conch/config.toml` on first launch. You can edit it directly or open Settings (`⌘,`):
 
 ```toml
 font_family = "SF Mono"
@@ -70,7 +58,7 @@ name = "Shell"
 kind = "shell"
 ```
 
-Run `conch spawn` (or `conch spawn <preset>`) inside any `Shell` tab to live-reload `~/.config/conch/config.toml` and spawn the preset's tabs into the active workspace.
+Run `conch spawn` (or `conch spawn <preset>`) inside any tab to reload `config.toml` and replace the current tab with that preset's tabs.
 
 ## Keyboard Shortcuts
 
@@ -81,18 +69,15 @@ Run `conch spawn` (or `conch spawn <preset>`) inside any `Shell` tab to live-rel
 | `⌘⇧←` / `⌘⇧→` | Move active tab left / right |
 | `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9 |
 | `⌘K` | Workspace Quick Switcher |
-| `⌘B` | Toggle Workspace Sidebar |
+| `⌘B` | Toggle workspace sidebar |
 | `⌘⇧D` | Toggle Unstaged Changes popover |
 | `⌘⇧C` | Copy last command & output |
 | `⌘,` | Open Settings |
 | `Tab` / `↑` `↓` / `Esc` | Accept, navigate, or dismiss autocomplete |
 | `Shift+Enter` / `Option+Enter` | Insert newline in bottom input bar |
 | `⌘+Enter` | Submit multi-line input immediately |
-| `Cmd + Click` | Open URL in browser or local `file:line:col` in editor |
+| `⌘ + Click` | Open URL in browser or local `file:line:col` in editor |
 
-## Development
+## License
 
-```sh
-./scripts/verify.sh        # Fast gatekeeper: build + ConchTests
-./scripts/verify.sh --full # Release build + ConchTests + ConchUITests
-```
+[MIT](LICENSE)
