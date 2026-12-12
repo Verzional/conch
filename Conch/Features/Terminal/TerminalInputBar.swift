@@ -351,6 +351,24 @@ nonisolated enum TerminalInputBarPolicy {
         isActive && !isOverlayActive && isBarVisible
     }
 
+    enum CopyTarget: Equatable, Sendable {
+        case inputBar
+        case terminalSelection
+    }
+
+    static func terminalAcceptsFirstResponder(isDockedInputActive: Bool) -> Bool {
+        !isDockedInputActive
+    }
+
+    static func copyTarget(inputSelectionLength: Int) -> CopyTarget {
+        inputSelectionLength > 0 ? .inputBar : .terminalSelection
+    }
+
+    static func sanitizedSubmission(_ rawDraft: String) -> String? {
+        let trimmed = rawDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     static func isInteractiveCommand(_ rawCommand: String) -> Bool {
         let tokens = rawCommand
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -420,7 +438,11 @@ final class TerminalInputFocusProxy {
     func focusImmediately() {
         guard let textView else { return }
         textView.wantsFocus = true
-        textView.requestFocusIfNeeded()
+        if let window = textView.window, window.firstResponder !== textView {
+            window.makeFirstResponder(textView)
+        } else {
+            textView.requestFocusIfNeeded()
+        }
     }
 }
 
@@ -436,6 +458,8 @@ struct TerminalInputBar: View {
     let isAutocompleteVisible: Bool
     let onSubmit: (String) -> Void
     let onForwardCtrlC: () -> Void
+    let hasTerminalSelection: () -> Bool
+    let onCopyTerminalSelection: () -> Void
     let onAutocompleteTab: () -> Void
     let onAutocompleteMoveUp: () -> Void
     let onAutocompleteMoveDown: () -> Void
@@ -529,7 +553,9 @@ struct TerminalInputBar: View {
                     onHistoryUp: { history.navigateUp(currentDraft: draft) },
                     onHistoryDown: { history.navigateDown() },
                     onEscape: handleEscape,
-                    onCtrlC: handleCtrlC
+                    onCtrlC: handleCtrlC,
+                    hasTerminalSelection: hasTerminalSelection,
+                    onCopyTerminalSelection: onCopyTerminalSelection
                 )
                 .frame(height: editorHeight)
                 .padding(.vertical, topPadding)
@@ -545,15 +571,18 @@ struct TerminalInputBar: View {
     }
 
     private func submitCurrentDraft() {
-        let trimmed = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else {
-            onSubmit("")
+        guard let sanitized = TerminalInputBarPolicy.sanitizedSubmission(draft) else {
+            if !draft.isEmpty {
+                draft = ""
+            }
+            measuredContentHeight = lineHeight
+            history.resetNavigation()
             return
         }
-        history.append(trimmed)
+        history.append(sanitized)
         draft = ""
         measuredContentHeight = lineHeight
-        onSubmit(trimmed)
+        onSubmit(sanitized)
     }
 
     private func handleEscape() {
@@ -599,6 +628,8 @@ private struct TerminalCommandEditor: NSViewRepresentable {
     let onHistoryDown: () -> String?
     let onEscape: () -> Void
     let onCtrlC: () -> Void
+    let hasTerminalSelection: () -> Bool
+    let onCopyTerminalSelection: () -> Void
 
     private static let textColor = NSColor(white: 1.0, alpha: 0.92)
 
@@ -746,6 +777,12 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         textView.onCtrlC = { [weak coordinator] in
             coordinator?.parent.onCtrlC()
         }
+        textView.hasTerminalSelectionProvider = { [weak coordinator] in
+            coordinator?.parent.hasTerminalSelection() ?? false
+        }
+        textView.onCopyTerminalSelection = { [weak coordinator] in
+            coordinator?.parent.onCopyTerminalSelection()
+        }
         textView.onLayoutChange = { [weak coordinator, weak textView] in
             guard let textView else { return }
             coordinator?.reportContentHeight(of: textView)
@@ -833,6 +870,8 @@ private final class CommandInputTextView: NSTextView {
     var onHistoryDown: (() -> Void)?
     var onEscape: (() -> Void)?
     var onCtrlC: (() -> Void)?
+    var hasTerminalSelectionProvider: (() -> Bool)?
+    var onCopyTerminalSelection: (() -> Void)?
     var onLayoutChange: (() -> Void)?
     var onFocusChange: ((Bool) -> Void)?
 
@@ -865,6 +904,22 @@ private final class CommandInputTextView: NSTextView {
         if widthChanged {
             onLayoutChange?()
         }
+    }
+
+    override func copy(_ sender: Any?) {
+        switch TerminalInputBarPolicy.copyTarget(inputSelectionLength: selectedRange().length) {
+        case .inputBar:
+            super.copy(sender)
+        case .terminalSelection:
+            onCopyTerminalSelection?()
+        }
+    }
+
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool {
+        if item.action == #selector(copy(_:)), selectedRange().length == 0 {
+            return hasTerminalSelectionProvider?() ?? false
+        }
+        return super.validateUserInterfaceItem(item)
     }
 
     override func paste(_ sender: Any?) {

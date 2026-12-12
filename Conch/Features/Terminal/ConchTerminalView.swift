@@ -177,13 +177,15 @@ final class ConchTerminalView: TerminalView {
     var onPassiveHoverExit: (() -> Void)?
     var onContentInvalidated: (() -> Void)?
     var onMouseDownFocus: (() -> Void)?
+    var onEnsureInputBarFocused: (() -> Void)?
     var onPlainClickFocusInputBar: (() -> Void)?
     var onRedirectTypingToInputBar: ((NSEvent) -> Void)?
     var onRestoreFocusAfterCommandClick: (() -> Void)?
     var onNonZeroLayout: (() -> Void)?
 
-    init(frame: NSRect, backgroundColor: CGColor) {
+    init(frame: NSRect, backgroundColor: CGColor, isDockedInputActive: Bool = false) {
         self.themeBackgroundColor = backgroundColor
+        self.isDockedInputActive = isDockedInputActive
         super.init(frame: frame)
         wantsLayer = true
         applyLayerBackgroundColor()
@@ -267,6 +269,23 @@ final class ConchTerminalView: TerminalView {
         }
     }
 
+    override var acceptsFirstResponder: Bool {
+        TerminalInputBarPolicy.terminalAcceptsFirstResponder(
+            isDockedInputActive: isDockedInputActive
+        ) && super.acceptsFirstResponder
+    }
+
+    override func becomeFirstResponder() -> Bool {
+        guard
+            TerminalInputBarPolicy.terminalAcceptsFirstResponder(
+                isDockedInputActive: isDockedInputActive
+            )
+        else {
+            return false
+        }
+        return super.becomeFirstResponder()
+    }
+
     override func keyDown(with event: NSEvent) {
         if isDockedInputActive {
             invalidatePassiveHover()
@@ -275,6 +294,27 @@ final class ConchTerminalView: TerminalView {
         }
         super.keyDown(with: event)
         invalidatePassiveHover()
+    }
+
+    override func keyUp(with event: NSEvent) {
+        if isDockedInputActive {
+            return
+        }
+        super.keyUp(with: event)
+    }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        if isDockedInputActive {
+            return
+        }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func doCommand(by selector: Selector) {
+        if isDockedInputActive {
+            return
+        }
+        super.doCommand(by: selector)
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -304,7 +344,9 @@ final class ConchTerminalView: TerminalView {
             commandClickDownPoint = nil
             commandClickPriorResponder = nil
             plainMouseDownPoint = convert(event.locationInWindow, from: nil)
-            if !isDockedInputActive {
+            if isDockedInputActive {
+                onEnsureInputBarFocused?()
+            } else {
                 onMouseDownFocus?()
             }
         }

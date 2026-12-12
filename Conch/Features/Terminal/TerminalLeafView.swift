@@ -160,6 +160,12 @@ struct TerminalLeafView: View {
                     isAutocompleteVisible: autocompleteState.isVisible,
                     onSubmit: handleSubmitCommand,
                     onForwardCtrlC: forwardCtrlCToPTY,
+                    hasTerminalSelection: {
+                        (state.attachedPlatformView as? ConchTerminalView)?.selectionRegion != nil
+                    },
+                    onCopyTerminalSelection: {
+                        (state.attachedPlatformView as? ConchTerminalView)?.copy(nil)
+                    },
                     onAutocompleteTab: handleAutocompleteTab,
                     onAutocompleteMoveUp: { autocompleteState.moveUp() },
                     onAutocompleteMoveDown: { autocompleteState.moveDown() },
@@ -200,6 +206,7 @@ struct TerminalLeafView: View {
         .onChange(of: isActive) { _, active in
             state.isSurfaceVisible = active
             interactionController.invalidateBlockCache(clearHover: true)
+            interactionController.setDockedInputActive(shouldShowInputBar, on: state)
             interactionController.attachPlatformViewHooks(on: state, isActive: active)
             if active {
                 if tab.hasCompletedInitialBoot && !bootState.isReady {
@@ -333,39 +340,38 @@ struct TerminalLeafView: View {
 
     private func handleSubmitCommand(_ command: String) {
         dismissAutocomplete(reset: true)
+        guard let sanitized = TerminalInputBarPolicy.sanitizedSubmission(command) else {
+            return
+        }
         handleBootTrigger(bootState.userSubmittedCommand())
 
         // Intercept native `conch spawn [preset]` without forwarding to zsh.
-        if case .spawn(let presetName) = ConchSpawnCommandParser.parse(command) {
+        if case .spawn(let presetName) = ConchSpawnCommandParser.parse(sanitized) {
             onSpawnPreset(presetName)
             return
         }
 
-        if !command.isEmpty {
-            let store = sessionStore
-            let wsID = workspaceID
-            let tabID = tab.id
-            let cwdPath = effectiveWorkingDirectoryURL.path
-            Task.detached(priority: .utility) {
-                await store.recordCommand(
-                    workspaceID: wsID,
-                    tabID: tabID,
-                    command: command,
-                    cwd: cwdPath
-                )
-            }
+        let store = sessionStore
+        let wsID = workspaceID
+        let tabID = tab.id
+        let cwdPath = effectiveWorkingDirectoryURL.path
+        Task.detached(priority: .utility) {
+            await store.recordCommand(
+                workspaceID: wsID,
+                tabID: tabID,
+                command: sanitized,
+                cwd: cwdPath
+            )
         }
 
         interactionController.invalidateBlockCache(clearHover: true)
-        if !command.isEmpty {
-            _ = state.paste(text: command)
-        }
+        _ = state.paste(text: sanitized)
         _ = state.sendKey(.enter)
 
         hideBarGraceTask?.cancel()
         hideBarGraceTask = nil
 
-        switch executionVisibility.beginCommand(command) {
+        switch executionVisibility.beginCommand(sanitized) {
         case .none:
             break
         case .hideImmediately:
@@ -388,11 +394,13 @@ struct TerminalLeafView: View {
     }
 
     private func handleCommandFinished() {
-        interactionController.attachPlatformViewHooks(on: state, isActive: isActive)
         interactionController.invalidateBlockCache(clearHover: false)
         hideBarGraceTask?.cancel()
         hideBarGraceTask = nil
-        if executionVisibility.commandFinished() {
+        let didRestoreBar = executionVisibility.commandFinished()
+        interactionController.setDockedInputActive(shouldShowInputBar, on: state)
+        interactionController.attachPlatformViewHooks(on: state, isActive: isActive)
+        if didRestoreBar {
             syncFocus()
         }
     }
@@ -653,6 +661,9 @@ struct TerminalLeafView: View {
             if !shouldShowInputBar {
                 isInputBarFocused = false
             }
+        }
+        interactionController.onEnsureInputBarFocused = {
+            focusInputBarImmediately()
         }
         interactionController.onPlainClickFocusInputBar = {
             focusInputBarImmediately()

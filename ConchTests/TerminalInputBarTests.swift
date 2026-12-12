@@ -1,3 +1,4 @@
+import CoreGraphics
 import Foundation
 import Testing
 
@@ -99,6 +100,36 @@ struct TerminalInputBarTests {
                 isBarVisible: false
             )
         )
+    }
+
+    @Test func sanitizedSubmissionRejectsBlankDraftsAndTrimsValidCommands() {
+        #expect(TerminalInputBarPolicy.sanitizedSubmission("") == nil)
+        #expect(TerminalInputBarPolicy.sanitizedSubmission("   ") == nil)
+        #expect(TerminalInputBarPolicy.sanitizedSubmission("\n\t ") == nil)
+        #expect(TerminalInputBarPolicy.sanitizedSubmission("  git status\n") == "git status")
+        #expect(TerminalInputBarPolicy.sanitizedSubmission("ls -la") == "ls -la")
+    }
+
+    @Test func dockedFocusPolicyAndCopyTargetRouting() {
+        #expect(!TerminalInputBarPolicy.terminalAcceptsFirstResponder(isDockedInputActive: true))
+        #expect(TerminalInputBarPolicy.terminalAcceptsFirstResponder(isDockedInputActive: false))
+
+        #expect(TerminalInputBarPolicy.copyTarget(inputSelectionLength: 0) == .terminalSelection)
+        #expect(TerminalInputBarPolicy.copyTarget(inputSelectionLength: 1) == .inputBar)
+        #expect(TerminalInputBarPolicy.copyTarget(inputSelectionLength: 12) == .inputBar)
+    }
+
+    @Test @MainActor func conchTerminalViewRefusesFirstResponderWhileDocked() {
+        let view = ConchTerminalView(
+            frame: NSRect(x: 0, y: 0, width: 400, height: 300),
+            backgroundColor: TerminalConfigAdapter.backgroundCGColor(for: .default),
+            isDockedInputActive: true
+        )
+        #expect(!view.acceptsFirstResponder)
+        #expect(!view.becomeFirstResponder())
+
+        view.isDockedInputActive = false
+        #expect(view.acceptsFirstResponder)
     }
 
     @Test func detectsInteractiveCommandsIncludingEnvAndWrappers() {

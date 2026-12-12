@@ -14,6 +14,7 @@ final class TerminalInteractionController {
     var onHoveredPreviewChange: ((String?) -> Void)?
     var onHoveredBlockChange: ((_ target: HoveredBlockTarget?, _ immediate: Bool) -> Void)?
     var onTerminalMouseDown: (() -> Void)?
+    var onEnsureInputBarFocused: (() -> Void)?
     var onPlainClickFocusInputBar: (() -> Void)?
     var onRedirectTypingToInputBar: ((NSEvent) -> Void)?
     var onRestoreFocusAfterCommandClick: (() -> Void)?
@@ -107,6 +108,10 @@ final class TerminalInteractionController {
 
         view.onMouseDownFocus = { [weak self] in
             self?.onTerminalMouseDown?()
+        }
+
+        view.onEnsureInputBarFocused = { [weak self] in
+            self?.onEnsureInputBarFocused?()
         }
 
         view.onPlainClickFocusInputBar = { [weak self] in
