@@ -169,7 +169,7 @@ cask "conch" do
 
   url "https://github.com/Verzional/conch/releases/download/v#{version}/Conch.dmg"
   name "Conch"
-  desc "Minimalistic native macOS developer terminal built with SwiftUI and libghostty"
+  desc "Workspace-based developer terminal powered by Ghostty"
   homepage "https://github.com/Verzional/conch"
 
   livecheck do
@@ -182,8 +182,8 @@ cask "conch" do
   app "Conch.app"
 
   zap trash: [
-    "~/Library/Application Support/Conch",
     "~/.config/conch",
+    "~/Library/Application Support/Conch",
   ]
 end
 EOF
