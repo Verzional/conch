@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.3] - 2026-12-13
+
+### Added
+
+- **ui:** add monochrome app icon
+
+### Fixed
+
+- **release:** align generated Homebrew cask template with brew style
+
 ## [1.0.2] - 2026-12-13
 
 ### Fixed
