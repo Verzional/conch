@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.2] - 2026-12-13
+
+### Fixed
+
+- **updates:** merge Sparkle feed keys into app bundle and enable automatic notarization
+
 ## [1.0.1] - 2026-12-13
 
 ### Added
