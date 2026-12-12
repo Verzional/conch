@@ -120,7 +120,7 @@ final class AppState {
         activeWorkspaceID = workspaces[index].id
     }
 
-    func moveWorkspace(fromID sourceID: UUID, toID destinationID: UUID) {
+    func moveWorkspace(fromID sourceID: UUID, toID destinationID: UUID, persist: Bool = true) {
         guard sourceID != destinationID,
             let sourceIndex = workspaces.firstIndex(where: { $0.id == sourceID }),
             let destinationIndex = workspaces.firstIndex(where: { $0.id == destinationID })
@@ -129,6 +129,12 @@ final class AppState {
         }
         let workspace = workspaces.remove(at: sourceIndex)
         workspaces.insert(workspace, at: destinationIndex)
+        if persist {
+            schedulePersistSession()
+        }
+    }
+
+    func persistSessionOrder() {
         schedulePersistSession()
     }
 
@@ -282,8 +288,13 @@ final class AppState {
         schedulePersistSession()
     }
 
-    func moveTab(fromID sourceID: UUID, toID destinationID: UUID, in workspace: Workspace) {
-        if workspace.moveTab(fromID: sourceID, toID: destinationID) {
+    func moveTab(
+        fromID sourceID: UUID,
+        toID destinationID: UUID,
+        in workspace: Workspace,
+        persist: Bool = true
+    ) {
+        if workspace.moveTab(fromID: sourceID, toID: destinationID), persist {
             schedulePersistSession()
         }
     }

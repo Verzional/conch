@@ -1,10 +1,10 @@
 import AppKit
 import SwiftUI
 
-private struct WorkspaceRowFramePreferenceKey: PreferenceKey {
-    static let defaultValue: [UUID: CGRect] = [:]
+private struct WorkspaceRowHeightPreferenceKey: PreferenceKey {
+    static let defaultValue: [UUID: CGFloat] = [:]
 
-    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+    static func reduce(value: inout [UUID: CGFloat], nextValue: () -> [UUID: CGFloat]) {
         value.merge(nextValue(), uniquingKeysWith: { _, new in new })
     }
 }
@@ -14,12 +14,13 @@ struct WorkspaceSidebar: View {
     let appState: AppState
 
     private let rowSpacing: CGFloat = 2
+    private let fallbackRowHeight: CGFloat = 32
 
-    @State private var rowFrames: [UUID: CGRect] = [:]
-    @State private var draggingWorkspaceID: UUID?
-    @State private var dragAnchorY: CGFloat = 0
-    @State private var draggedNaturalMidY: CGFloat = 0
-    @State private var dragOffsetY: CGFloat = 0
+    @State private var rowHeights: [UUID: CGFloat] = [:]
+    @State private var draggedWorkspaceID: UUID?
+    @State private var dragStartIndex: Int?
+    @State private var dragTranslationY: CGFloat = 0
+    @State private var isDraggingCursorPushed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var reorderAnimation: Animation? {
@@ -52,7 +53,8 @@ struct WorkspaceSidebar: View {
             ScrollView {
                 LazyVStack(spacing: rowSpacing) {
                     ForEach(appState.workspaces) { workspace in
-                        let isDragging = draggingWorkspaceID == workspace.id
+                        let isDragging = draggedWorkspaceID == workspace.id
+                        let visualOffsetY = isDragging ? currentVisualOffsetY(for: workspace.id) : 0
                         WorkspaceRow(
                             workspace: workspace,
                             isActive: workspace.id == appState.activeWorkspace?.id,
@@ -64,19 +66,23 @@ struct WorkspaceSidebar: View {
                         .background(
                             GeometryReader { proxy in
                                 Color.clear.preference(
-                                    key: WorkspaceRowFramePreferenceKey.self,
-                                    value: [workspace.id: proxy.frame(in: .named("workspaceList"))]
+                                    key: WorkspaceRowHeightPreferenceKey.self,
+                                    value: [workspace.id: proxy.size.height]
                                 )
                             }
                         )
-                        .offset(y: isDragging ? dragOffsetY : 0)
-                        .zIndex(isDragging ? 10 : 0)
-                        .gesture(workspaceDragGesture(for: workspace))
+                        .offset(y: visualOffsetY)
+                        .animation(nil, value: visualOffsetY)
+                        .zIndex(isDragging ? 100 : 0)
+                        .highPriorityGesture(
+                            workspaceDragGesture(for: workspace),
+                            including: appState.workspaces.count > 1 ? .all : .none
+                        )
                     }
                 }
                 .coordinateSpace(name: "workspaceList")
-                .onPreferenceChange(WorkspaceRowFramePreferenceKey.self) { frames in
-                    rowFrames = frames
+                .onPreferenceChange(WorkspaceRowHeightPreferenceKey.self) { heights in
+                    rowHeights = heights
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 12)
@@ -86,57 +92,91 @@ struct WorkspaceSidebar: View {
         .frame(width: ConchTheme.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(ConchTheme.sidebar)
+        .onDisappear {
+            popDragCursorIfNeeded()
+        }
+    }
+
+    private func orderedRowHeights() -> [CGFloat] {
+        appState.workspaces.map { rowHeights[$0.id] ?? fallbackRowHeight }
+    }
+
+    private func currentVisualOffsetY(for workspaceID: UUID) -> CGFloat {
+        guard let startIndex = dragStartIndex,
+            let currentIndex = appState.workspaces.firstIndex(where: { $0.id == workspaceID })
+        else {
+            return 0
+        }
+        return ReorderCalculator.compute(
+            sizes: orderedRowHeights(),
+            spacing: rowSpacing,
+            startIndex: startIndex,
+            currentIndex: currentIndex,
+            translation: dragTranslationY
+        ).visualOffset
     }
 
     private func workspaceDragGesture(for workspace: Workspace) -> some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .named("workspaceList"))
+        DragGesture(minimumDistance: 5, coordinateSpace: .named("workspaceList"))
             .onChanged { value in
-                if draggingWorkspaceID == nil {
-                    draggingWorkspaceID = workspace.id
-                    dragAnchorY = value.startLocation.y
-                    draggedNaturalMidY = rowFrames[workspace.id]?.midY ?? value.startLocation.y
+                if draggedWorkspaceID == nil {
+                    guard
+                        let index = appState.workspaces.firstIndex(where: { $0.id == workspace.id })
+                    else {
+                        return
+                    }
+                    draggedWorkspaceID = workspace.id
+                    dragStartIndex = index
+                    pushDragCursorIfNeeded()
                 }
-                guard draggingWorkspaceID == workspace.id else { return }
+                guard draggedWorkspaceID == workspace.id, let startIndex = dragStartIndex else {
+                    return
+                }
 
-                var currentOffset = value.location.y - dragAnchorY
-                let visualMidY = draggedNaturalMidY + currentOffset
+                dragTranslationY = value.translation.height
 
                 if let currentIndex = appState.workspaces.firstIndex(where: { $0.id == workspace.id })
                 {
-                    if currentOffset > 0, currentIndex + 1 < appState.workspaces.count {
-                        let next = appState.workspaces[currentIndex + 1]
-                        if let nextFrame = rowFrames[next.id], visualMidY > nextFrame.midY {
-                            let stride = nextFrame.height + rowSpacing
-                            dragAnchorY += stride
-                            draggedNaturalMidY += stride
-                            currentOffset = value.location.y - dragAnchorY
-                            withAnimation(reorderAnimation) {
-                                appState.moveWorkspace(fromID: workspace.id, toID: next.id)
-                            }
-                        }
-                    } else if currentOffset < 0, currentIndex - 1 >= 0 {
-                        let prev = appState.workspaces[currentIndex - 1]
-                        if let prevFrame = rowFrames[prev.id], visualMidY < prevFrame.midY {
-                            let stride = prevFrame.height + rowSpacing
-                            dragAnchorY -= stride
-                            draggedNaturalMidY -= stride
-                            currentOffset = value.location.y - dragAnchorY
-                            withAnimation(reorderAnimation) {
-                                appState.moveWorkspace(fromID: workspace.id, toID: prev.id)
-                            }
+                    let result = ReorderCalculator.compute(
+                        sizes: orderedRowHeights(),
+                        spacing: rowSpacing,
+                        startIndex: startIndex,
+                        currentIndex: currentIndex,
+                        translation: dragTranslationY
+                    )
+                    if result.targetIndex != currentIndex,
+                        appState.workspaces.indices.contains(result.targetIndex)
+                    {
+                        let targetID = appState.workspaces[result.targetIndex].id
+                        withAnimation(reorderAnimation) {
+                            appState.moveWorkspace(
+                                fromID: workspace.id, toID: targetID, persist: false)
                         }
                     }
                 }
-
-                dragOffsetY = currentOffset
             }
             .onEnded { _ in
-                guard draggingWorkspaceID == workspace.id else { return }
+                guard draggedWorkspaceID == workspace.id else { return }
+                popDragCursorIfNeeded()
                 withAnimation(reorderAnimation) {
-                    dragOffsetY = 0
-                    draggingWorkspaceID = nil
+                    dragTranslationY = 0
+                    dragStartIndex = nil
+                    draggedWorkspaceID = nil
                 }
+                appState.persistSessionOrder()
             }
+    }
+
+    private func pushDragCursorIfNeeded() {
+        guard !isDraggingCursorPushed else { return }
+        NSCursor.closedHand.push()
+        isDraggingCursorPushed = true
+    }
+
+    private func popDragCursorIfNeeded() {
+        guard isDraggingCursorPushed else { return }
+        NSCursor.pop()
+        isDraggingCursorPushed = false
     }
 
     private func pickWorkspaceFolder() {
@@ -165,83 +205,89 @@ private struct WorkspaceRow: View {
     @State private var isHovered = false
 
     var body: some View {
-        Button(action: onSelect) {
-            VStack(alignment: .leading, spacing: 4) {
-                HStack(spacing: 8) {
-                    Image(systemName: "folder")
-                        .font(.system(size: 12.5, weight: .regular))
-                        .foregroundStyle(folderColor)
-                        .frame(width: 14)
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Image(systemName: "folder")
+                    .font(.system(size: 12.5, weight: .regular))
+                    .foregroundStyle(folderColor)
+                    .frame(width: 14)
 
-                    Text(workspace.name)
-                        .font(
-                            .system(
-                                size: 12.5, weight: isActive ? .medium : .regular,
-                                design: .monospaced)
-                        )
-                        .foregroundStyle(
-                            isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary
-                        )
-                        .lineLimit(1)
-                        .truncationMode(.middle)
+                Text(workspace.name)
+                    .font(
+                        .system(
+                            size: 12.5, weight: isActive ? .medium : .regular,
+                            design: .monospaced)
+                    )
+                    .foregroundStyle(
+                        isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary
+                    )
+                    .lineLimit(1)
+                    .truncationMode(.middle)
 
-                    Spacer(minLength: 0)
-                }
-
-                if let branch = workspace.gitBranch {
-                    HStack(spacing: 6) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "arrow.triangle.branch")
-                                .font(.system(size: 10))
-                            Text(branch)
-                                .font(.system(size: 11, design: .monospaced))
-                                .lineLimit(1)
-                                .truncationMode(.tail)
-                        }
-                        .foregroundStyle(ConchTheme.textMuted)
-
-                        Spacer(minLength: 4)
-
-                        if workspace.hasLineDiff {
-                            HStack(spacing: 5) {
-                                if workspace.linesAdded > 0 {
-                                    Text("+\(workspace.linesAdded)")
-                                        .foregroundStyle(ConchTheme.diffGreen)
-                                }
-                                if workspace.linesRemoved > 0 {
-                                    Text("-\(workspace.linesRemoved)")
-                                        .foregroundStyle(ConchTheme.diffRed)
-                                }
-                            }
-                            .font(.system(size: 11, design: .monospaced))
-                        }
-                    }
-                    .padding(.leading, 22)
-                }
+                Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 7)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
+
+            if let branch = workspace.gitBranch {
+                HStack(spacing: 6) {
+                    HStack(spacing: 4) {
+                        Image(systemName: "arrow.triangle.branch")
+                            .font(.system(size: 10))
+                        Text(branch)
+                            .font(.system(size: 11, design: .monospaced))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .foregroundStyle(ConchTheme.textMuted)
+
+                    Spacer(minLength: 4)
+
+                    if workspace.hasLineDiff {
+                        HStack(spacing: 5) {
+                            if workspace.linesAdded > 0 {
+                                Text("+\(workspace.linesAdded)")
+                                    .foregroundStyle(ConchTheme.diffGreen)
+                            }
+                            if workspace.linesRemoved > 0 {
+                                Text("-\(workspace.linesRemoved)")
+                                    .foregroundStyle(ConchTheme.diffRed)
+                            }
+                        }
+                        .font(.system(size: 11, design: .monospaced))
+                    }
+                }
+                .padding(.leading, 22)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background {
+            ZStack {
+                if isDragging {
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(ConchTheme.sidebar)
+                }
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(rowBackground)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(
-                        isDragging ? ConchTheme.hairlineElevated : .clear,
-                        lineWidth: 1
-                    )
-            )
-            .shadow(
-                color: isDragging ? Color.black.opacity(0.35) : .clear,
-                radius: isDragging ? 8 : 0,
-                y: isDragging ? 3 : 0
-            )
-            .contentShape(Rectangle())
+            }
         }
-        .buttonStyle(.plain)
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(
+                    isDragging ? Color.white.opacity(0.16) : .clear,
+                    lineWidth: 1
+                )
+        )
+        .shadow(
+            color: isDragging ? Color.black.opacity(0.35) : .clear,
+            radius: isDragging ? 8 : 0,
+            y: isDragging ? 4 : 0
+        )
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onSelect)
         .onHover { isHovered = $0 }
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .contextMenu {
             Button("Reveal in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([workspace.rootURL])
