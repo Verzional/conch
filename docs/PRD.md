@@ -87,7 +87,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 ### 4.3 Block Copy (OSC 133)
 
 - Uses Ghostty's bundled shell integration (`OSC 133 A/B/C/D`) to track exact prompt, command, and output boundaries.
-- `⌘⇧C` copies the output of the latest (or selected) command block directly to `NSPasteboard`, supplemented by a subtle hover pill (`Copy Cmd` / `Copy Output`).
+- `⌘⇧C` copies the command & output of the latest (or selected) command block directly to `NSPasteboard`, supplemented by a subtle hover pill (`Copy Command` / `Copy Output` / `Copy Command & Output`).
 
 ### 4.4 Mini Editor Drawer with AI Diffs (CodeMirror 6)
 
@@ -143,7 +143,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 | `⌘K`          | Workspace Quick Switcher                           |
 | `⌘B`          | Toggle Workspace Sidebar                           |
 | `⌘⇧D`         | Toggle Mini Editor Diff Drawer / Unstaged popover  |
-| `⌘⇧C`         | Copy last command block output (OSC 133)           |
+| `⌘⇧C`         | Copy last command & output (OSC 133)               |
 | `⌘,`          | Open minimal Settings sheet                        |
 | `⌘S`          | Save manual edits in Mini Editor Drawer            |
 | `Esc`         | Dismiss autocomplete popover or Mini Editor Drawer |

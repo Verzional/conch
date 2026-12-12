@@ -78,7 +78,7 @@ Run `conch spawn` (or `conch spawn <preset>`) inside any `Shell` tab to live-rel
 | `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9 |
 | `⌘K` | Workspace Quick Switcher |
 | `⌘B` | Toggle Workspace Sidebar |
-| `⌘⇧C` | Copy last command block output |
+| `⌘⇧C` | Copy last command & output |
 | `⌘,` | Open Settings |
 | `Tab` / `↑` `↓` / `Esc` | Accept, navigate, or dismiss autocomplete |
 | `Shift+Enter` / `Option+Enter` | Insert newline in bottom input bar |
