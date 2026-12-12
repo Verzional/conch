@@ -28,7 +28,17 @@ if [ -n "$SIGN_ID" ]; then
     if [ -n "${NOTARY_PROFILE:-}" ] || [ "${1:-}" = "--timestamp" ]; then
         TIMESTAMP_ARGS=("--timestamp")
     fi
-    codesign -s "$SIGN_ID" --force --deep --options runtime "${TIMESTAMP_ARGS[@]}" "$APP_STAGE"
+    SPARKLE_DIR="$APP_STAGE/Contents/Frameworks/Sparkle.framework/Versions/B"
+    if [ -d "$SPARKLE_DIR" ]; then
+        echo "   Signing Sparkle framework components..."
+        codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$SPARKLE_DIR/XPCServices/Downloader.xpc"
+        codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$SPARKLE_DIR/XPCServices/Installer.xpc"
+        codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$SPARKLE_DIR/Updater.app"
+        codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$SPARKLE_DIR/Autoupdate"
+        codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$APP_STAGE/Contents/Frameworks/Sparkle.framework"
+    fi
+    echo "   Signing Conch.app..."
+    codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$APP_STAGE"
 else
     echo "⚠️  Developer ID not found. Signing ad-hoc..."
     codesign -s - --force --deep "$APP_STAGE"

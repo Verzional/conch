@@ -1,0 +1,180 @@
+#!/bin/zsh
+# ==============================================================================
+# Conch Unified Release Orchestrator
+# ==============================================================================
+# Usage:
+#   ./scripts/release.sh <version> [--yes] [--dry-run] [--skip-tests]
+#
+# Example:
+#   ./scripts/release.sh 1.1.0 --yes
+# ==============================================================================
+
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$REPO_ROOT"
+
+TARGET_VERSION=""
+DRY_RUN=false
+AUTO_CONFIRM=false
+SKIP_TESTS=false
+
+while [[ $# -gt 0 ]]; do
+    case "$1" in
+        --dry-run) DRY_RUN=true; shift ;;
+        --yes|-y) AUTO_CONFIRM=true; shift ;;
+        --skip-tests) SKIP_TESTS=true; shift ;;
+        *)
+            if [ -z "$TARGET_VERSION" ]; then
+                TARGET_VERSION="${1#v}"
+            fi
+            shift
+            ;;
+    esac
+done
+
+if [ -z "$TARGET_VERSION" ]; then
+    echo "Usage: ./scripts/release.sh <version> [--yes] [--dry-run] [--skip-tests]"
+    exit 1
+fi
+
+TAG_NAME="v${TARGET_VERSION}"
+for cmd in git xcodebuild codesign hdiutil gh python3; do
+    command -v "$cmd" >/dev/null 2>&1 || { echo "Missing required tool: $cmd"; exit 1; }
+done
+
+if git rev-parse "$TAG_NAME" >/dev/null 2>&1; then
+    echo "Tag ${TAG_NAME} already exists locally."
+    exit 1
+fi
+
+CURRENT_BUILD=$(python3 -c '
+import re, pathlib
+text = pathlib.Path("Conch.xcodeproj/project.xcproj").read_text()
+m = re.search(r"\"CURRENT_PROJECT_VERSION\":\s*\"(\d+)\"", text)
+print(m.group(1) if m else "1")
+')
+NEW_BUILD=$((CURRENT_BUILD + 1))
+
+echo "==> Releasing Conch ${TAG_NAME} (build ${NEW_BUILD})"
+if [ "$DRY_RUN" = true ]; then
+    echo "Dry run complete. No files modified."
+    exit 0
+fi
+
+if [ "$AUTO_CONFIRM" = false ]; then
+    read -q "REPLY?Proceed with releasing ${TAG_NAME} (build ${NEW_BUILD})? [y/N] "
+    echo ""
+    [[ "$REPLY" =~ ^[Yy]$ ]] || exit 0
+fi
+
+if [ "$SKIP_TESTS" = false ]; then
+    ./scripts/verify.sh
+fi
+
+python3 - "$TARGET_VERSION" "$NEW_BUILD" <<'PY'
+import re, sys, pathlib
+ver, build = sys.argv[1], sys.argv[2]
+p = pathlib.Path("Conch.xcodeproj/project.xcproj")
+text = p.read_text()
+text = re.sub(r'"MARKETING_VERSION":\s*"[^"]+"', f'"MARKETING_VERSION": "{ver}"', text)
+text = re.sub(r'"CURRENT_PROJECT_VERSION":\s*"[^"]+"', f'"CURRENT_PROJECT_VERSION": "{build}"', text)
+p.write_text(text)
+PY
+
+./scripts/package.sh --timestamp
+DMG_SHA256=$(shasum -a 256 Conch.dmg | awk '{print $1}')
+DMG_LEN=$(stat -f%z Conch.dmg)
+PUB_DATE=$(date "+%a, %d %b %Y %H:%M:%S %z")
+
+# Sign DMG with Sparkle EdDSA if sign_update is available in DerivedData
+SIGN_UPDATE=$(find ~/Library/Developer/Xcode/DerivedData -path "*/Sparkle/bin/sign_update" -type f -perm +111 2>/dev/null | head -n 1 || true)
+ED_SIG_ATTR=""
+if [ -n "$SIGN_UPDATE" ]; then
+    ED_SIG=$("$SIGN_UPDATE" -p Conch.dmg 2>/dev/null || true)
+    if [ -n "$ED_SIG" ]; then
+        ED_SIG_ATTR=" sparkle:edSignature=\"${ED_SIG}\""
+    fi
+fi
+
+python3 - "$TARGET_VERSION" "$NEW_BUILD" "$PUB_DATE" "$DMG_LEN" "$ED_SIG_ATTR" <<'PY'
+import sys, pathlib
+ver, build, pub_date, length, ed_sig = sys.argv[1:6]
+p = pathlib.Path("appcast.xml")
+text = p.read_text()
+item = f"""    <item>
+      <title>Conch {ver}</title>
+      <pubDate>{pub_date}</pubDate>
+      <sparkle:version>{build}</sparkle:version>
+      <sparkle:shortVersionString>{ver}</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/Verzional/conch/releases/download/v{ver}/Conch.dmg" length="{length}" type="application/octet-stream"{ed_sig} />
+    </item>
+"""
+marker = "    <language>en</language>\n"
+assert marker in text
+p.write_text(text.replace(marker, marker + item, 1))
+PY
+
+./scripts/changelog.sh
+TODAY=$(date "+%Y-%m-%d")
+python3 - "$TARGET_VERSION" "$TODAY" <<'PY'
+import sys, pathlib
+ver, today = sys.argv[1], sys.argv[2]
+p = pathlib.Path("CHANGELOG.md")
+text = p.read_text()
+p.write_text(text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{ver}] - {today}\n", 1))
+PY
+
+git add Conch.xcodeproj/project.xcproj appcast.xml CHANGELOG.md
+git commit -m "chore(release): prepare Conch ${TAG_NAME}"
+git tag -a "$TAG_NAME" -m "Conch ${TAG_NAME}"
+git push origin main --tags
+
+gh release create "$TAG_NAME" Conch.dmg \
+    --title "Conch ${TAG_NAME}" \
+    --generate-notes
+
+TAP_REPO="Verzional/homebrew-tap"
+CASK_PATH="Casks/conch.rb"
+EXISTING_SHA=$(gh api "repos/${TAP_REPO}/contents/${CASK_PATH}" --jq '.sha' 2>/dev/null || true)
+CASK_CONTENT=$(cat << EOF
+cask "conch" do
+  version "${TARGET_VERSION}"
+  sha256 "${DMG_SHA256}"
+
+  url "https://github.com/Verzional/conch/releases/download/v#{version}/Conch.dmg"
+  name "Conch"
+  desc "Minimalistic native macOS developer terminal built with SwiftUI and libghostty"
+  homepage "https://github.com/Verzional/conch"
+
+  livecheck do
+    url :url
+    strategy :github_latest
+  end
+
+  depends_on macos: ">= :sequoia"
+
+  app "Conch.app"
+
+  zap trash: [
+    "~/Library/Application Support/Conch",
+    "~/.config/conch",
+  ]
+end
+EOF
+)
+CASK_B64=$(printf '%s\n' "$CASK_CONTENT" | base64)
+if [ -n "$EXISTING_SHA" ]; then
+    gh api --method PUT "repos/${TAP_REPO}/contents/${CASK_PATH}" \
+        --field message="chore(cask): bump conch to ${TARGET_VERSION}" \
+        --field content="$CASK_B64" \
+        --field sha="$EXISTING_SHA" > /dev/null
+else
+    gh api --method PUT "repos/${TAP_REPO}/contents/${CASK_PATH}" \
+        --field message="feat(cask): add conch ${TARGET_VERSION}" \
+        --field content="$CASK_B64" > /dev/null
+fi
+
+rm -rf .release-build Conch.dmg
+echo "✅ Released Conch ${TAG_NAME} (DMG + Sparkle appcast + Homebrew Cask)"
