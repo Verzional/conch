@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-12
+
+### Added
+
+- **workspaces:** add unstaged changes popover and refine sidebar spacing
+- **theme:** add theme-synced palette across window chrome
+- **workspaces:** add off-main-actor FSEvents workspace watcher and Git diff engine
+
+### Fixed
+
+- **terminal:** sync surface geometry, trim bottom padding, and remap block copy shortcut
+- **performance:** eliminate SwiftUI layout and focus loop stalling CursorUIViewService
+- **terminal:** restore preset tabs as idle shells and unify docked input on command exit
+- **tabs:** prevent half-width tab clipping and stabilize horizontal tab reorder
+- **terminal:** prevent docked output clicks from stealing first responder
+- **ux:** lock docked shell focus, prioritize path autocomplete, smooth tab reorder, and replace tab on spawn
+
 ## [0.2.0] - 2026-12-12
 
 ### Added
