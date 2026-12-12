@@ -145,6 +145,9 @@ final class ConchTerminalView: TerminalView {
     private var isShowingLinkCursor = false
     private var lastPassiveHoverRow: Int?
     private var hoverTrackingArea: NSTrackingArea?
+    var hasHoverTrackingArea: Bool { hoverTrackingArea != nil }
+    private var hasReportedNonZeroLayout = false
+    private var hasPendingContentInvalidation = false
     private nonisolated(unsafe) var flagsChangedMonitor: Any?
     private let linkUnderlineLayer: CALayer = {
         let layer = CALayer()
@@ -159,8 +162,10 @@ final class ConchTerminalView: TerminalView {
             guard isInteractionEnabled != oldValue else { return }
             if isInteractionEnabled {
                 installFlagsChangedMonitorIfNeeded()
+                updateHoverTrackingArea()
             } else {
                 removeFlagsChangedMonitor()
+                removeHoverTrackingArea()
                 clearCommandHover()
                 lastPassiveHoverRow = nil
             }
@@ -214,6 +219,7 @@ final class ConchTerminalView: TerminalView {
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
             removeFlagsChangedMonitor()
+            removeHoverTrackingArea()
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -225,21 +231,23 @@ final class ConchTerminalView: TerminalView {
         ensureUnderlineLayerAttached()
         if let window {
             window.acceptsMouseMovedEvents = true
-            updateTrackingAreas()
+            updateHoverTrackingArea()
             installFlagsChangedMonitorIfNeeded()
-            if bounds.width > 0 && bounds.height > 0 {
-                onNonZeroLayout?()
-            }
+            notifyNonZeroLayoutIfNeeded()
         } else {
             removeFlagsChangedMonitor()
+            removeHoverTrackingArea()
         }
     }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
-        if let hoverTrackingArea {
-            removeTrackingArea(hoverTrackingArea)
-        }
+        updateHoverTrackingArea()
+    }
+
+    private func updateHoverTrackingArea() {
+        removeHoverTrackingArea()
+        guard isInteractionEnabled, window != nil else { return }
         let area = NSTrackingArea(
             rect: .zero,
             options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
@@ -250,6 +258,27 @@ final class ConchTerminalView: TerminalView {
         hoverTrackingArea = area
     }
 
+    private func removeHoverTrackingArea() {
+        if let hoverTrackingArea {
+            removeTrackingArea(hoverTrackingArea)
+            self.hoverTrackingArea = nil
+        }
+    }
+
+    private func notifyNonZeroLayoutIfNeeded() {
+        guard !hasReportedNonZeroLayout,
+            onNonZeroLayout != nil,
+            bounds.width > 0,
+            bounds.height > 0
+        else {
+            return
+        }
+        hasReportedNonZeroLayout = true
+        DispatchQueue.main.async { [weak self] in
+            self?.onNonZeroLayout?()
+        }
+    }
+
     override func updateLayer() {
         super.updateLayer()
         applyLayerBackgroundColor()
@@ -257,15 +286,20 @@ final class ConchTerminalView: TerminalView {
     }
 
     override func setFrameSize(_ newSize: NSSize) {
+        let sizeChanged =
+            abs(newSize.width - frame.size.width) > 0.5
+            || abs(newSize.height - frame.size.height) > 0.5
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         super.setFrameSize(newSize)
         applyLayerBackgroundColor()
         CATransaction.commit()
-        hideLinkUnderline()
-        invalidatePassiveHover()
+        if sizeChanged {
+            hideLinkUnderline()
+            invalidatePassiveHover(deferred: true)
+        }
         if newSize.width > 0 && newSize.height > 0 {
-            onNonZeroLayout?()
+            notifyNonZeroLayoutIfNeeded()
         }
     }
 
@@ -503,9 +537,19 @@ final class ConchTerminalView: TerminalView {
         }
     }
 
-    private func invalidatePassiveHover() {
+    private func invalidatePassiveHover(deferred: Bool = false) {
         lastPassiveHoverRow = nil
-        onContentInvalidated?()
+        if deferred {
+            guard !hasPendingContentInvalidation else { return }
+            hasPendingContentInvalidation = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.hasPendingContentInvalidation = false
+                self.onContentInvalidated?()
+            }
+        } else {
+            onContentInvalidated?()
+        }
     }
 
     private func evaluateCommandHover(at localPoint: CGPoint) {

@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import Testing
@@ -118,6 +119,45 @@ struct TerminalInputBarTests {
 
         view.isDockedInputActive = false
         #expect(view.acceptsFirstResponder)
+    }
+
+    @Test @MainActor func conchTerminalViewDefersLayoutCallbacksAndGatesTrackingAreaOnInteraction() {
+        let view = ConchTerminalView(
+            frame: .zero,
+            backgroundColor: TerminalConfigAdapter.backgroundCGColor(for: .default),
+            isDockedInputActive: true
+        )
+
+        var layoutCallbackFiredSynchronously = false
+        var invalidationFiredSynchronously = false
+        view.onNonZeroLayout = { layoutCallbackFiredSynchronously = true }
+        view.onContentInvalidated = { invalidationFiredSynchronously = true }
+
+        // setFrameSize must never mutate SwiftUI state synchronously during AppKit layout.
+        view.setFrameSize(NSSize(width: 480, height: 320))
+        #expect(!layoutCallbackFiredSynchronously)
+        #expect(!invalidationFiredSynchronously)
+
+        // Inactive tabs must not install Conch's passive hover tracking area.
+        view.isInteractionEnabled = false
+        view.updateTrackingAreas()
+        #expect(!view.hasHoverTrackingArea)
+
+        // When attached to a window and active, hover tracking area installs and tears down cleanly.
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 480, height: 320),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = view
+        #expect(!view.hasHoverTrackingArea)
+
+        view.isInteractionEnabled = true
+        #expect(view.hasHoverTrackingArea)
+
+        view.isInteractionEnabled = false
+        #expect(!view.hasHoverTrackingArea)
     }
 
     @Test func detectsInteractiveCommandsIncludingEnvAndWrappers() {

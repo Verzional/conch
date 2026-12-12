@@ -203,7 +203,11 @@ private struct TabStrip: View {
 
                 IconButton(symbol: "plus", help: "New Tab (⌘T)", action: onAddTab)
             }
-            .fixedSize(horizontal: !layout.isOverflowing, vertical: false)
+            .frame(
+                width: layout.isOverflowing
+                    ? nil : (stripWidth + TabBarLayout.addButtonReservedWidth),
+                alignment: .leading
+            )
             .frame(
                 maxWidth: layout.isOverflowing ? .infinity : nil,
                 alignment: .leading
@@ -226,7 +230,10 @@ private struct TabStrip: View {
                 .frame(width: 0, height: 0)
         }
         .onChange(of: tabIDSet) { _, validIDs in
-            hoveredTabIDs = hoveredTabIDs.intersection(validIDs)
+            let filtered = hoveredTabIDs.intersection(validIDs)
+            if filtered != hoveredTabIDs {
+                hoveredTabIDs = filtered
+            }
             if draggedTabID != nil || settlingTabID != nil {
                 resetDragStateImmediately()
             }
@@ -318,8 +325,10 @@ private struct TabStrip: View {
                 },
                 onTabHoverChange: { hovering in
                     if hovering {
-                        hoveredTabIDs.insert(tab.id)
-                    } else {
+                        if !hoveredTabIDs.contains(tab.id) {
+                            hoveredTabIDs.insert(tab.id)
+                        }
+                    } else if hoveredTabIDs.contains(tab.id) {
                         hoveredTabIDs.remove(tab.id)
                     }
                 }
@@ -590,7 +599,11 @@ private struct TabPillView: View {
                 onSelect: onSelect,
                 onDoubleClick: onBeginRename,
                 onClose: onClose,
-                onHoverChange: { isPillHovered = $0 },
+                onHoverChange: { hovering in
+                    if isPillHovered != hovering {
+                        isPillHovered = hovering
+                    }
+                },
                 onDragStart: onDragStart,
                 onDragChanged: onDragChanged,
                 onDragEnded: onDragEnded,
@@ -709,6 +722,7 @@ private struct TabPillInteractionView: NSViewRepresentable {
         private var isDragging = false
         private var hasPushedDragCursor = false
         private var lastReportedHover = false
+        private var hasScheduledHoverSync = false
         private nonisolated(unsafe) var mouseUpMonitor: Any?
         private nonisolated(unsafe) var resignObservers: [NSObjectProtocol] = []
 
@@ -750,12 +764,12 @@ private struct TabPillInteractionView: NSViewRepresentable {
             )
             addTrackingArea(area)
             trackingArea = area
-            syncHoverStateWithCurrentMouseLocation()
+            scheduleSyncHoverStateWithCurrentMouseLocation()
         }
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            syncHoverStateWithCurrentMouseLocation()
+            scheduleSyncHoverStateWithCurrentMouseLocation()
         }
 
         override func mouseEntered(with event: NSEvent) {
@@ -799,16 +813,31 @@ private struct TabPillInteractionView: NSViewRepresentable {
 
         override func viewWillMove(toWindow newWindow: NSWindow?) {
             if newWindow == nil {
-                reportHover(false)
+                if lastReportedHover {
+                    lastReportedHover = false
+                    let callback = onHoverChange
+                    DispatchQueue.main.async {
+                        callback(false)
+                    }
+                }
                 cancelDragIfNeeded()
             }
             super.viewWillMove(toWindow: newWindow)
         }
 
-        private func syncHoverStateWithCurrentMouseLocation() {
-            guard let window else { return }
-            let localPoint = convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            reportHover(bounds.contains(localPoint))
+        private func scheduleSyncHoverStateWithCurrentMouseLocation() {
+            guard !hasScheduledHoverSync else { return }
+            hasScheduledHoverSync = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.hasScheduledHoverSync = false
+                guard let window = self.window else {
+                    self.reportHover(false)
+                    return
+                }
+                let localPoint = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
+                self.reportHover(self.bounds.contains(localPoint))
+            }
         }
 
         private func reportHover(_ hovering: Bool) {
@@ -956,6 +985,7 @@ private struct WindowMovabilityBridge: NSViewRepresentable {
     @MainActor
     final class BridgeNSView: NSView {
         var desiredMovable = true
+        private var hasScheduledApply = false
 
         override func hitTest(_ point: NSPoint) -> NSView? {
             nil
@@ -974,8 +1004,16 @@ private struct WindowMovabilityBridge: NSViewRepresentable {
         }
 
         func applyMovability() {
-            guard let window, window.isMovable != desiredMovable else { return }
-            window.isMovable = desiredMovable
+            guard !hasScheduledApply else { return }
+            hasScheduledApply = true
+            DispatchQueue.main.async { [weak self] in
+                guard let self else { return }
+                self.hasScheduledApply = false
+                guard let window = self.window, window.isMovable != self.desiredMovable else {
+                    return
+                }
+                window.isMovable = self.desiredMovable
+            }
         }
 
         func restoreWindowMovability() {

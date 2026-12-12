@@ -432,21 +432,19 @@ final class TerminalInputFocusProxy {
     fileprivate weak var textView: CommandInputTextView?
 
     func focusAndHandleKeyEvent(_ event: NSEvent) {
-        guard let textView else { return }
-        textView.wantsFocus = true
+        guard let textView, textView.canAttemptFocus else { return }
+        textView.setWantsFocus(true)
         if let window = textView.window, window.firstResponder !== textView {
-            window.makeFirstResponder(textView)
+            _ = window.makeFirstResponder(textView)
         }
         textView.keyDown(with: event)
     }
 
     func focusImmediately() {
-        guard let textView else { return }
-        textView.wantsFocus = true
+        guard let textView, textView.canAttemptFocus else { return }
+        textView.setWantsFocus(true)
         if let window = textView.window, window.firstResponder !== textView {
-            window.makeFirstResponder(textView)
-        } else {
-            textView.requestFocusIfNeeded()
+            _ = window.makeFirstResponder(textView)
         }
     }
 }
@@ -474,6 +472,7 @@ struct TerminalInputBar: View {
     let onPrefixWidthChange: (CGFloat) -> Void
 
     @State private var measuredContentHeight: CGFloat = 0
+    @State private var lastReportedPrefixWidth: CGFloat = 0
 
     private var resolvedNSFont: NSFont {
         TerminalConfigAdapter.monospacedNSFont(for: config)
@@ -529,9 +528,11 @@ struct TerminalInputBar: View {
                 .background(
                     GeometryReader { proxy in
                         Color.clear
-                            .onAppear { onPrefixWidthChange(proxy.size.width) }
+                            .onAppear {
+                                reportPrefixWidthIfNeeded(proxy.size.width)
+                            }
                             .onChange(of: proxy.size.width) { _, newWidth in
-                                onPrefixWidthChange(newWidth)
+                                reportPrefixWidthIfNeeded(newWidth)
                             }
                     }
                 )
@@ -573,6 +574,12 @@ struct TerminalInputBar: View {
         .onTapGesture {
             isFocused = true
         }
+    }
+
+    private func reportPrefixWidthIfNeeded(_ width: CGFloat) {
+        guard abs(lastReportedPrefixWidth - width) > 0.5 else { return }
+        lastReportedPrefixWidth = width
+        onPrefixWidthChange(width)
     }
 
     private func submitCurrentDraft() {
@@ -688,13 +695,13 @@ private struct TerminalCommandEditor: NSViewRepresentable {
 
         applyStyling(to: textView, font: font)
         textView.string = text
-        textView.wantsFocus = isFocused
+        textView.setWantsFocus(isFocused)
+        context.coordinator.lastSyncedFocused = isFocused
         wireCallbacks(on: textView, coordinator: context.coordinator)
 
         scrollView.documentView = textView
         context.coordinator.textView = textView
         focusProxy.textView = textView
-        context.coordinator.reportContentHeight(of: textView)
         return scrollView
     }
 
@@ -703,31 +710,53 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         guard let textView = scrollView.documentView as? CommandInputTextView else { return }
 
         focusProxy.textView = textView
-        textView.wantsFocus = isFocused
         wireCallbacks(on: textView, coordinator: context.coordinator)
 
-        if textView.string != text {
+        let textChanged = (textView.string != text)
+        let fontChanged = (textView.font != font)
+        if textChanged {
             context.coordinator.isProgrammaticUpdate = true
             textView.string = text
             applyStyling(to: textView, font: font)
             textView.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
             context.coordinator.isProgrammaticUpdate = false
             textView.scrollRangeToVisible(textView.selectedRange())
-        } else if textView.font != font {
+        } else if fontChanged {
             applyStyling(to: textView, font: font)
         }
 
-        context.coordinator.reportContentHeight(of: textView)
+        if textChanged || fontChanged {
+            context.coordinator.reportContentHeight(of: textView)
+        }
 
-        if isFocused {
-            textView.requestFocusIfNeeded()
-        } else if let window = textView.window, window.firstResponder === textView {
-            DispatchQueue.main.async {
-                guard !textView.wantsFocus, let currentWindow = textView.window else { return }
-                if currentWindow.firstResponder === textView {
+        let focusTransitioned = (context.coordinator.lastSyncedFocused != isFocused)
+        context.coordinator.lastSyncedFocused = isFocused
+        if focusTransitioned {
+            textView.setWantsFocus(isFocused)
+            if isFocused {
+                textView.requestFocusIfNeeded()
+            } else if let window = textView.window, window.firstResponder === textView {
+                DispatchQueue.main.async { [weak textView] in
+                    guard let textView,
+                        !textView.wantsFocus,
+                        let currentWindow = textView.window,
+                        currentWindow.firstResponder === textView
+                    else {
+                        return
+                    }
                     currentWindow.makeFirstResponder(nil)
                 }
             }
+        }
+    }
+
+    static func dismantleNSView(_ scrollView: NSScrollView, coordinator: Coordinator) {
+        guard let textView = scrollView.documentView as? CommandInputTextView else { return }
+        textView.setWantsFocus(false)
+        textView.onFocusChange = nil
+        textView.onLayoutChange = nil
+        if coordinator.parent.focusProxy.textView === textView {
+            coordinator.parent.focusProxy.textView = nil
         }
     }
 
@@ -794,9 +823,11 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         }
         textView.onFocusChange = { [weak coordinator] focused in
             guard let coordinator else { return }
+            coordinator.lastSyncedFocused = focused
             if coordinator.parent.isFocused != focused {
                 DispatchQueue.main.async { [weak coordinator] in
-                    coordinator?.parent.isFocused = focused
+                    guard let coordinator, coordinator.parent.isFocused != focused else { return }
+                    coordinator.parent.isFocused = focused
                 }
             }
         }
@@ -807,6 +838,10 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         var parent: TerminalCommandEditor
         weak var textView: CommandInputTextView?
         var isProgrammaticUpdate = false
+        var lastSyncedFocused: Bool?
+        private var lastMeasuredText: String?
+        private var lastMeasuredFont: NSFont?
+        private var lastMeasuredWidth: CGFloat = -1
         private var lastReportedHeight: CGFloat = 0
 
         init(parent: TerminalCommandEditor) {
@@ -840,17 +875,34 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         }
 
         func reportContentHeight(of textView: NSTextView) {
-            guard let layoutManager = textView.layoutManager,
-                let textContainer = textView.textContainer
-            else {
-                return
-            }
-            layoutManager.ensureLayout(for: textContainer)
-            let usedHeight = ceil(layoutManager.usedRect(for: textContainer).height)
+            let currentText = textView.string
+            let currentFont = parent.font
+            let currentWidth = textView.bounds.width
+
+            let textUnchanged = (lastMeasuredText == currentText)
+            let fontUnchanged = (lastMeasuredFont == currentFont)
+            let widthUnchanged = abs(lastMeasuredWidth - currentWidth) <= 0.5
+            guard !(textUnchanged && fontUnchanged && widthUnchanged) else { return }
+
+            lastMeasuredText = currentText
+            lastMeasuredFont = currentFont
+            lastMeasuredWidth = currentWidth
+
             let lineHeight = ceil(
-                parent.font.ascender - parent.font.descender + parent.font.leading
+                currentFont.ascender - currentFont.descender + currentFont.leading
             )
-            let measured = max(lineHeight, usedHeight)
+            let measured: CGFloat
+            if currentWidth > 0.5,
+                let layoutManager = textView.layoutManager,
+                let textContainer = textView.textContainer
+            {
+                layoutManager.ensureLayout(for: textContainer)
+                let usedHeight = ceil(layoutManager.usedRect(for: textContainer).height)
+                measured = max(lineHeight, usedHeight)
+            } else {
+                measured = lineHeight
+            }
+
             guard abs(measured - lastReportedHeight) > 0.5 else { return }
             lastReportedHeight = measured
             DispatchQueue.main.async { [weak self] in
@@ -862,7 +914,10 @@ private struct TerminalCommandEditor: NSViewRepresentable {
 
 @MainActor
 private final class CommandInputTextView: NSTextView {
-    var wantsFocus = false
+    private(set) var wantsFocus = false
+    private var focusRequestGeneration: Int = 0
+    private var failedFocusAttemptGeneration: Int = -1
+    private var hasPendingFocusRequest = false
     var isAutocompleteVisibleProvider: (() -> Bool)?
     var onSubmit: (() -> Void)?
     var onTab: (() -> Void)?
@@ -880,9 +935,27 @@ private final class CommandInputTextView: NSTextView {
     var onLayoutChange: (() -> Void)?
     var onFocusChange: ((Bool) -> Void)?
 
+    var canAttemptFocus: Bool {
+        guard let window,
+            window.isVisible,
+            !isHiddenOrHasHiddenAncestor
+        else {
+            return false
+        }
+        return true
+    }
+
+    func setWantsFocus(_ value: Bool) {
+        if value && !wantsFocus {
+            focusRequestGeneration &+= 1
+        }
+        wantsFocus = value
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
         if wantsFocus {
+            focusRequestGeneration &+= 1
             requestFocusIfNeeded()
         }
     }
@@ -890,6 +963,8 @@ private final class CommandInputTextView: NSTextView {
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted {
+            wantsFocus = true
+            failedFocusAttemptGeneration = -1
             onFocusChange?(true)
         }
         return accepted
@@ -898,6 +973,7 @@ private final class CommandInputTextView: NSTextView {
     override func resignFirstResponder() -> Bool {
         let resigned = super.resignFirstResponder()
         if resigned {
+            wantsFocus = false
             onFocusChange?(false)
         }
         return resigned
@@ -907,7 +983,9 @@ private final class CommandInputTextView: NSTextView {
         let widthChanged = abs(newSize.width - frame.size.width) > 0.5
         super.setFrameSize(newSize)
         if widthChanged {
-            onLayoutChange?()
+            DispatchQueue.main.async { [weak self] in
+                self?.onLayoutChange?()
+            }
         }
     }
 
@@ -932,12 +1010,29 @@ private final class CommandInputTextView: NSTextView {
     }
 
     func requestFocusIfNeeded() {
-        guard wantsFocus, let window else { return }
-        if window.firstResponder === self { return }
+        guard wantsFocus,
+            window != nil,
+            !hasPendingFocusRequest,
+            failedFocusAttemptGeneration != focusRequestGeneration
+        else {
+            return
+        }
+        if window?.firstResponder === self { return }
+        let generation = focusRequestGeneration
+        hasPendingFocusRequest = true
         DispatchQueue.main.async { [weak self] in
-            guard let self, self.wantsFocus, let currentWindow = self.window else { return }
-            guard currentWindow.firstResponder !== self else { return }
-            currentWindow.makeFirstResponder(self)
+            guard let self else { return }
+            self.hasPendingFocusRequest = false
+            guard self.wantsFocus,
+                self.canAttemptFocus,
+                let currentWindow = self.window,
+                currentWindow.firstResponder !== self
+            else {
+                return
+            }
+            if !currentWindow.makeFirstResponder(self) {
+                self.failedFocusAttemptGeneration = generation
+            }
         }
     }
 

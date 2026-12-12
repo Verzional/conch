@@ -159,42 +159,59 @@ struct TerminalLeafView: View {
             }
 
             if shouldShowInputBar {
-                TerminalInputBar(
-                    folderName: activeFolderName,
-                    config: config,
-                    availablePaneHeight: paneHeight > 0 ? paneHeight : nil,
-                    focusProxy: inputFocusProxy,
-                    draft: $inputDraft,
-                    history: $commandHistory,
-                    isFocused: $isInputBarFocused,
-                    isAutocompleteVisible: autocompleteState.isVisible,
-                    onSubmit: handleSubmitCommand,
-                    onForwardCtrlC: forwardCtrlCToPTY,
-                    hasTerminalSelection: {
-                        (state.attachedPlatformView as? ConchTerminalView)?.selectionRegion != nil
-                    },
-                    onCopyTerminalSelection: {
-                        (state.attachedPlatformView as? ConchTerminalView)?.copy(nil)
-                    },
-                    onAutocompleteTab: handleAutocompleteTab,
-                    onAutocompleteMoveUp: { autocompleteState.moveUp() },
-                    onAutocompleteMoveDown: { autocompleteState.moveDown() },
-                    onAutocompleteEnter: handleAutocompleteEnter,
-                    onAutocompleteEscape: handleAutocompleteEscape,
-                    onDismissAutocomplete: { dismissAutocomplete(reset: true) },
-                    onPrefixWidthChange: { width in inputPrefixWidth = width }
-                )
-                .opacity(isActive ? 1 : 0)
-                .animation(nil, value: isActive)
-                .allowsHitTesting(isActive)
+                if isActive {
+                    TerminalInputBar(
+                        folderName: activeFolderName,
+                        config: config,
+                        availablePaneHeight: paneHeight > 0 ? paneHeight : nil,
+                        focusProxy: inputFocusProxy,
+                        draft: $inputDraft,
+                        history: $commandHistory,
+                        isFocused: $isInputBarFocused,
+                        isAutocompleteVisible: autocompleteState.isVisible,
+                        onSubmit: handleSubmitCommand,
+                        onForwardCtrlC: forwardCtrlCToPTY,
+                        hasTerminalSelection: {
+                            (state.attachedPlatformView as? ConchTerminalView)?.selectionRegion != nil
+                        },
+                        onCopyTerminalSelection: {
+                            (state.attachedPlatformView as? ConchTerminalView)?.copy(nil)
+                        },
+                        onAutocompleteTab: handleAutocompleteTab,
+                        onAutocompleteMoveUp: { autocompleteState.moveUp() },
+                        onAutocompleteMoveDown: { autocompleteState.moveDown() },
+                        onAutocompleteEnter: handleAutocompleteEnter,
+                        onAutocompleteEscape: handleAutocompleteEscape,
+                        onDismissAutocomplete: { dismissAutocomplete(reset: true) },
+                        onPrefixWidthChange: { width in
+                            if abs(inputPrefixWidth - width) > 0.5 {
+                                inputPrefixWidth = width
+                            }
+                        }
+                    )
+                } else {
+                    // Static resting-height spacer keeps inactive TerminalSurfaceView dimensions
+                    // locked (zero PTY SIGWINCH on tab switch) while guaranteeing strictly ONE
+                    // mounted NSTextView / CursorUIViewService connection in the window.
+                    ConchTheme.sidebar
+                        .frame(height: TerminalInputBarLayout.minBarHeight + 1)
+                        .opacity(0)
+                        .allowsHitTesting(false)
+                }
             }
         }
         .background(
             GeometryReader { proxy in
                 Color.clear
-                    .onAppear { paneHeight = proxy.size.height }
+                    .onAppear {
+                        if abs(paneHeight - proxy.size.height) > 0.5 {
+                            paneHeight = proxy.size.height
+                        }
+                    }
                     .onChange(of: proxy.size.height) { _, newHeight in
-                        paneHeight = newHeight
+                        if abs(paneHeight - newHeight) > 0.5 {
+                            paneHeight = newHeight
+                        }
                     }
             }
         )
@@ -744,8 +761,12 @@ struct TerminalLeafView: View {
     private func clearHoveredBlockImmediately() {
         clearBlockHoverTask?.cancel()
         clearBlockHoverTask = nil
-        isPillHovered = false
-        hoveredBlockTarget = nil
+        if isPillHovered {
+            isPillHovered = false
+        }
+        if hoveredBlockTarget != nil {
+            hoveredBlockTarget = nil
+        }
     }
 
     private func performLatestBlockCopy(mode: BlockCopyMode) {

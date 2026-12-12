@@ -267,7 +267,7 @@ final class TerminalInteractionController {
     }
 
     private func publishHoveredBlock(_ target: HoveredBlockTarget?, immediate: Bool) {
-        if target == currentHoveredBlock && !immediate {
+        if target == currentHoveredBlock && (target == nil || !immediate) {
             return
         }
         currentHoveredBlock = target

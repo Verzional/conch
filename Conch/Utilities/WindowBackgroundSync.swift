@@ -35,7 +35,8 @@ struct WindowBackgroundSync: NSViewRepresentable {
         }
 
         private func apply() {
-            window?.backgroundColor = backgroundColor
+            guard let window, window.backgroundColor != backgroundColor else { return }
+            window.backgroundColor = backgroundColor
         }
     }
 }

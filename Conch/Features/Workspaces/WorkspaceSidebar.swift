@@ -82,7 +82,9 @@ struct WorkspaceSidebar: View {
                 }
                 .coordinateSpace(name: "workspaceList")
                 .onPreferenceChange(WorkspaceRowHeightPreferenceKey.self) { heights in
-                    rowHeights = heights
+                    if rowHeights != heights {
+                        rowHeights = heights
+                    }
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 12)
