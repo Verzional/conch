@@ -243,6 +243,83 @@ struct CompletionEngineTests {
         #expect(readmeItem?.appendSpaceOnAccept == true)
     }
 
+    @Test func prioritizesTokenZeroAndArgPathsAndTamesHistoryNoise() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-path-ac-\(UUID().uuidString)", isDirectory: true)
+        let scriptsDir = root.appendingPathComponent("scripts", isDirectory: true)
+        let nestedDir = scriptsDir.appendingPathComponent("helpers", isDirectory: true)
+        try FileManager.default.createDirectory(at: nestedDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        try Data("#!/bin/sh\necho ok\n".utf8).write(
+            to: scriptsDir.appendingPathComponent("verify.sh")
+        )
+        try Data("notes\n".utf8).write(to: scriptsDir.appendingPathComponent("notes.txt"))
+        try Data("junk\n".utf8).write(to: scriptsDir.appendingPathComponent(".DS_Store"))
+
+        let historyURL = root.appendingPathComponent(".zsh_history")
+        let historyText = """
+            : 1710000001:0;python3 - <<'EOF' \\
+            print("./scripts/verify.sh") \\
+            EOF
+            : 1710000002:0;echo ./scripts/verify.sh
+            : 1710000003:0;git status --short
+            : 1710000004:0;cd scripts/helpers
+            : 1710000005:0;cd other-place
+            : 1710000006:0;cd third-place
+            : 1710000007:0;pnpm test --watch
+            : 1710000008:0;pnpm build
+            : 1710000009:0;pnpm lint
+            """
+        try Data(historyText.utf8).write(to: historyURL)
+
+        let engine = CompletionEngine(
+            historyFileURL: historyURL,
+            homeDirectoryURL: root,
+            bundle: .main
+        )
+
+        // 1. Token 0 path shape `./scripts/` lists directory & executable script first, hides .DS_Store,
+        //    excludes multi-line heredocs and unrelated non-prefix history (`echo ./scripts/verify.sh`).
+        let scriptResults = await engine.suggest(for: "./scripts/", workingDirectory: root)
+        #expect(scriptResults.first?.insertText == "./scripts/helpers/")
+        #expect(scriptResults.first?.kind == .directory)
+        #expect(scriptResults.contains { $0.insertText == "./scripts/verify.sh" })
+        #expect(!scriptResults.contains { $0.title == ".DS_Store" })
+        #expect(!scriptResults.contains { $0.insertText.contains("EOF") })
+        #expect(!scriptResults.contains { $0.insertText == "echo ./scripts/verify.sh" })
+
+        // Verify executable/script `.sh` ranks ahead of plain `.txt` at tokenIndex == 0.
+        let verifyIdx = scriptResults.firstIndex { $0.insertText == "./scripts/verify.sh" }
+        let notesIdx = scriptResults.firstIndex { $0.insertText == "./scripts/notes.txt" }
+        #expect(verifyIdx != nil && notesIdx != nil && verifyIdx! < notesIdx!)
+
+        // 2. Broadened path commands (`sh `, `zed `) suggest live pwd entries after trailing space.
+        let shResults = await engine.suggest(for: "sh ", workingDirectory: root)
+        #expect(shResults.first?.kind == .directory)
+        #expect(shResults.first?.insertText == "scripts/")
+
+        // 3. `cd ` ranks live directories strictly above history and caps history at <= 2.
+        let cdResults = await engine.suggest(for: "cd ", workingDirectory: root)
+        let firstDirIdx = cdResults.firstIndex { $0.kind == .directory }
+        let firstHistIdx = cdResults.firstIndex { $0.kind == .history }
+        #expect(firstDirIdx != nil)
+        if let firstDirIdx, let firstHistIdx {
+            #expect(firstDirIdx < firstHistIdx)
+        }
+        let cdHistoryCount = cdResults.filter { $0.kind == .history }.count
+        #expect(cdHistoryCount <= 2)
+        #expect(!cdResults.contains { $0.kind == .history && !$0.insertText.hasPrefix("cd ") })
+
+        // 4. History matcher rejects fuzzy subsequence noise (`gsts` must NOT match `git status --short`).
+        #expect(CompletionTextMatcher.historyScore(query: "gsts", candidate: "git status --short") == nil)
+        #expect(CompletionTextMatcher.historyScore(query: "git st", candidate: "git status --short") != nil)
+        #expect(
+            CompletionTextMatcher.historyScore(query: "python3", candidate: "python3 - <<'EOF'\nhi\nEOF")
+                == nil
+        )
+    }
+
     // MARK: - AutocompletePopoverState
 
     @Test func popoverStateNavigationEnterSemanticsAndDraftDismissal() {

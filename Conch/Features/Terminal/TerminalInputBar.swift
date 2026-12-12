@@ -346,10 +346,9 @@ nonisolated enum TerminalInputBarPolicy {
     static func shouldFocusBar(
         isActive: Bool,
         isOverlayActive: Bool,
-        isBarVisible: Bool,
-        isManualPTYFocus: Bool
+        isBarVisible: Bool
     ) -> Bool {
-        isActive && !isOverlayActive && isBarVisible && !isManualPTYFocus
+        isActive && !isOverlayActive && isBarVisible
     }
 
     static func isInteractiveCommand(_ rawCommand: String) -> Bool {
@@ -403,17 +402,39 @@ nonisolated enum TerminalInputBarPolicy {
     }
 }
 
+/// Weak bridge allowing `TerminalLeafView` to synchronously focus the docked `NSTextView`
+/// and forward redirected key events from `ConchTerminalView` with zero dropped characters.
+@MainActor
+final class TerminalInputFocusProxy {
+    fileprivate weak var textView: CommandInputTextView?
+
+    func focusAndHandleKeyEvent(_ event: NSEvent) {
+        guard let textView else { return }
+        textView.wantsFocus = true
+        if let window = textView.window, window.firstResponder !== textView {
+            window.makeFirstResponder(textView)
+        }
+        textView.keyDown(with: event)
+    }
+
+    func focusImmediately() {
+        guard let textView else { return }
+        textView.wantsFocus = true
+        textView.requestFocusIfNeeded()
+    }
+}
+
 @MainActor
 struct TerminalInputBar: View {
     let folderName: String
     let config: ConchConfig
     let availablePaneHeight: CGFloat?
+    let focusProxy: TerminalInputFocusProxy
     @Binding var draft: String
     @Binding var history: CommandHistoryRing
     @Binding var isFocused: Bool
     let isAutocompleteVisible: Bool
     let onSubmit: (String) -> Void
-    let onDropFocusToPTY: () -> Void
     let onForwardCtrlC: () -> Void
     let onAutocompleteTab: () -> Void
     let onAutocompleteMoveUp: () -> Void
@@ -489,6 +510,7 @@ struct TerminalInputBar: View {
                 TerminalCommandEditor(
                     text: $draft,
                     font: resolvedNSFont,
+                    focusProxy: focusProxy,
                     isFocused: $isFocused,
                     isAutocompleteVisible: isAutocompleteVisible,
                     onContentHeightChange: { newHeight in
@@ -535,9 +557,7 @@ struct TerminalInputBar: View {
     }
 
     private func handleEscape() {
-        if draft.isEmpty {
-            onDropFocusToPTY()
-        } else {
+        if !draft.isEmpty {
             draft = ""
             measuredContentHeight = lineHeight
             history.resetNavigation()
@@ -563,6 +583,7 @@ struct TerminalInputBar: View {
 private struct TerminalCommandEditor: NSViewRepresentable {
     @Binding var text: String
     let font: NSFont
+    let focusProxy: TerminalInputFocusProxy
     @Binding var isFocused: Bool
     let isAutocompleteVisible: Bool
     let onContentHeightChange: (CGFloat) -> Void
@@ -636,6 +657,7 @@ private struct TerminalCommandEditor: NSViewRepresentable {
 
         scrollView.documentView = textView
         context.coordinator.textView = textView
+        focusProxy.textView = textView
         context.coordinator.reportContentHeight(of: textView)
         return scrollView
     }
@@ -644,6 +666,7 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         context.coordinator.parent = self
         guard let textView = scrollView.documentView as? CommandInputTextView else { return }
 
+        focusProxy.textView = textView
         textView.wantsFocus = isFocused
         wireCallbacks(on: textView, coordinator: context.coordinator)
 

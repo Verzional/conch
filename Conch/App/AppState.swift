@@ -196,9 +196,14 @@ final class AppState {
     }
 
     /// Spawns a named global preset (or built-in `default` when `presetName` is `nil`)
-    /// into `workspace`, focuses the first spawned tab, and persists the updated tabs.
+    /// into `workspace`, replacing `replacingTabID` in place when provided (or appending otherwise),
+    /// focuses the first spawned tab, and persists the updated tabs.
     @discardableResult
-    func spawnPreset(named presetName: String? = nil, in workspace: Workspace) -> [TerminalTab] {
+    func spawnPreset(
+        named presetName: String? = nil,
+        in workspace: Workspace,
+        replacingTabID: UUID? = nil
+    ) -> [TerminalTab] {
         let latestConfig = ConchConfig.load(from: configURL)
         if latestConfig != config {
             config = latestConfig
@@ -211,21 +216,31 @@ final class AppState {
         var spawned: [TerminalTab] = []
         spawned.reserveCapacity(recipes.count)
 
-        for (index, recipe) in recipes.enumerated() {
+        for recipe in recipes {
             let tab = TerminalTab(
                 name: recipe.name,
                 kind: recipe.kind,
                 initialCommand: recipe.cmd,
                 iconSymbol: recipe.icon
             )
-            workspace.tabs.append(tab)
+            spawned.append(tab)
+        }
+
+        if let replacingTabID,
+            let replaceIndex = workspace.tabs.firstIndex(where: { $0.id == replacingTabID })
+        {
+            workspace.tabs.replaceSubrange(replaceIndex...replaceIndex, with: spawned)
+        } else {
+            workspace.tabs.append(contentsOf: spawned)
+        }
+
+        for (index, tab) in spawned.enumerated() {
             TerminalSurfaceBootstrapper.configureIfNeeded(
                 tab: tab,
                 workingDirectory: workspace.rootURL,
                 config: config,
                 isActive: isActiveWorkspace && index == 0
             )
-            spawned.append(tab)
         }
 
         if let firstSpawned = spawned.first {

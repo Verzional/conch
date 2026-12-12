@@ -9,10 +9,13 @@ final class TerminalInteractionController {
     weak var state: TerminalViewState?
     var fallbackWorkingDirectory: URL
     var externalEditor: String
+    var isDockedInputActive = false
     var onOpenFile: ((FileLocation) -> Void)?
     var onHoveredPreviewChange: ((String?) -> Void)?
     var onHoveredBlockChange: ((_ target: HoveredBlockTarget?, _ immediate: Bool) -> Void)?
     var onTerminalMouseDown: (() -> Void)?
+    var onPlainClickFocusInputBar: (() -> Void)?
+    var onRedirectTypingToInputBar: ((NSEvent) -> Void)?
     var onRestoreFocusAfterCommandClick: (() -> Void)?
     var onSurfaceNonZeroLayout: (() -> Void)?
 
@@ -55,12 +58,20 @@ final class TerminalInteractionController {
         attachPlatformViewHooks(on: state)
     }
 
+    func setDockedInputActive(_ active: Bool, on state: TerminalViewState) {
+        isDockedInputActive = active
+        if let view = state.attachedPlatformView as? ConchTerminalView {
+            view.isDockedInputActive = active
+        }
+    }
+
     func attachPlatformViewHooks(on state: TerminalViewState, isActive: Bool? = nil) {
         guard let view = state.attachedPlatformView as? ConchTerminalView else { return }
 
         if let isActive {
             view.isInteractionEnabled = isActive
         }
+        view.isDockedInputActive = isDockedInputActive
 
         view.surfaceMetricsProvider = { [weak state] in
             state?.surfaceSize
@@ -96,6 +107,14 @@ final class TerminalInteractionController {
 
         view.onMouseDownFocus = { [weak self] in
             self?.onTerminalMouseDown?()
+        }
+
+        view.onPlainClickFocusInputBar = { [weak self] in
+            self?.onPlainClickFocusInputBar?()
+        }
+
+        view.onRedirectTypingToInputBar = { [weak self] event in
+            self?.onRedirectTypingToInputBar?(event)
         }
 
         view.onRestoreFocusAfterCommandClick = { [weak self] in

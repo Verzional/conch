@@ -65,6 +65,49 @@ nonisolated enum CompletionTextMatcher {
         return max(50, 250 - min(150, span * 3))
     }
 
+    /// Scores single-line history commands without fuzzy-subsequence pollution.
+    /// Requires a full-line prefix match (or contiguous token-start prefix when `strictPrefixOnly` is false).
+    static func historyScore(
+        query: String,
+        candidate: String,
+        strictPrefixOnly: Bool = false
+    ) -> Int? {
+        guard !query.isEmpty,
+            !candidate.isEmpty,
+            !candidate.contains("\n"),
+            !candidate.contains("\r")
+        else {
+            return nil
+        }
+
+        let lowerQuery = query.lowercased()
+        let lowerCandidate = candidate.lowercased()
+
+        if lowerCandidate.hasPrefix(lowerQuery) {
+            let exactCaseBonus = candidate.hasPrefix(query) ? 40 : 0
+            let lengthPenalty = min(120, max(0, candidate.count - query.count))
+            return 900 + exactCaseBonus - lengthPenalty
+        }
+
+        guard !strictPrefixOnly,
+            lowerQuery.count >= 2,
+            !lowerQuery.hasPrefix(" "),
+            !lowerQuery.contains("/")
+        else {
+            return nil
+        }
+
+        let tokenNeedle = " \(lowerQuery)"
+        guard let range = lowerCandidate.range(of: tokenNeedle) else {
+            return nil
+        }
+        let startOffset = lowerCandidate.distance(
+            from: lowerCandidate.startIndex,
+            to: range.lowerBound
+        )
+        return 580 - min(120, startOffset * 3)
+    }
+
     /// Decodes raw `~/.zsh_history` bytes, reversing zsh metafication (`0x83` + `byte ^ 0x20`),
     /// stripping extended-history `: timestamp:elapsed;` headers, and joining `\` continuations.
     static func parseZshHistory(data: Data) -> [String] {
@@ -189,6 +232,12 @@ actor CompletionEngine {
         "ls", "ll", "la", "cat", "bat", "rm", "cp", "mv", "open", "code", "cursor",
         "vim", "nvim", "vi", "nano", "head", "tail", "less", "more", "touch", "mkdir",
         "chmod", "chown", "stat", "file", "wc", "grep", "rg", "fd", "tree", "du",
+        "sh", "bash", "zsh", "node", "python", "python3", "swift",
+        "zed", "subl", "antigravity", "agy",
+    ]
+
+    private static let scriptExtensions: Set<String> = [
+        "sh", "zsh", "bash", "py", "rb", "js", "ts", "mjs", "cjs", "command",
     ]
 
     private let historyFileURL: URL
@@ -229,29 +278,37 @@ actor CompletionEngine {
         let context = CommandTokenizer.parse(input)
         guard !context.isEmpty else { return [] }
 
-        var candidates: [CompletionItem] = []
+        var contextualCandidates: [CompletionItem] = []
 
-        // 1. History suggestions (full-line matches from ~/.zsh_history + sessionHistory + SQLite workspace frequencies)
-        candidates.append(
-            contentsOf: historySuggestions(
-                for: input,
-                trimmedInput: trimmedInput,
-                sessionHistory: sessionHistory,
-                workspaceCommandFrequencies: workspaceCommandFrequencies
-            )
-        )
+        let explicitPathShape =
+            context.activeToken.contains("/")
+            || context.activeToken.hasPrefix(".")
+            || context.activeToken.hasPrefix("~")
 
-        // 2. Curated command specs + dynamic generators
+        // 1. Curated command specs + dynamic generators + live pwd filesystem paths
         var activeGenerators: Set<ArgGeneratorKind> = []
         var matchedSpec = false
 
         if context.tokenIndex == 0 {
-            candidates.append(contentsOf: rootCommandSuggestions(query: context.activeToken))
+            if explicitPathShape {
+                contextualCandidates.append(
+                    contentsOf: filesystemSuggestions(
+                        for: context.activeToken,
+                        workingDirectory: workingDirectory,
+                        directoriesOnly: false,
+                        prioritizeExecutables: true
+                    )
+                )
+            } else {
+                contextualCandidates.append(
+                    contentsOf: rootCommandSuggestions(query: context.activeToken)
+                )
+            }
         } else if let rootCommand = context.tokens.first?.lowercased() {
             if let spec = specsByName[rootCommand] {
                 matchedSpec = true
                 let (specItems, generators) = specSuggestions(for: spec, context: context)
-                candidates.append(contentsOf: specItems)
+                contextualCandidates.append(contentsOf: specItems)
                 activeGenerators.formUnion(generators)
             }
 
@@ -263,7 +320,7 @@ actor CompletionEngine {
 
             // Dynamic zero-subprocess generators
             if activeGenerators.contains(.packageScript), !context.activeToken.hasPrefix("-") {
-                candidates.append(
+                contextualCandidates.append(
                     contentsOf: packageScriptSuggestions(
                         in: workingDirectory,
                         query: context.activeToken
@@ -272,7 +329,7 @@ actor CompletionEngine {
             }
 
             if activeGenerators.contains(.gitBranch), !context.activeToken.hasPrefix("-") {
-                candidates.append(
+                contextualCandidates.append(
                     contentsOf: gitBranchSuggestions(
                         in: workingDirectory,
                         query: context.activeToken
@@ -280,11 +337,7 @@ actor CompletionEngine {
                 )
             }
 
-            // 3. Live pwd filesystem paths
-            let explicitPathShape =
-                context.activeToken.contains("/")
-                || context.activeToken.hasPrefix(".")
-                || context.activeToken.hasPrefix("~")
+            // Live pwd filesystem paths (including empty activeToken after space for path/dir commands)
             let wantsPathArg =
                 activeGenerators.contains(.path) || activeGenerators.contains(.directory)
             let fallbackPath =
@@ -294,17 +347,56 @@ actor CompletionEngine {
             if explicitPathShape || wantsPathArg || fallbackPath {
                 let directoriesOnly =
                     activeGenerators.contains(.directory) && !activeGenerators.contains(.path)
-                candidates.append(
+                contextualCandidates.append(
                     contentsOf: filesystemSuggestions(
                         for: context.activeToken,
                         workingDirectory: workingDirectory,
-                        directoriesOnly: directoriesOnly
+                        directoriesOnly: directoriesOnly,
+                        prioritizeExecutables: false
                     )
                 )
             }
         }
 
-        // Deduplicate by insertText (keeping highest score), then rank deterministically.
+        // 2. History suggestions (single-line prefix-only; strict prefix when drilling paths or args)
+        let isPathDrilling =
+            explicitPathShape
+            || (context.tokenIndex >= 1 && activeGenerators.contains(.directory))
+        let historyCandidates = historySuggestions(
+            for: input,
+            trimmedInput: trimmedInput,
+            strictPrefixOnly: isPathDrilling || context.tokenIndex >= 1,
+            sessionHistory: sessionHistory,
+            workspaceCommandFrequencies: workspaceCommandFrequencies
+        )
+
+        let sortedContextual = deduplicateAndSort(contextualCandidates)
+        let sortedHistory = deduplicateAndSort(historyCandidates)
+
+        // 3. Merge with contextual priority:
+        //    - When activeToken is a path OR tokenIndex >= 1 has contextual candidates, contextual items
+        //      ALWAYS rank above history and history is capped at <= 2 (0 unrelated entries on path drill).
+        //    - At tokenIndex == 0 for non-path commands, merge root specs and prefix history by score.
+        if explicitPathShape || (context.tokenIndex >= 1 && !sortedContextual.isEmpty) {
+            let maxHistoryCount = isPathDrilling ? min(2, sortedHistory.count) : min(2, sortedHistory.count)
+            if isPathDrilling {
+                let contextualSlice = Array(sortedContextual.prefix(limit))
+                let remaining = max(0, limit - contextualSlice.count)
+                let historySlice = Array(sortedHistory.prefix(min(maxHistoryCount, remaining)))
+                return contextualSlice + historySlice
+            } else {
+                let historySlice = Array(sortedHistory.prefix(maxHistoryCount))
+                let contextualLimit = max(0, limit - historySlice.count)
+                let contextualSlice = Array(sortedContextual.prefix(contextualLimit))
+                return contextualSlice + historySlice
+            }
+        }
+
+        let merged = deduplicateAndSort(sortedContextual + sortedHistory)
+        return Array(merged.prefix(limit))
+    }
+
+    private func deduplicateAndSort(_ candidates: [CompletionItem]) -> [CompletionItem] {
         var bestByInsertText: [String: CompletionItem] = [:]
         bestByInsertText.reserveCapacity(candidates.count)
         for item in candidates {
@@ -317,12 +409,23 @@ actor CompletionEngine {
             }
         }
 
-        let sorted = bestByInsertText.values.sorted { lhs, rhs in
-            if lhs.score != rhs.score { return lhs.score > rhs.score }
-            return lhs.title.localizedCaseInsensitiveCompare(rhs.title) == .orderedAscending
+        var bestByTitle: [String: CompletionItem] = [:]
+        bestByTitle.reserveCapacity(bestByInsertText.count)
+        for item in bestByInsertText.values {
+            let key = "\(item.kind.rawValue):\(item.title)"
+            if let existing = bestByTitle[key] {
+                if item.score > existing.score {
+                    bestByTitle[key] = item
+                }
+            } else {
+                bestByTitle[key] = item
+            }
         }
 
-        return Array(sorted.prefix(limit))
+        return bestByTitle.values.sorted { lhs, rhs in
+            if lhs.score != rhs.score { return lhs.score > rhs.score }
+            return lhs.title.localizedStandardCompare(rhs.title) == .orderedAscending
+        }
     }
 
     // MARK: - Specs Loading & Traversal
@@ -502,6 +605,7 @@ actor CompletionEngine {
     private func historySuggestions(
         for rawInput: String,
         trimmedInput: String,
+        strictPrefixOnly: Bool,
         sessionHistory: [String],
         workspaceCommandFrequencies: [CommandFrequency]
     ) -> [CompletionItem] {
@@ -514,13 +618,16 @@ actor CompletionEngine {
 
         var maxOrder = 0
         for entry in cachedHistoryEntries {
+            guard !entry.command.contains("\n"), !entry.command.contains("\r") else { continue }
             merged[entry.command] = (entry.frequency, entry.recencyOrder, 0)
             if entry.recencyOrder > maxOrder { maxOrder = entry.recencyOrder }
         }
 
         for entry in workspaceCommandFrequencies {
             let cleaned = entry.command.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !cleaned.isEmpty else { continue }
+            guard !cleaned.isEmpty, !cleaned.contains("\n"), !cleaned.contains("\r") else {
+                continue
+            }
             maxOrder += 1
             let prev = merged[cleaned]
             merged[cleaned] = (
@@ -532,7 +639,9 @@ actor CompletionEngine {
 
         for command in sessionHistory {
             let cleaned = command.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !cleaned.isEmpty else { continue }
+            guard !cleaned.isEmpty, !cleaned.contains("\n"), !cleaned.contains("\r") else {
+                continue
+            }
             maxOrder += 1
             let prev = merged[cleaned]
             merged[cleaned] = (
@@ -549,7 +658,12 @@ actor CompletionEngine {
 
         for (command, stats) in merged {
             guard command != trimmedInput else { continue }
-            guard let baseScore = CompletionTextMatcher.score(query: rawInput, candidate: command)
+            guard
+                let baseScore = CompletionTextMatcher.historyScore(
+                    query: rawInput,
+                    candidate: command,
+                    strictPrefixOnly: strictPrefixOnly
+                )
             else {
                 continue
             }
@@ -774,7 +888,8 @@ actor CompletionEngine {
     private func filesystemSuggestions(
         for activeToken: String,
         workingDirectory: URL,
-        directoriesOnly: Bool
+        directoriesOnly: Bool,
+        prioritizeExecutables: Bool
     ) -> [CompletionItem] {
         let directoryPrefix: String
         let basenameQuery: String
@@ -806,8 +921,9 @@ actor CompletionEngine {
             searchDir = workingDirectory
         }
 
+        let fileManager = FileManager.default
         guard
-            let entries = try? FileManager.default.contentsOfDirectory(
+            let entries = try? fileManager.contentsOfDirectory(
                 at: searchDir,
                 includingPropertiesForKeys: [.isDirectoryKey],
                 options: []
@@ -821,6 +937,9 @@ actor CompletionEngine {
 
         for entryURL in entries.prefix(400) {
             let name = entryURL.lastPathComponent
+            if name == ".DS_Store" {
+                continue
+            }
             if name.hasPrefix(".") && !showDotfiles {
                 continue
             }
@@ -839,7 +958,17 @@ actor CompletionEngine {
             let displayName = isDirectory ? "\(name)/" : name
             let insertText = "\(directoryPrefix)\(displayName)"
             let kind: CompletionKind = isDirectory ? .directory : .file
-            let dirBonus = isDirectory ? 20 : 0
+            let dirBonus = isDirectory ? 120 : 0
+            let executableBonus: Int
+            if !isDirectory && prioritizeExecutables {
+                let ext = entryURL.pathExtension.lowercased()
+                let isRunnable =
+                    Self.scriptExtensions.contains(ext)
+                    || fileManager.isExecutableFile(atPath: entryURL.path)
+                executableBonus = isRunnable ? 40 : 0
+            } else {
+                executableBonus = 0
+            }
 
             items.append(
                 CompletionItem(
@@ -848,7 +977,7 @@ actor CompletionEngine {
                     kind: kind,
                     insertText: insertText,
                     appendSpaceOnAccept: !isDirectory,
-                    score: base + 100 + dirBonus
+                    score: base + 140 + dirBonus + executableBonus
                 )
             )
         }

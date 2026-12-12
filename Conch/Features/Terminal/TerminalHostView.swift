@@ -22,7 +22,11 @@ struct TerminalHostView: View {
                         sessionStore: appState.sessionStore,
                         blockCopyRequest: isActive ? appState.blockCopyRequest : nil,
                         onSpawnPreset: { presetName in
-                            _ = appState.spawnPreset(named: presetName, in: workspace)
+                            _ = appState.spawnPreset(
+                                named: presetName,
+                                in: workspace,
+                                replacingTabID: tab.id
+                            )
                         },
                         onWorkingDirectoryChange: { newDirectory in
                             appState.updateTabWorkingDirectory(newDirectory, for: tab, in: workspace)

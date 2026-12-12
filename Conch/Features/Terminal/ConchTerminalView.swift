@@ -141,6 +141,7 @@ final class ConchTerminalView: TerminalView {
     private var themeBackgroundColor: CGColor
     private var commandClickDownPoint: CGPoint?
     private weak var commandClickPriorResponder: NSResponder?
+    private var plainMouseDownPoint: CGPoint?
     private var isShowingLinkCursor = false
     private var lastPassiveHoverRow: Int?
     private var hoverTrackingArea: NSTrackingArea?
@@ -166,6 +167,7 @@ final class ConchTerminalView: TerminalView {
         }
     }
 
+    var isDockedInputActive: Bool = false
     var surfaceMetricsProvider: (() -> TerminalGridMetrics?)?
     var onWillHandleMouseUp: (() -> Void)?
     var onCommandClickResolve: ((_ surfacePoint: CGPoint, _ scale: CGFloat) -> Bool)?
@@ -175,6 +177,8 @@ final class ConchTerminalView: TerminalView {
     var onPassiveHoverExit: (() -> Void)?
     var onContentInvalidated: (() -> Void)?
     var onMouseDownFocus: (() -> Void)?
+    var onPlainClickFocusInputBar: (() -> Void)?
+    var onRedirectTypingToInputBar: ((NSEvent) -> Void)?
     var onRestoreFocusAfterCommandClick: (() -> Void)?
     var onNonZeroLayout: (() -> Void)?
 
@@ -264,6 +268,11 @@ final class ConchTerminalView: TerminalView {
     }
 
     override func keyDown(with event: NSEvent) {
+        if isDockedInputActive {
+            invalidatePassiveHover()
+            onRedirectTypingToInputBar?(event)
+            return
+        }
         super.keyDown(with: event)
         invalidatePassiveHover()
     }
@@ -290,43 +299,66 @@ final class ConchTerminalView: TerminalView {
         if isCommandClick {
             commandClickDownPoint = convert(event.locationInWindow, from: nil)
             commandClickPriorResponder = window?.firstResponder
+            plainMouseDownPoint = nil
         } else {
             commandClickDownPoint = nil
             commandClickPriorResponder = nil
-            onMouseDownFocus?()
+            plainMouseDownPoint = convert(event.locationInWindow, from: nil)
+            if !isDockedInputActive {
+                onMouseDownFocus?()
+            }
         }
         super.mouseDown(with: event)
     }
 
     override func mouseUp(with event: NSEvent) {
         let downPoint = commandClickDownPoint
+        let plainDownPoint = plainMouseDownPoint
         let priorResponder = commandClickPriorResponder
         commandClickDownPoint = nil
+        plainMouseDownPoint = nil
         commandClickPriorResponder = nil
         onWillHandleMouseUp?()
 
         super.mouseUp(with: event)
 
-        guard let downPoint else { return }
         let upPoint = convert(event.locationInWindow, from: nil)
-        let isCommandHeld =
-            event.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.command)
 
-        guard isCommandHeld, hypot(upPoint.x - downPoint.x, upPoint.y - downPoint.y) < 4 else {
-            onMouseDownFocus?()
+        if let downPoint {
+            let isCommandHeld =
+                event.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.command)
+
+            guard isCommandHeld, hypot(upPoint.x - downPoint.x, upPoint.y - downPoint.y) < 4 else {
+                if isDockedInputActive {
+                    onPlainClickFocusInputBar?()
+                } else {
+                    onMouseDownFocus?()
+                }
+                return
+            }
+
+            let surfacePoint = CGPoint(x: upPoint.x, y: bounds.height - upPoint.y)
+            let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
+            let openedLink = onCommandClickResolve?(surfacePoint, scale) ?? false
+
+            if openedLink {
+                if isDockedInputActive || (priorResponder != nil && priorResponder !== self) {
+                    onRestoreFocusAfterCommandClick?()
+                }
+            } else if isDockedInputActive {
+                onPlainClickFocusInputBar?()
+            } else {
+                onMouseDownFocus?()
+            }
             return
         }
 
-        let surfacePoint = CGPoint(x: upPoint.x, y: bounds.height - upPoint.y)
-        let scale = window?.backingScaleFactor ?? NSScreen.main?.backingScaleFactor ?? 2.0
-        let openedLink = onCommandClickResolve?(surfacePoint, scale) ?? false
-
-        if openedLink {
-            if let priorResponder, priorResponder !== self {
-                onRestoreFocusAfterCommandClick?()
-            }
-        } else {
-            onMouseDownFocus?()
+        if isDockedInputActive,
+            let plainDownPoint,
+            event.clickCount == 1,
+            hypot(upPoint.x - plainDownPoint.x, upPoint.y - plainDownPoint.y) < 4
+        {
+            onPlainClickFocusInputBar?()
         }
     }
 

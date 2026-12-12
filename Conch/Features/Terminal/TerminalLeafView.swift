@@ -26,7 +26,7 @@ struct TerminalLeafView: View {
     @State private var commandHistory = CommandHistoryRing()
     @State private var hasLoadedTabHistory = false
     @State private var executionVisibility = CommandExecutionVisibilityState()
-    @State private var isManualPTYFocus = false
+    @State private var inputFocusProxy = TerminalInputFocusProxy()
     @State private var hideBarGraceTask: Task<Void, Never>?
     @State private var isInputBarFocused = false
     @State private var bootState: TerminalSurfaceBootState
@@ -153,12 +153,12 @@ struct TerminalLeafView: View {
                     folderName: activeFolderName,
                     config: config,
                     availablePaneHeight: paneHeight > 0 ? paneHeight : nil,
+                    focusProxy: inputFocusProxy,
                     draft: $inputDraft,
                     history: $commandHistory,
                     isFocused: $isInputBarFocused,
                     isAutocompleteVisible: autocompleteState.isVisible,
                     onSubmit: handleSubmitCommand,
-                    onDropFocusToPTY: dropFocusToPTY,
                     onForwardCtrlC: forwardCtrlCToPTY,
                     onAutocompleteTab: handleAutocompleteTab,
                     onAutocompleteMoveUp: { autocompleteState.moveUp() },
@@ -228,19 +228,18 @@ struct TerminalLeafView: View {
             handleDraftChange(newDraft)
         }
         .onChange(of: shouldShowInputBar) { _, visible in
+            interactionController.setDockedInputActive(visible, on: state)
             if !visible {
                 dismissAutocomplete(reset: true)
+            }
+            if isActive {
+                syncFocus()
             }
         }
         .onChange(of: state.isMouseCaptured) { _, captured in
             if captured {
                 clearHoveredBlockImmediately()
                 dismissAutocomplete(reset: true)
-            }
-        }
-        .onChange(of: isInputBarFocused) { _, focused in
-            if focused {
-                isManualPTYFocus = false
             }
         }
         .onChange(of: config) { _, newConfig in
@@ -370,6 +369,7 @@ struct TerminalLeafView: View {
         case .none:
             break
         case .hideImmediately:
+            interactionController.setDockedInputActive(false, on: state)
             isInputBarFocused = false
             state.requestFocus()
         case .startGraceTimer:
@@ -379,6 +379,7 @@ struct TerminalLeafView: View {
                 )
                 guard !Task.isCancelled else { return }
                 if executionVisibility.graceTimerFired() {
+                    interactionController.setDockedInputActive(false, on: state)
                     isInputBarFocused = false
                     state.requestFocus()
                 }
@@ -396,17 +397,20 @@ struct TerminalLeafView: View {
         }
     }
 
-    private func dropFocusToPTY() {
-        isManualPTYFocus = true
-        isInputBarFocused = false
-        state.requestFocus()
+    private func forwardCtrlCToPTY() {
+        _ = state.sendKey(.c, modifiers: .ctrl)
     }
 
-    private func forwardCtrlCToPTY() {
-        isManualPTYFocus = true
-        isInputBarFocused = false
-        state.requestFocus()
-        _ = state.sendKey(.c, modifiers: .ctrl)
+    private func focusInputBarImmediately() {
+        guard isActive, !isOverlayActive, shouldShowInputBar else { return }
+        isInputBarFocused = true
+        inputFocusProxy.focusImmediately()
+    }
+
+    private func redirectTypingToInputBar(_ event: NSEvent) {
+        guard isActive, !isOverlayActive, shouldShowInputBar else { return }
+        isInputBarFocused = true
+        inputFocusProxy.focusAndHandleKeyEvent(event)
     }
 
     private func syncFocus() {
@@ -418,17 +422,16 @@ struct TerminalLeafView: View {
         if TerminalInputBarPolicy.shouldFocusBar(
             isActive: isActive,
             isOverlayActive: isOverlayActive,
-            isBarVisible: shouldShowInputBar,
-            isManualPTYFocus: isManualPTYFocus
+            isBarVisible: shouldShowInputBar
         ) {
             DispatchQueue.main.async {
                 if TerminalInputBarPolicy.shouldFocusBar(
                     isActive: isActive,
                     isOverlayActive: isOverlayActive,
-                    isBarVisible: shouldShowInputBar,
-                    isManualPTYFocus: isManualPTYFocus
+                    isBarVisible: shouldShowInputBar
                 ) {
                     isInputBarFocused = true
+                    inputFocusProxy.focusImmediately()
                 }
             }
         } else {
@@ -639,6 +642,7 @@ struct TerminalLeafView: View {
     private func configureInteractionController() {
         interactionController.fallbackWorkingDirectory = workingDirectory
         interactionController.externalEditor = config.externalEditor
+        interactionController.isDockedInputActive = shouldShowInputBar
         interactionController.onHoveredPreviewChange = { preview in
             hoveredLinkPreview = preview
         }
@@ -646,13 +650,17 @@ struct TerminalLeafView: View {
             handleHoveredBlockChange(target, immediate: immediate)
         }
         interactionController.onTerminalMouseDown = {
-            if shouldShowInputBar {
-                isManualPTYFocus = true
+            if !shouldShowInputBar {
+                isInputBarFocused = false
             }
-            isInputBarFocused = false
+        }
+        interactionController.onPlainClickFocusInputBar = {
+            focusInputBarImmediately()
+        }
+        interactionController.onRedirectTypingToInputBar = { event in
+            redirectTypingToInputBar(event)
         }
         interactionController.onRestoreFocusAfterCommandClick = {
-            isManualPTYFocus = false
             syncFocus()
         }
         interactionController.onSurfaceNonZeroLayout = {
@@ -662,6 +670,7 @@ struct TerminalLeafView: View {
 
         // Ensure platform-view hooks attach once makeNSView has installed ConchTerminalView.
         DispatchQueue.main.async {
+            interactionController.setDockedInputActive(shouldShowInputBar, on: state)
             interactionController.attachPlatformViewHooks(on: state, isActive: isActive)
         }
     }

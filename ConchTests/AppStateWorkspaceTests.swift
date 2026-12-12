@@ -401,4 +401,58 @@ struct AppStateWorkspaceTests {
         #expect(restoredTab.iconSymbol == nil)
         #expect(restoredTab.resolvedSymbolName == "terminal")
     }
+
+    @Test func spawnPresetReplacingTabIDReplacesInPlaceAndLeavesUnknownPresetUntouched() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let project = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+
+        let (state, defaults, suite) = makeAppState(root: root)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let workspace = state.addWorkspace(url: project)
+        let originalShell = workspace.tabs[0]
+
+        // 1. Unknown preset leaves tabs untouched.
+        let unknown = state.spawnPreset(
+            named: "does-not-exist",
+            in: workspace,
+            replacingTabID: originalShell.id
+        )
+        #expect(unknown.isEmpty)
+        #expect(workspace.tabs.map(\.id) == [originalShell.id])
+
+        // 2. Single tab `[Shell]` replaced in place -> `[Agent, Server, Shell]`.
+        let replacedSingle = state.spawnPreset(
+            named: nil,
+            in: workspace,
+            replacingTabID: originalShell.id
+        )
+        #expect(replacedSingle.map(\.name) == ["Agent", "Server", "Shell"])
+        #expect(workspace.tabs.map(\.name) == ["Agent", "Server", "Shell"])
+        #expect(!workspace.tabs.contains { $0.id == originalShell.id })
+        #expect(workspace.activeTab?.id == replacedSingle.first?.id)
+
+        // 3. Middle tab `[A, Shell, B]` replaced in place -> `[A, Agent, Server, Shell, B]`.
+        let ws2Dir = root.appendingPathComponent("repo2", isDirectory: true)
+        try FileManager.default.createDirectory(at: ws2Dir, withIntermediateDirectories: true)
+        let ws2 = state.addWorkspace(url: ws2Dir)
+        let tabA = ws2.tabs[0]
+        tabA.name = "A"
+        let middleShell = state.addTab(to: ws2, name: "Shell", kind: .shell)
+        let tabB = state.addTab(to: ws2, name: "B", kind: .shell)
+        #expect(ws2.tabs.map(\.name) == ["A", "Shell", "B"])
+
+        let replacedMiddle = state.spawnPreset(
+            named: nil,
+            in: ws2,
+            replacingTabID: middleShell.id
+        )
+        #expect(ws2.tabs.map(\.name) == ["A", "Agent", "Server", "Shell", "B"])
+        #expect(ws2.tabs.first?.id == tabA.id)
+        #expect(ws2.tabs.last?.id == tabB.id)
+        #expect(ws2.activeTab?.id == replacedMiddle.first?.id)
+    }
 }

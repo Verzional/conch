@@ -1,6 +1,114 @@
 import AppKit
 import SwiftUI
 
+/// Measured horizontal geometry of a tab pill inside `"tabStrip"`.
+nonisolated struct TabSlotFrame: Equatable, Sendable {
+    let minX: CGFloat
+    let width: CGFloat
+
+    var midX: CGFloat { minX + width / 2 }
+    var maxX: CGFloat { minX + width }
+}
+
+/// Pure visual-offset-only horizontal tab reorder layout calculator.
+///
+/// Computes clamped drag translation, target insertion index, sibling shift offsets,
+/// and exact resting slot offset from snapshotted frames so no array mutations happen
+/// mid-drag and dropping commits atomically with zero jump or teleporting.
+nonisolated enum TabReorderLayout {
+    struct Result: Equatable, Sendable {
+        let clampedDeltaX: CGFloat
+        let targetIndex: Int
+        let siblingOffsets: [CGFloat]
+        let restingOffsetX: CGFloat
+    }
+
+    static func compute(
+        frames: [TabSlotFrame],
+        spacing: CGFloat,
+        draggedStartIndex: Int,
+        rawDeltaX: CGFloat
+    ) -> Result {
+        guard frames.indices.contains(draggedStartIndex),
+            let first = frames.first,
+            let last = frames.last
+        else {
+            return Result(
+                clampedDeltaX: 0,
+                targetIndex: draggedStartIndex,
+                siblingOffsets: Array(repeating: 0, count: frames.count),
+                restingOffsetX: 0
+            )
+        }
+
+        let dragged = frames[draggedStartIndex]
+        let minAllowedMinX = first.minX
+        let maxAllowedMinX = max(minAllowedMinX, last.maxX - dragged.width)
+        let desiredMinX = min(max(dragged.minX + rawDeltaX, minAllowedMinX), maxAllowedMinX)
+        let clampedDeltaX = desiredMinX - dragged.minX
+        let draggedTrailingX = desiredMinX + dragged.width
+
+        var targetIndex = draggedStartIndex
+        if clampedDeltaX > 0 {
+            var probe = draggedStartIndex + 1
+            while probe < frames.count {
+                if draggedTrailingX > frames[probe].midX {
+                    targetIndex = probe
+                    probe += 1
+                } else {
+                    break
+                }
+            }
+        } else if clampedDeltaX < 0 {
+            var probe = draggedStartIndex - 1
+            while probe >= 0 {
+                if desiredMinX < frames[probe].midX {
+                    targetIndex = probe
+                    probe -= 1
+                } else {
+                    break
+                }
+            }
+        }
+
+        var siblingOffsets = Array(repeating: CGFloat(0), count: frames.count)
+        let shift = dragged.width + spacing
+        if targetIndex > draggedStartIndex {
+            for index in (draggedStartIndex + 1)...targetIndex {
+                siblingOffsets[index] = -shift
+            }
+        } else if targetIndex < draggedStartIndex {
+            for index in targetIndex..<draggedStartIndex {
+                siblingOffsets[index] = shift
+            }
+        }
+
+        let restingOffsetX: CGFloat
+        if targetIndex == draggedStartIndex {
+            restingOffsetX = 0
+        } else if targetIndex > draggedStartIndex {
+            restingOffsetX = (frames[targetIndex].maxX - dragged.width) - dragged.minX
+        } else {
+            restingOffsetX = frames[targetIndex].minX - dragged.minX
+        }
+
+        return Result(
+            clampedDeltaX: clampedDeltaX,
+            targetIndex: targetIndex,
+            siblingOffsets: siblingOffsets,
+            restingOffsetX: restingOffsetX
+        )
+    }
+}
+
+private struct TabSlotFramePreferenceKey: PreferenceKey {
+    static let defaultValue: [UUID: TabSlotFrame] = [:]
+
+    static func reduce(value: inout [UUID: TabSlotFrame], nextValue: () -> [UUID: TabSlotFrame]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
+
 @MainActor
 struct TabBarView: View {
     let appState: AppState
@@ -23,15 +131,13 @@ struct TabBarView: View {
                         onAddTab: { appState.addTab(to: workspace) },
                         onSelectTab: { tabID in appState.selectTab(id: tabID, in: workspace) },
                         onCloseTab: { tabID in appState.closeTab(id: tabID, in: workspace) },
-                        onMoveTab: { sourceID, destinationID in
+                        onMoveTab: { sourceIndex, destinationIndex in
                             appState.moveTab(
-                                fromID: sourceID,
-                                toID: destinationID,
-                                in: workspace,
-                                persist: false
+                                from: sourceIndex,
+                                to: destinationIndex,
+                                in: workspace
                             )
                         },
-                        onCommitTabOrder: { appState.persistSessionOrder() },
                         onRenameTab: { tabID, newName in
                             appState.renameTab(id: tabID, to: newName, in: workspace)
                         }
@@ -66,15 +172,19 @@ private struct TabStrip: View {
     let onAddTab: () -> Void
     let onSelectTab: (UUID) -> Void
     let onCloseTab: (UUID) -> Void
-    let onMoveTab: (UUID, UUID) -> Void
-    let onCommitTabOrder: () -> Void
+    let onMoveTab: (Int, Int) -> Void
     let onRenameTab: (UUID, String) -> Void
 
     @Namespace private var activeTabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var measuredFrames: [UUID: TabSlotFrame] = [:]
     @State private var draggedTabID: UUID?
     @State private var dragStartIndex: Int?
-    @State private var dragTranslationX: CGFloat = 0
+    @State private var snapshottedFrames: [TabSlotFrame] = []
+    @State private var dragRawDeltaX: CGFloat = 0
+    @State private var isSettlingDrop = false
+    @State private var suppressTabOrderAnimation = false
+    @State private var dropSettleTask: Task<Void, Never>?
     @State private var editingTabID: UUID?
     @State private var hoveredTabIDs: Set<UUID> = []
 
@@ -86,20 +196,45 @@ private struct TabStrip: View {
         reduceMotion ? nil : ConchTheme.tabAnimation
     }
 
+    private var activeReorderResult: TabReorderLayout.Result? {
+        guard draggedTabID != nil,
+            let startIndex = dragStartIndex,
+            snapshottedFrames.count == workspace.tabs.count
+        else {
+            return nil
+        }
+        return TabReorderLayout.compute(
+            frames: snapshottedFrames,
+            spacing: TabBarLayout.tabSpacing,
+            draggedStartIndex: startIndex,
+            rawDeltaX: dragRawDeltaX
+        )
+    }
+
     var body: some View {
         let layout = TabBarLayout.compute(
             availableWidth: availableWidth, tabCount: workspace.tabs.count)
         let tabIDs = workspace.tabs.map(\.id)
         let activeTabID = workspace.activeTab?.id
+        let reorderResult = activeReorderResult
 
         HStack(spacing: 0) {
             HStack(spacing: TabBarLayout.tabSpacing) {
                 ScrollViewReader { reader in
                     ScrollView(.horizontal) {
                         HStack(spacing: TabBarLayout.tabSpacing) {
-                            tabPills(layout: layout, activeTabID: activeTabID)
+                            tabPills(
+                                layout: layout,
+                                activeTabID: activeTabID,
+                                reorderResult: reorderResult
+                            )
                         }
                         .coordinateSpace(name: "tabStrip")
+                        .onPreferenceChange(TabSlotFramePreferenceKey.self) { frames in
+                            if draggedTabID == nil {
+                                measuredFrames = frames
+                            }
+                        }
                         .padding(.trailing, layout.isOverflowing ? 18 : 0)
                     }
                     .scrollIndicators(.never)
@@ -124,8 +259,11 @@ private struct TabStrip: View {
                 maxWidth: layout.isOverflowing ? .infinity : nil,
                 alignment: .leading
             )
-            .animation(tabAnimation, value: tabIDs)
-            .animation(tabAnimation, value: activeTabID)
+            .animation(suppressTabOrderAnimation ? nil : tabAnimation, value: tabIDs)
+            .animation(
+                (suppressTabOrderAnimation || draggedTabID != nil) ? nil : tabAnimation,
+                value: activeTabID
+            )
 
             if !layout.isOverflowing {
                 TitlebarDragRegion()
@@ -141,16 +279,12 @@ private struct TabStrip: View {
             let validIDs = Set(currentIDs)
             hoveredTabIDs = hoveredTabIDs.intersection(validIDs)
             if let draggedTabID, !validIDs.contains(draggedTabID) {
-                self.draggedTabID = nil
-                self.dragStartIndex = nil
-                self.dragTranslationX = 0
+                resetDragStateImmediately()
             }
         }
         .onDisappear {
             hoveredTabIDs.removeAll()
-            draggedTabID = nil
-            dragStartIndex = nil
-            dragTranslationX = 0
+            resetDragStateImmediately()
         }
     }
 
@@ -161,12 +295,25 @@ private struct TabStrip: View {
         return tabsWidth + spacingWidth
     }
 
-    private func tabPills(layout: TabBarLayout, activeTabID: UUID?) -> some View {
-        ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in
+    private func tabPills(
+        layout: TabBarLayout,
+        activeTabID: UUID?,
+        reorderResult: TabReorderLayout.Result?
+    ) -> some View {
+        let isAnyDragging = draggedTabID != nil
+        return ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in
             let isEditing = editingTabID == tab.id
-            let isDragging = draggedTabID == tab.id
-            let visualOffsetX =
-                isDragging ? currentVisualOffsetX(for: tab.id, tabWidth: layout.tabMaxWidth) : 0
+            let isDraggedPill = draggedTabID == tab.id
+            let pillOffsetX: CGFloat = {
+                guard let reorderResult else { return 0 }
+                if isDraggedPill {
+                    return isSettlingDrop
+                        ? reorderResult.restingOffsetX : reorderResult.clampedDeltaX
+                }
+                return reorderResult.siblingOffsets.indices.contains(index)
+                    ? reorderResult.siblingOffsets[index] : 0
+            }()
+
             TabPillView(
                 tab: tab,
                 index: index,
@@ -177,7 +324,8 @@ private struct TabStrip: View {
                 maxWidth: layout.tabMaxWidth,
                 activeTabNamespace: activeTabNamespace,
                 isEditing: isEditing,
-                isDragging: isDragging,
+                isDragging: isDraggedPill,
+                isAnyTabDragging: isAnyDragging,
                 onSelect: { onSelectTab(tab.id) },
                 onClose: {
                     if editingTabID == tab.id {
@@ -198,10 +346,10 @@ private struct TabStrip: View {
                     }
                 },
                 onDragStart: {
-                    beginTabDrag(for: tab)
+                    beginTabDrag(for: tab, tabWidth: layout.tabMaxWidth)
                 },
                 onDragChanged: { deltaX in
-                    updateTabDrag(for: tab, deltaX: deltaX, tabWidth: layout.tabMaxWidth)
+                    updateTabDrag(for: tab, deltaX: deltaX)
                 },
                 onDragEnded: {
                     endTabDrag(for: tab)
@@ -214,10 +362,29 @@ private struct TabStrip: View {
                     }
                 }
             )
+            .background(
+                GeometryReader { proxy in
+                    let frame = proxy.frame(in: .named("tabStrip"))
+                    Color.clear.preference(
+                        key: TabSlotFramePreferenceKey.self,
+                        value: [tab.id: TabSlotFrame(minX: frame.minX, width: frame.width)]
+                    )
+                }
+            )
             .id(tab.id)
-            .offset(x: visualOffsetX)
-            .animation(nil, value: visualOffsetX)
-            .zIndex(isDragging ? 100 : 0)
+            .offset(x: pillOffsetX)
+            .transaction { transaction in
+                if isDraggedPill && !isSettlingDrop {
+                    transaction.animation = nil
+                }
+            }
+            .animation(
+                isDraggedPill
+                    ? (isSettlingDrop ? tabAnimation : nil)
+                    : (isAnyDragging ? tabAnimation : nil),
+                value: pillOffsetX
+            )
+            .zIndex(isDraggedPill ? 10 : 0)
             .transition(
                 .asymmetric(
                     insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .leading)),
@@ -227,64 +394,86 @@ private struct TabStrip: View {
         }
     }
 
-    private func currentVisualOffsetX(for tabID: UUID, tabWidth: CGFloat) -> CGFloat {
-        guard let startIndex = dragStartIndex,
-            let currentIndex = workspace.tabs.firstIndex(where: { $0.id == tabID })
-        else {
-            return 0
-        }
-        return ReorderCalculator.compute(
-            sizes: Array(repeating: tabWidth, count: workspace.tabs.count),
-            spacing: TabBarLayout.tabSpacing,
-            startIndex: startIndex,
-            currentIndex: currentIndex,
-            translation: dragTranslationX
-        ).visualOffset
-    }
-
-    private func beginTabDrag(for tab: TerminalTab) {
+    private func beginTabDrag(for tab: TerminalTab, tabWidth: CGFloat) {
         guard editingTabID == nil,
-            let index = workspace.tabs.firstIndex(where: { $0.id == tab.id })
+            let startIndex = workspace.tabs.firstIndex(where: { $0.id == tab.id })
         else {
             return
         }
+        dropSettleTask?.cancel()
+        dropSettleTask = nil
+        isSettlingDrop = false
+
+        let stride = tabWidth + TabBarLayout.tabSpacing
+        snapshottedFrames = workspace.tabs.enumerated().map { index, item in
+            measuredFrames[item.id]
+                ?? TabSlotFrame(minX: CGFloat(index) * stride, width: tabWidth)
+        }
+        dragStartIndex = startIndex
+        dragRawDeltaX = 0
         draggedTabID = tab.id
-        dragStartIndex = index
-        dragTranslationX = 0
     }
 
-    private func updateTabDrag(for tab: TerminalTab, deltaX: CGFloat, tabWidth: CGFloat) {
-        guard draggedTabID == tab.id, let startIndex = dragStartIndex else { return }
-
-        dragTranslationX = deltaX
-
-        if let currentIndex = workspace.tabs.firstIndex(where: { $0.id == tab.id }) {
-            let result = ReorderCalculator.compute(
-                sizes: Array(repeating: tabWidth, count: workspace.tabs.count),
-                spacing: TabBarLayout.tabSpacing,
-                startIndex: startIndex,
-                currentIndex: currentIndex,
-                translation: dragTranslationX
-            )
-            if result.targetIndex != currentIndex,
-                workspace.tabs.indices.contains(result.targetIndex)
-            {
-                let targetID = workspace.tabs[result.targetIndex].id
-                withAnimation(tabAnimation) {
-                    onMoveTab(tab.id, targetID)
-                }
-            }
-        }
+    private func updateTabDrag(for tab: TerminalTab, deltaX: CGFloat) {
+        guard draggedTabID == tab.id, !isSettlingDrop else { return }
+        dragRawDeltaX = deltaX
     }
 
     private func endTabDrag(for tab: TerminalTab) {
-        guard draggedTabID == tab.id else { return }
-        withAnimation(tabAnimation) {
-            dragTranslationX = 0
-            dragStartIndex = nil
-            draggedTabID = nil
+        guard draggedTabID == tab.id,
+            let startIndex = dragStartIndex,
+            let reorderResult = activeReorderResult
+        else {
+            resetDragStateImmediately()
+            return
         }
-        onCommitTabOrder()
+
+        let targetIndex = reorderResult.targetIndex
+        let needsSettle =
+            !reduceMotion && abs(reorderResult.clampedDeltaX - reorderResult.restingOffsetX) > 0.5
+
+        let commitDrop: @MainActor () -> Void = {
+            suppressTabOrderAnimation = true
+            var transaction = Transaction()
+            transaction.animation = nil
+            withTransaction(transaction) {
+                if startIndex != targetIndex {
+                    onMoveTab(startIndex, targetIndex)
+                }
+                draggedTabID = nil
+                dragStartIndex = nil
+                snapshottedFrames = []
+                dragRawDeltaX = 0
+                isSettlingDrop = false
+            }
+            DispatchQueue.main.async {
+                suppressTabOrderAnimation = false
+            }
+        }
+
+        if needsSettle {
+            withAnimation(tabAnimation) {
+                isSettlingDrop = true
+            }
+            dropSettleTask?.cancel()
+            dropSettleTask = Task {
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                commitDrop()
+            }
+        } else {
+            commitDrop()
+        }
+    }
+
+    private func resetDragStateImmediately() {
+        dropSettleTask?.cancel()
+        dropSettleTask = nil
+        draggedTabID = nil
+        dragStartIndex = nil
+        snapshottedFrames = []
+        dragRawDeltaX = 0
+        isSettlingDrop = false
     }
 
     private func scrollFadeMask(isOverflowing: Bool) -> some View {
@@ -312,6 +501,7 @@ private struct TabPillView: View {
     let activeTabNamespace: Namespace.ID
     let isEditing: Bool
     let isDragging: Bool
+    let isAnyTabDragging: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
     let onBeginRename: () -> Void
@@ -414,7 +604,7 @@ private struct TabPillView: View {
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(ConchTheme.hairline, lineWidth: 1)
                         )
-                    if isDragging {
+                    if isAnyTabDragging {
                         activePill
                     } else {
                         activePill

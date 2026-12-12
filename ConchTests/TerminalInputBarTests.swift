@@ -70,37 +70,33 @@ struct TerminalInputBarTests {
         )
     }
 
-    @Test func barFocusRespectsActiveOverlayAndManualPassthrough() {
+    @Test func barFocusRespectsActiveOverlayAndVisibility() {
         #expect(
             TerminalInputBarPolicy.shouldFocusBar(
                 isActive: true,
                 isOverlayActive: false,
-                isBarVisible: true,
-                isManualPTYFocus: false
+                isBarVisible: true
             )
         )
         #expect(
             !TerminalInputBarPolicy.shouldFocusBar(
                 isActive: false,
                 isOverlayActive: false,
-                isBarVisible: true,
-                isManualPTYFocus: false
+                isBarVisible: true
             )
         )
         #expect(
             !TerminalInputBarPolicy.shouldFocusBar(
                 isActive: true,
                 isOverlayActive: true,
-                isBarVisible: true,
-                isManualPTYFocus: false
+                isBarVisible: true
             )
         )
         #expect(
             !TerminalInputBarPolicy.shouldFocusBar(
                 isActive: true,
                 isOverlayActive: false,
-                isBarVisible: true,
-                isManualPTYFocus: true
+                isBarVisible: false
             )
         )
     }

@@ -146,4 +146,60 @@ struct ReorderCalculatorTests {
         #expect(afterShortSwap.targetIndex == 1)
         #expect(afterShortSwap.visualOffset == -24)
     }
+
+    @Test func tabReorderLayoutComputesLeftToRightAndRightToLeftOffsetsAndRestingSlot() {
+        let spacing: CGFloat = 4
+        let frames = [
+            TabSlotFrame(minX: 0, width: 100),
+            TabSlotFrame(minX: 104, width: 100),
+            TabSlotFrame(minX: 208, width: 100),
+        ]
+
+        // 1. Left-to-right drag of tab 0 past tab 1's midpoint (mid = 154; dragged live mid = delta + 50).
+        let midStep = TabReorderLayout.compute(
+            frames: frames,
+            spacing: spacing,
+            draggedStartIndex: 0,
+            rawDeltaX: 110
+        )
+        #expect(midStep.clampedDeltaX == 110)
+        #expect(midStep.targetIndex == 1)
+        #expect(midStep.siblingOffsets == [0, -104, 0])
+        #expect(midStep.restingOffsetX == 104)
+
+        // 2. Dragging tab 0 far right clamps cleanly at last slot (208) and shifts tabs 1 & 2 left.
+        let clampedRight = TabReorderLayout.compute(
+            frames: frames,
+            spacing: spacing,
+            draggedStartIndex: 0,
+            rawDeltaX: 500
+        )
+        #expect(clampedRight.clampedDeltaX == 208)
+        #expect(clampedRight.targetIndex == 2)
+        #expect(clampedRight.siblingOffsets == [0, -104, -104])
+        #expect(clampedRight.restingOffsetX == 208)
+
+        // 3. Right-to-left drag of tab 2 past tab 0's midpoint clamps at -208 and shifts tabs 0 & 1 right.
+        let clampedLeft = TabReorderLayout.compute(
+            frames: frames,
+            spacing: spacing,
+            draggedStartIndex: 2,
+            rawDeltaX: -400
+        )
+        #expect(clampedLeft.clampedDeltaX == -208)
+        #expect(clampedLeft.targetIndex == 0)
+        #expect(clampedLeft.siblingOffsets == [104, 104, 0])
+        #expect(clampedLeft.restingOffsetX == -208)
+
+        // 4. Small drag within own slot keeps targetIndex unchanged and restingOffsetX == 0.
+        let tinyDrag = TabReorderLayout.compute(
+            frames: frames,
+            spacing: spacing,
+            draggedStartIndex: 1,
+            rawDeltaX: 20
+        )
+        #expect(tinyDrag.targetIndex == 1)
+        #expect(tinyDrag.siblingOffsets == [0, 0, 0])
+        #expect(tinyDrag.restingOffsetX == 0)
+    }
 }
