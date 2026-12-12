@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-13
+
+### Added
+
+- **updates:** integrate Sparkle framework and in-app update menu
+
 ## [1.0.0] - 2026-12-12
 
 ### Added
