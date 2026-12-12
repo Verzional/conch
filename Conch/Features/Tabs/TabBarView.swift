@@ -75,7 +75,6 @@ private struct TabStrip: View {
     @State private var draggedTabID: UUID?
     @State private var dragStartIndex: Int?
     @State private var dragTranslationX: CGFloat = 0
-    @State private var isDraggingCursorPushed = false
     @State private var editingTabID: UUID?
 
     private var tabAnimation: Animation? {
@@ -129,9 +128,6 @@ private struct TabStrip: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        .onDisappear {
-            popDragCursorIfNeeded()
-        }
     }
 
     private func nonOverflowingWidth(layout: TabBarLayout, tabCount: Int) -> CGFloat {
@@ -152,6 +148,7 @@ private struct TabStrip: View {
                 index: index,
                 isActive: tab.id == activeTabID,
                 canClose: workspace.tabs.count > 1,
+                canReorder: workspace.tabs.count > 1,
                 showShortcutHint: layout.showShortcutHints,
                 maxWidth: layout.tabMaxWidth,
                 activeTabNamespace: activeTabNamespace,
@@ -175,16 +172,21 @@ private struct TabStrip: View {
                     if editingTabID == tab.id {
                         editingTabID = nil
                     }
+                },
+                onDragStart: {
+                    beginTabDrag(for: tab)
+                },
+                onDragChanged: { deltaX in
+                    updateTabDrag(for: tab, deltaX: deltaX, tabWidth: layout.tabMaxWidth)
+                },
+                onDragEnded: {
+                    endTabDrag(for: tab)
                 }
             )
             .id(tab.id)
             .offset(x: visualOffsetX)
             .animation(nil, value: visualOffsetX)
             .zIndex(isDragging ? 100 : 0)
-            .highPriorityGesture(
-                tabDragGesture(for: tab, tabWidth: layout.tabMaxWidth),
-                including: (!isEditing && workspace.tabs.count > 1) ? .all : .none
-            )
             .transition(
                 .asymmetric(
                     insertion: .opacity.combined(with: .scale(scale: 0.9, anchor: .leading)),
@@ -209,62 +211,49 @@ private struct TabStrip: View {
         ).visualOffset
     }
 
-    private func tabDragGesture(for tab: TerminalTab, tabWidth: CGFloat) -> some Gesture {
-        DragGesture(minimumDistance: 6, coordinateSpace: .named("tabStrip"))
-            .onChanged { value in
-                guard editingTabID == nil else { return }
-                if draggedTabID == nil {
-                    guard let index = workspace.tabs.firstIndex(where: { $0.id == tab.id }) else {
-                        return
-                    }
-                    draggedTabID = tab.id
-                    dragStartIndex = index
-                    pushDragCursorIfNeeded()
-                }
-                guard draggedTabID == tab.id, let startIndex = dragStartIndex else { return }
+    private func beginTabDrag(for tab: TerminalTab) {
+        guard editingTabID == nil,
+            let index = workspace.tabs.firstIndex(where: { $0.id == tab.id })
+        else {
+            return
+        }
+        draggedTabID = tab.id
+        dragStartIndex = index
+        dragTranslationX = 0
+    }
 
-                dragTranslationX = value.translation.width
+    private func updateTabDrag(for tab: TerminalTab, deltaX: CGFloat, tabWidth: CGFloat) {
+        guard draggedTabID == tab.id, let startIndex = dragStartIndex else { return }
 
-                if let currentIndex = workspace.tabs.firstIndex(where: { $0.id == tab.id }) {
-                    let result = ReorderCalculator.compute(
-                        sizes: Array(repeating: tabWidth, count: workspace.tabs.count),
-                        spacing: TabBarLayout.tabSpacing,
-                        startIndex: startIndex,
-                        currentIndex: currentIndex,
-                        translation: dragTranslationX
-                    )
-                    if result.targetIndex != currentIndex,
-                        workspace.tabs.indices.contains(result.targetIndex)
-                    {
-                        let targetID = workspace.tabs[result.targetIndex].id
-                        withAnimation(tabAnimation) {
-                            onMoveTab(tab.id, targetID)
-                        }
-                    }
-                }
-            }
-            .onEnded { _ in
-                guard draggedTabID == tab.id else { return }
-                popDragCursorIfNeeded()
+        dragTranslationX = deltaX
+
+        if let currentIndex = workspace.tabs.firstIndex(where: { $0.id == tab.id }) {
+            let result = ReorderCalculator.compute(
+                sizes: Array(repeating: tabWidth, count: workspace.tabs.count),
+                spacing: TabBarLayout.tabSpacing,
+                startIndex: startIndex,
+                currentIndex: currentIndex,
+                translation: dragTranslationX
+            )
+            if result.targetIndex != currentIndex,
+                workspace.tabs.indices.contains(result.targetIndex)
+            {
+                let targetID = workspace.tabs[result.targetIndex].id
                 withAnimation(tabAnimation) {
-                    dragTranslationX = 0
-                    dragStartIndex = nil
-                    draggedTabID = nil
+                    onMoveTab(tab.id, targetID)
                 }
-                onCommitTabOrder()
             }
+        }
     }
 
-    private func pushDragCursorIfNeeded() {
-        guard !isDraggingCursorPushed else { return }
-        NSCursor.closedHand.push()
-        isDraggingCursorPushed = true
-    }
-
-    private func popDragCursorIfNeeded() {
-        guard isDraggingCursorPushed else { return }
-        NSCursor.pop()
-        isDraggingCursorPushed = false
+    private func endTabDrag(for tab: TerminalTab) {
+        guard draggedTabID == tab.id else { return }
+        withAnimation(tabAnimation) {
+            dragTranslationX = 0
+            dragStartIndex = nil
+            draggedTabID = nil
+        }
+        onCommitTabOrder()
     }
 
     private func scrollFadeMask(isOverflowing: Bool) -> some View {
@@ -286,6 +275,7 @@ private struct TabPillView: View {
     let index: Int
     let isActive: Bool
     let canClose: Bool
+    let canReorder: Bool
     let showShortcutHint: Bool
     let maxWidth: CGFloat
     let activeTabNamespace: Namespace.ID
@@ -296,10 +286,18 @@ private struct TabPillView: View {
     let onBeginRename: () -> Void
     let onCommitRename: (String) -> Void
     let onCancelRename: () -> Void
+    let onDragStart: () -> Void
+    let onDragChanged: (CGFloat) -> Void
+    let onDragEnded: () -> Void
 
-    @State private var isHovered = false
+    @State private var isPillHovered = false
+    @State private var isCloseButtonHovered = false
     @State private var renameDraft = ""
     @FocusState private var isRenameFieldFocused: Bool
+
+    private var isHovered: Bool {
+        isPillHovered || isCloseButtonHovered
+    }
 
     private var iconColor: Color {
         if tab.hasError { return ConchTheme.errorRose }
@@ -408,15 +406,21 @@ private struct TabPillView: View {
             y: isDragging ? 2 : 0
         )
         .contentShape(Rectangle())
-        .onTapGesture(count: 2) {
-            guard !isEditing else { return }
-            onBeginRename()
+        .overlay {
+            TabPillInteractionView(
+                isRenaming: isEditing,
+                showsClose: showsClose,
+                canClose: canClose,
+                canReorder: canReorder,
+                onSelect: onSelect,
+                onDoubleClick: onBeginRename,
+                onClose: onClose,
+                onHoverChange: { isPillHovered = $0 },
+                onDragStart: onDragStart,
+                onDragChanged: onDragChanged,
+                onDragEnded: onDragEnded
+            )
         }
-        .onTapGesture(count: 1) {
-            guard !isEditing else { return }
-            onSelect()
-        }
-        .onHover { isHovered = $0 }
         .onChange(of: isEditing) { _, nowEditing in
             if nowEditing {
                 renameDraft = tab.name
@@ -429,12 +433,6 @@ private struct TabPillView: View {
         }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
-        .contextMenu {
-            Button("Rename Tab", action: onBeginRename)
-            Divider()
-            Button("Close Tab", action: onClose)
-                .disabled(!canClose)
-        }
     }
 
     private func commitRename() {
@@ -464,14 +462,208 @@ private struct TabPillView: View {
     }
 
     private var closeButton: some View {
-        CloseGlyphButton(action: onClose)
+        CloseGlyphButton(action: onClose, onHoverChange: { isCloseButtonHovered = $0 })
             .frame(minWidth: 22, alignment: .trailing)
+    }
+}
+
+@MainActor
+private struct TabPillInteractionView: NSViewRepresentable {
+    let isRenaming: Bool
+    let showsClose: Bool
+    let canClose: Bool
+    let canReorder: Bool
+    let onSelect: () -> Void
+    let onDoubleClick: () -> Void
+    let onClose: () -> Void
+    let onHoverChange: (Bool) -> Void
+    let onDragStart: () -> Void
+    let onDragChanged: (CGFloat) -> Void
+    let onDragEnded: () -> Void
+
+    func makeNSView(context: Context) -> InteractionNSView {
+        let view = InteractionNSView()
+        sync(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: InteractionNSView, context: Context) {
+        sync(nsView)
+    }
+
+    private func sync(_ view: InteractionNSView) {
+        view.isRenaming = isRenaming
+        view.showsClose = showsClose
+        view.canClose = canClose
+        view.canReorder = canReorder
+        view.onSelect = onSelect
+        view.onDoubleClick = onDoubleClick
+        view.onClose = onClose
+        view.onHoverChange = onHoverChange
+        view.onDragStart = onDragStart
+        view.onDragChanged = onDragChanged
+        view.onDragEnded = onDragEnded
+    }
+
+    @MainActor
+    final class InteractionNSView: NSView {
+        var isRenaming = false
+        var showsClose = false
+        var canClose = false
+        var canReorder = false
+        var onSelect: () -> Void = {}
+        var onDoubleClick: () -> Void = {}
+        var onClose: () -> Void = {}
+        var onHoverChange: (Bool) -> Void = { _ in }
+        var onDragStart: () -> Void = {}
+        var onDragChanged: (CGFloat) -> Void = { _ in }
+        var onDragEnded: () -> Void = {}
+
+        private var trackingArea: NSTrackingArea?
+        private var dragStartScreenX: CGFloat?
+        private var isDragging = false
+        private var hasPushedDragCursor = false
+
+        override var mouseDownCanMoveWindow: Bool { false }
+
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool {
+            true
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            guard !isRenaming else { return nil }
+            let localPoint = convert(point, from: superview)
+            guard bounds.contains(localPoint) else { return nil }
+            if showsClose && localPoint.x >= bounds.width - 28 {
+                return nil
+            }
+            return self
+        }
+
+        override func updateTrackingAreas() {
+            super.updateTrackingAreas()
+            if let trackingArea {
+                removeTrackingArea(trackingArea)
+            }
+            let area = NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+            addTrackingArea(area)
+            trackingArea = area
+        }
+
+        override func mouseEntered(with event: NSEvent) {
+            onHoverChange(true)
+        }
+
+        override func mouseExited(with event: NSEvent) {
+            onHoverChange(false)
+        }
+
+        override func mouseDown(with event: NSEvent) {
+            if event.clickCount == 2 {
+                endDragIfNeeded()
+                dragStartScreenX = nil
+                onDoubleClick()
+                return
+            }
+            if event.clickCount == 1 {
+                dragStartScreenX = NSEvent.mouseLocation.x
+                isDragging = false
+                onSelect()
+            }
+        }
+
+        override func mouseDragged(with event: NSEvent) {
+            guard canReorder, let startX = dragStartScreenX else { return }
+            let deltaX = NSEvent.mouseLocation.x - startX
+            if !isDragging && abs(deltaX) >= 4 {
+                isDragging = true
+                pushDragCursorIfNeeded()
+                onDragStart()
+            }
+            if isDragging {
+                onDragChanged(deltaX)
+            }
+        }
+
+        override func mouseUp(with event: NSEvent) {
+            endDragIfNeeded()
+            dragStartScreenX = nil
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                endDragIfNeeded()
+                dragStartScreenX = nil
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func menu(for event: NSEvent) -> NSMenu? {
+            let menu = NSMenu()
+            menu.autoenablesItems = false
+
+            let renameItem = NSMenuItem(
+                title: "Rename Tab",
+                action: #selector(handleRenameTab),
+                keyEquivalent: ""
+            )
+            renameItem.target = self
+            menu.addItem(renameItem)
+
+            menu.addItem(.separator())
+
+            let closeItem = NSMenuItem(
+                title: "Close Tab",
+                action: #selector(handleCloseTab),
+                keyEquivalent: ""
+            )
+            closeItem.target = self
+            closeItem.isEnabled = canClose
+            menu.addItem(closeItem)
+
+            return menu
+        }
+
+        @objc private func handleRenameTab() {
+            onDoubleClick()
+        }
+
+        @objc private func handleCloseTab() {
+            guard canClose else { return }
+            onClose()
+        }
+
+        private func pushDragCursorIfNeeded() {
+            guard !hasPushedDragCursor else { return }
+            NSCursor.closedHand.push()
+            hasPushedDragCursor = true
+        }
+
+        private func popDragCursorIfNeeded() {
+            guard hasPushedDragCursor else { return }
+            NSCursor.pop()
+            hasPushedDragCursor = false
+        }
+
+        private func endDragIfNeeded() {
+            popDragCursorIfNeeded()
+            if isDragging {
+                isDragging = false
+                onDragEnded()
+            }
+        }
     }
 }
 
 @MainActor
 private struct CloseGlyphButton: View {
     let action: () -> Void
+    let onHoverChange: (Bool) -> Void
 
     @State private var isHovered = false
 
@@ -488,7 +680,10 @@ private struct CloseGlyphButton: View {
         }
         .buttonStyle(.plain)
         .help("Close Tab (⌘W)")
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverChange(hovering)
+        }
     }
 }
 
