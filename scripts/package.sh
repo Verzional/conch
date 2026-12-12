@@ -1,0 +1,63 @@
+#!/bin/zsh
+set -euo pipefail
+
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$DIR"
+
+echo "🔨 Building Conch (Release)..."
+rm -rf .release-build
+xcodebuild -project Conch.xcodeproj \
+    -scheme Conch \
+    -configuration Release \
+    -destination 'platform=macOS' \
+    -derivedDataPath .release-build \
+    CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO \
+    clean build > /dev/null
+
+APP_SRC=".release-build/Build/Products/Release/Conch.app"
+APP_STAGE=".release-build/Conch.app"
+rm -rf "$APP_STAGE"
+cp -R "$APP_SRC" "$APP_STAGE"
+
+# Detect Developer ID Application signing identity, fallback to ad-hoc (-)
+SIGN_ID=$(security find-identity -p codesigning -v | grep "Developer ID Application:" | head -n 1 | awk -F '"' '{print $2}' || true)
+
+if [ -n "$SIGN_ID" ]; then
+    echo "🔏 Signing with Developer ID: $SIGN_ID"
+    TIMESTAMP_ARGS=("--timestamp=none")
+    if [ -n "${NOTARY_PROFILE:-}" ] || [ "${1:-}" = "--timestamp" ]; then
+        TIMESTAMP_ARGS=("--timestamp")
+    fi
+    codesign -s "$SIGN_ID" --force --deep --options runtime "${TIMESTAMP_ARGS[@]}" "$APP_STAGE"
+else
+    echo "⚠️  Developer ID not found. Signing ad-hoc..."
+    codesign -s - --force --deep "$APP_STAGE"
+fi
+
+echo "📦 Packaging Conch.dmg..."
+DMG_ROOT=".release-build/dmg_root"
+rm -rf "$DMG_ROOT"
+mkdir -p "$DMG_ROOT"
+cp -R "$APP_STAGE" "$DMG_ROOT/"
+ln -s /Applications "$DMG_ROOT/Applications"
+
+rm -f Conch.dmg
+hdiutil create -volname "Conch" -srcfolder "$DMG_ROOT" -ov -format UDZO Conch.dmg > /dev/null
+rm -rf "$DMG_ROOT"
+
+if [ -n "$SIGN_ID" ]; then
+    echo "🔏 Signing Conch.dmg..."
+    codesign -s "$SIGN_ID" --force "${TIMESTAMP_ARGS[@]}" Conch.dmg
+fi
+
+# Optional Notarization step if NOTARY_PROFILE is configured
+if [ -n "${NOTARY_PROFILE:-}" ]; then
+    echo "🚀 Submitting to Apple Notary Service ($NOTARY_PROFILE)..."
+    xcrun notarytool submit Conch.dmg --keychain-profile "$NOTARY_PROFILE" --wait
+    echo "📎 Stapling notarization ticket..."
+    xcrun stapler staple Conch.dmg
+fi
+
+DMG_SHA256=$(shasum -a 256 Conch.dmg | awk '{print $1}')
+echo "✅ DMG generated: Conch.dmg ($(du -h Conch.dmg | awk '{print $1}'))"
+echo "   SHA256: $DMG_SHA256"

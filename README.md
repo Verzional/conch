@@ -18,12 +18,15 @@ Minimalistic native macOS developer terminal built around a **Workspace Sidebar*
 
 ## Installation
 
-Download the latest `Conch.app` archive from [GitHub Releases](https://github.com/Verzional/conch/releases) and move `Conch.app` into `/Applications`.
+### Homebrew (recommended)
 
-> **Unsigned app note:** Until notarized builds are enabled, macOS Gatekeeper may flag downloaded `.app` archives. Clear the quarantine attribute once before launching:
-> ```sh
-> xattr -cr /Applications/Conch.app
-> ```
+```sh
+brew install --cask verzional/tap/conch
+```
+
+### Manual (`.dmg`)
+
+Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/releases), open it, and drag `Conch.app` into `/Applications`.
 
 ## Build from Source
 
