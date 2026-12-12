@@ -1,4 +1,5 @@
 import Foundation
+import GhosttyTerminal
 import Testing
 
 @testable import Conch
@@ -454,5 +455,130 @@ struct AppStateWorkspaceTests {
         #expect(ws2.tabs.first?.id == tabA.id)
         #expect(ws2.tabs.last?.id == tabB.id)
         #expect(ws2.activeTab?.id == replacedMiddle.first?.id)
+    }
+
+    @Test func persistedAgentAndServerTabsRestoreAsIdleShellsWithoutRerunningInitialCommand()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let projectDir = root.appendingPathComponent("repo", isDirectory: true)
+        let agentSubdir = projectDir.appendingPathComponent("agent-cwd", isDirectory: true)
+        let serverSubdir = projectDir.appendingPathComponent("server-cwd", isDirectory: true)
+        try FileManager.default.createDirectory(at: agentSubdir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: serverSubdir, withIntermediateDirectories: true)
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let customConfig = """
+            font_family = "SF Mono"
+
+            [[presets.default.tabs]]
+            name = "Agent"
+            kind = "agent"
+            cmd = "agcyolo"
+            icon = "wand.and.stars"
+
+            [[presets.default.tabs]]
+            name = "Server"
+            kind = "server"
+            cmd = "pnpm dev"
+
+            [[presets.default.tabs]]
+            name = "Shell"
+            kind = "shell"
+            """
+        try customConfig.write(to: configURL, atomically: true, encoding: .utf8)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let suite = "conch.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let state = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: false
+        )
+        let workspace = state.addWorkspace(url: projectDir)
+        let spawned = state.spawnPreset(
+            named: nil,
+            in: workspace,
+            replacingTabID: workspace.tabs[0].id
+        )
+        #expect(spawned.map(\.initialCommand) == ["agcyolo", "pnpm dev", nil])
+
+        state.updateTabWorkingDirectory(agentSubdir, for: spawned[0], in: workspace)
+        state.updateTabWorkingDirectory(serverSubdir, for: spawned[1], in: workspace)
+
+        // Session snapshots always strip one-shot `initialCommand` before persisting.
+        let snapshot = state.makeSessionSnapshot()
+        let persistedTabs = try #require(snapshot.workspaces.first?.tabs)
+        #expect(persistedTabs.map(\.initialCommand) == [nil, nil, nil])
+
+        await state.flushPersistence()
+
+        // Also verify legacy databases containing non-null `initial_command` restore as idle shells.
+        let legacySnapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: workspace.id,
+                    path: projectDir.standardizedFileURL.path,
+                    sortOrder: 0,
+                    activeTabID: spawned[0].id,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: spawned[0].id,
+                            name: "Agent",
+                            kind: .agent,
+                            initialCommand: "agcyolo",
+                            iconSymbol: "wand.and.stars",
+                            lastWorkingDirectory: agentSubdir.standardizedFileURL.path,
+                            sortOrder: 0
+                        ),
+                        PersistedTabSnapshot(
+                            id: spawned[1].id,
+                            name: "Server",
+                            kind: .server,
+                            initialCommand: "pnpm dev",
+                            iconSymbol: nil,
+                            lastWorkingDirectory: serverSubdir.standardizedFileURL.path,
+                            sortOrder: 1
+                        ),
+                    ]
+                )
+            ],
+            activeWorkspaceID: workspace.id
+        )
+        await state.sessionStore.saveSnapshot(legacySnapshot)
+
+        let reloaded = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true
+        )
+        let restoredWorkspace = try #require(reloaded.workspaces.first)
+        #expect(restoredWorkspace.tabs.map(\.name) == ["Agent", "Server"])
+        #expect(restoredWorkspace.tabs.map(\.kind) == [.agent, .server])
+        #expect(restoredWorkspace.tabs.map(\.initialCommand) == [nil, nil])
+        #expect(restoredWorkspace.tabs[0].iconSymbol == "wand.and.stars")
+        #expect(
+            restoredWorkspace.tabs[0].lastWorkingDirectory?.standardizedFileURL
+                == agentSubdir.standardizedFileURL
+        )
+        #expect(
+            restoredWorkspace.tabs[1].lastWorkingDirectory?.standardizedFileURL
+                == serverSubdir.standardizedFileURL
+        )
+        #expect(
+            restoredWorkspace.tabs[0].terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
+                == nil
+        )
+        #expect(
+            restoredWorkspace.tabs[1].terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
+                == nil
+        )
     }
 }

@@ -26,6 +26,7 @@ builtin autoload -Uz add-zsh-hook
 
 typeset -g _conch_did_initial_anchor=0
 typeset -g _CONCH_AT_INITIAL_ANCHOR=0
+typeset -g _CONCH_RAN_INITIAL_COMMAND=0
 typeset -g _conch_fallback_command_ran=0
 typeset -g PROMPT_EOL_MARK=""
 
@@ -79,13 +80,19 @@ _conch_precmd() {
   PS2=""
 
   # Wipe any startup output, anchor to the bottom row, and hide the idle cursor BEFORE
-  # emitting the initial post-wipe OSC 7 readiness signal.
+  # emitting the initial post-wipe OSC 7 readiness signal. When a one-shot preset command
+  # just ran (`_CONCH_RAN_INITIAL_COMMAND == 1`), preserve its exit/error output above the dock.
   local _conch_is_initial=0
   if (( ! _conch_did_initial_anchor )); then
     _conch_did_initial_anchor=1
-    _CONCH_AT_INITIAL_ANCHOR=1
     _conch_is_initial=1
-    builtin printf '\e[2J\e[3J\e[999;1H\e[?25l'
+    if (( _CONCH_RAN_INITIAL_COMMAND )); then
+      _CONCH_AT_INITIAL_ANCHOR=0
+      builtin printf '\e[?25l'
+    else
+      _CONCH_AT_INITIAL_ANCHOR=1
+      builtin printf '\e[2J\e[3J\e[999;1H\e[?25l'
+    fi
   else
     # Hide the idle terminal cursor without saving/restoring cursor or erasing any lines.
     builtin printf '\e[?25l'
@@ -148,3 +155,32 @@ _conch_preexec() {
 
 add-zsh-hook precmd _conch_precmd
 add-zsh-hook preexec _conch_preexec
+
+# Run one-shot preset command (e.g., `conch spawn`) once after user `.zshrc` and Ghostty
+# integration have loaded, then hand straight back into Conch's docked shell prompt.
+if (( ${+CONCH_INITIAL_COMMAND} )) && [[ -n "$CONCH_INITIAL_COMMAND" ]]; then
+  typeset -g _conch_init_cmd="$CONCH_INITIAL_COMMAND"
+  unset CONCH_INITIAL_COMMAND _conch_integration_dir _conch_ghostty_resources_dir
+  _CONCH_RAN_INITIAL_COMMAND=1
+  _conch_did_initial_anchor=1
+  _CONCH_AT_INITIAL_ANCHOR=0
+
+  # Arm Ghostty/fallback command-ran state before `eval` so even a Ctrl+C (SIGINT) that
+  # unwinds this sourced file still emits OSC 133;D in `_ghostty_precmd`/`_conch_precmd`.
+  if (( ${+_ghostty_integration_loaded} )); then
+    _ghostty_command_ran=1
+  else
+    _conch_fallback_command_ran=1
+  fi
+
+  builtin printf '\e[?25h'
+  builtin print -n -- $'\e]133;C\a'
+  eval "$_conch_init_cmd"
+  typeset -g _conch_init_rc=$?
+  unset _conch_init_cmd
+
+  _ghostty_command_ran=0
+  _conch_fallback_command_ran=0
+  builtin print -n -- $'\e]133;D;'"${_conch_init_rc}"$'\a'
+  unset _conch_init_rc
+fi

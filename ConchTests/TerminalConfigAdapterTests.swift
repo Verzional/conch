@@ -44,6 +44,7 @@ struct TerminalConfigAdapterTests {
 
         var config = ConchConfig.default
         config.theme = .tokyoNight
+        config.defaultShell = "/bin/zsh"
 
         #expect(!tab.hasConfiguredSurface)
         TerminalSurfaceBootstrapper.configureIfNeeded(
@@ -63,9 +64,14 @@ struct TerminalConfigAdapterTests {
             defaultShell: config.normalizedDefaultShell
         )
         #expect(tab.terminalState.configuration.command == expectedCommand)
-        #expect(tab.terminalState.configuration.command?.contains("pnpm dev; exec ") == true)
+        #expect(tab.terminalState.configuration.command == "/bin/zsh -l")
+        #expect(tab.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"] == "pnpm dev")
+        #expect(tab.terminalState.configuration.envVars["ZDOTDIR"] != nil)
         #expect(tab.terminalState.configuration.waitAfterCommand == nil)
         #expect(tab.terminalState.configuration.resizeThrottleMilliseconds == 40)
+
+        let runningView = tab.terminalState.makePlatformView?() as? ConchTerminalView
+        #expect(runningView?.isDockedInputActive == false)
 
         // Second call must be a no-op so an already-configured surface is never overwritten.
         TerminalSurfaceBootstrapper.configureIfNeeded(
@@ -77,6 +83,36 @@ struct TerminalConfigAdapterTests {
 
         #expect(tab.terminalState.configuration.workingDirectory == firstDir.path)
         #expect(tab.terminalState.isSurfaceVisible == true)
+
+        // Idle restored Agent/Server tabs start in docked input mode with no initial command.
+        let idleAgent = TerminalTab(name: "Agent", kind: .agent, initialCommand: nil)
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: idleAgent,
+            workingDirectory: firstDir,
+            config: config,
+            isActive: true
+        )
+        #expect(idleAgent.terminalState.configuration.command == "/bin/zsh -l")
+        #expect(idleAgent.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"] == nil)
+        #expect(idleAgent.terminalState.configuration.envVars["ZDOTDIR"] != nil)
+        let dockedAgentView = idleAgent.terminalState.makePlatformView?() as? ConchTerminalView
+        #expect(dockedAgentView?.isDockedInputActive == true)
+
+        // Non-zsh shells keep the `-lic '...; exec <shell> -l'` fallback for initial commands.
+        var bashConfig = config
+        bashConfig.defaultShell = "/bin/bash"
+        let bashServer = TerminalTab(name: "Server", kind: .server, initialCommand: "pnpm dev")
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: bashServer,
+            workingDirectory: firstDir,
+            config: bashConfig,
+            isActive: true
+        )
+        #expect(
+            bashServer.terminalState.configuration.command
+                == "/bin/bash -lic 'pnpm dev; exec '\\''/bin/bash'\\'' -l'"
+        )
+        #expect(bashServer.terminalState.configuration.envVars.isEmpty)
     }
 
     @Test func appStatePreConfiguresTabsBeforeMount() throws {

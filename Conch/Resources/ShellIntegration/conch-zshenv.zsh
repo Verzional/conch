@@ -7,7 +7,7 @@ if [[ ! -o interactive ]]; then
   else
     unset ZDOTDIR
   fi
-  unset CONCH_USER_ZDOTDIR CONCH_SHELL_INTEGRATION_DIR CONCH_GHOSTTY_RESOURCES_DIR
+  unset CONCH_USER_ZDOTDIR CONCH_SHELL_INTEGRATION_DIR CONCH_GHOSTTY_RESOURCES_DIR CONCH_INITIAL_COMMAND
   if [[ -r "${ZDOTDIR:-$HOME}/.zshenv" ]]; then
     builtin source "${ZDOTDIR:-$HOME}/.zshenv"
   fi

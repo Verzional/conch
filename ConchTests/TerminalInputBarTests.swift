@@ -33,42 +33,30 @@ struct TerminalInputBarTests {
         #expect(history.entries == ["two", "three"])
     }
 
-    @Test func barVisibilityEnforcesShellTabAndRawPTYHandoff() {
-        #expect(
-            TerminalInputBarPolicy.shouldShowBar(
-                tabKind: .shell,
-                isCommandHidden: false,
-                isMouseCaptured: false
+    @Test func barVisibilityAllowsAllIdleTabKindsAndEnforcesRawPTYHandoff() {
+        for kind in [TerminalTab.Kind.shell, .agent, .server] {
+            #expect(
+                TerminalInputBarPolicy.shouldShowBar(
+                    tabKind: kind,
+                    isCommandHidden: false,
+                    isMouseCaptured: false
+                )
             )
-        )
-        #expect(
-            !TerminalInputBarPolicy.shouldShowBar(
-                tabKind: .agent,
-                isCommandHidden: false,
-                isMouseCaptured: false
+            #expect(
+                !TerminalInputBarPolicy.shouldShowBar(
+                    tabKind: kind,
+                    isCommandHidden: true,
+                    isMouseCaptured: false
+                )
             )
-        )
-        #expect(
-            !TerminalInputBarPolicy.shouldShowBar(
-                tabKind: .server,
-                isCommandHidden: false,
-                isMouseCaptured: false
+            #expect(
+                !TerminalInputBarPolicy.shouldShowBar(
+                    tabKind: kind,
+                    isCommandHidden: false,
+                    isMouseCaptured: true
+                )
             )
-        )
-        #expect(
-            !TerminalInputBarPolicy.shouldShowBar(
-                tabKind: .shell,
-                isCommandHidden: true,
-                isMouseCaptured: false
-            )
-        )
-        #expect(
-            !TerminalInputBarPolicy.shouldShowBar(
-                tabKind: .shell,
-                isCommandHidden: false,
-                isMouseCaptured: true
-            )
-        )
+        }
     }
 
     @Test func barFocusRespectsActiveOverlayAndVisibility() {
@@ -257,7 +245,20 @@ struct TerminalInputBarTests {
         }
     }
 
-    @Test func shellIntegrationInjectsZdotdirOnlyForZshShellTabs() {
+    @Test func graceStateMachineStartsHiddenForSpawnedInitialCommandAndRestoresOnExit() {
+        var state = CommandExecutionVisibilityState(initiallyRunningCommand: true)
+        #expect(state.phase == .hiddenForRunningCommand)
+        #expect(state.isBarHidden)
+        #expect(state.isCommandInFlight)
+
+        let didRestore = state.commandFinished()
+        #expect(didRestore)
+        #expect(state.phase == .idle)
+        #expect(!state.isBarHidden)
+        #expect(!state.isCommandInFlight)
+    }
+
+    @Test func shellIntegrationInjectsZdotdirAndInitialCommandForAllZshTabKinds() {
         let staged = URL(fileURLWithPath: "/tmp/conch-zsh", isDirectory: true)
 
         let defaultZsh = ConchShellIntegration.environmentVariables(
@@ -272,18 +273,54 @@ struct TerminalInputBarTests {
         #expect(defaultZsh["CONCH_SHELL_INTEGRATION_DIR"] == "/tmp/conch-zsh")
         #expect(defaultZsh["CONCH_GHOSTTY_RESOURCES_DIR"] == "/tmp/ghostty-res")
         #expect(defaultZsh["CONCH_USER_ZDOTDIR"] == nil)
+        #expect(defaultZsh["CONCH_INITIAL_COMMAND"] == nil)
 
         let preservedUserZdotdir = ConchShellIntegration.environmentVariables(
             tabKind: .shell,
-            initialCommand: nil,
+            initialCommand: "   ",
             defaultShell: "/opt/homebrew/bin/zsh",
             userEnvironment: ["SHELL": "/bin/bash", "ZDOTDIR": "/hm/dev/.config/zsh"],
             stagedDirectoryURL: staged
         )
         #expect(preservedUserZdotdir["ZDOTDIR"] == "/tmp/conch-zsh")
         #expect(preservedUserZdotdir["CONCH_USER_ZDOTDIR"] == "/hm/dev/.config/zsh")
+        #expect(preservedUserZdotdir["CONCH_INITIAL_COMMAND"] == nil)
 
-        // Non-zsh shells are skipped gracefully.
+        // Agent and Server zsh tabs receive full ZDOTDIR integration + optional CONCH_INITIAL_COMMAND.
+        let agentWithCommand = ConchShellIntegration.environmentVariables(
+            tabKind: .agent,
+            initialCommand: "  agcyolo  ",
+            defaultShell: "/bin/zsh",
+            ghosttyResourcesPath: "/tmp/ghostty-res",
+            userEnvironment: ["SHELL": "/bin/zsh"],
+            stagedDirectoryURL: staged
+        )
+        #expect(agentWithCommand["ZDOTDIR"] == "/tmp/conch-zsh")
+        #expect(agentWithCommand["CONCH_SHELL_INTEGRATION_DIR"] == "/tmp/conch-zsh")
+        #expect(agentWithCommand["CONCH_GHOSTTY_RESOURCES_DIR"] == "/tmp/ghostty-res")
+        #expect(agentWithCommand["CONCH_INITIAL_COMMAND"] == "agcyolo")
+
+        let serverWithCommand = ConchShellIntegration.environmentVariables(
+            tabKind: .server,
+            initialCommand: "pnpm dev",
+            defaultShell: "/bin/zsh",
+            userEnvironment: ["SHELL": "/bin/zsh"],
+            stagedDirectoryURL: staged
+        )
+        #expect(serverWithCommand["ZDOTDIR"] == "/tmp/conch-zsh")
+        #expect(serverWithCommand["CONCH_INITIAL_COMMAND"] == "pnpm dev")
+
+        let idleServer = ConchShellIntegration.environmentVariables(
+            tabKind: .server,
+            initialCommand: nil,
+            defaultShell: "/bin/zsh",
+            userEnvironment: ["SHELL": "/bin/zsh"],
+            stagedDirectoryURL: staged
+        )
+        #expect(idleServer["ZDOTDIR"] == "/tmp/conch-zsh")
+        #expect(idleServer["CONCH_INITIAL_COMMAND"] == nil)
+
+        // Non-zsh shells are skipped gracefully across all tab kinds.
         #expect(
             ConchShellIntegration.environmentVariables(
                 tabKind: .shell,
@@ -295,38 +332,9 @@ struct TerminalInputBarTests {
         )
         #expect(
             ConchShellIntegration.environmentVariables(
-                tabKind: .shell,
-                initialCommand: nil,
-                defaultShell: "/opt/homebrew/bin/fish",
-                userEnvironment: ["SHELL": "/bin/zsh"],
-                stagedDirectoryURL: staged
-            ).isEmpty
-        )
-
-        // Agent, Server, and explicit initialCommand tabs never receive ZDOTDIR injection.
-        #expect(
-            ConchShellIntegration.environmentVariables(
                 tabKind: .agent,
-                initialCommand: nil,
-                defaultShell: "/bin/zsh",
-                userEnvironment: ["SHELL": "/bin/zsh"],
-                stagedDirectoryURL: staged
-            ).isEmpty
-        )
-        #expect(
-            ConchShellIntegration.environmentVariables(
-                tabKind: .server,
-                initialCommand: nil,
-                defaultShell: "/bin/zsh",
-                userEnvironment: ["SHELL": "/bin/zsh"],
-                stagedDirectoryURL: staged
-            ).isEmpty
-        )
-        #expect(
-            ConchShellIntegration.environmentVariables(
-                tabKind: .shell,
-                initialCommand: "pnpm dev",
-                defaultShell: "/bin/zsh",
+                initialCommand: "agcyolo",
+                defaultShell: "/opt/homebrew/bin/fish",
                 userEnvironment: ["SHELL": "/bin/zsh"],
                 stagedDirectoryURL: staged
             ).isEmpty
@@ -350,7 +358,8 @@ struct TerminalInputBarTests {
         }
     }
 
-    @Test func shellIntegrationLaunchCommandBypassesLoginBannerForZshShellTabs() {
+    @Test func shellIntegrationLaunchCommandUsesLoginZshForAllZshTabsAndWrapsNonZshInitialCommands() {
+        // Zsh tabs always launch `<zsh> -l` (with or without initialCommand, across all tab kinds).
         #expect(
             ConchShellIntegration.launchCommand(
                 tabKind: .shell,
@@ -361,27 +370,19 @@ struct TerminalInputBarTests {
         )
         #expect(
             ConchShellIntegration.launchCommand(
-                tabKind: .shell,
-                initialCommand: nil,
+                tabKind: .agent,
+                initialCommand: "agcyolo",
+                defaultShell: nil,
+                userEnvironment: ["SHELL": "/bin/zsh"]
+            ) == "/bin/zsh -l"
+        )
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .server,
+                initialCommand: "pnpm dev",
                 defaultShell: "/opt/homebrew/bin/zsh",
                 userEnvironment: ["SHELL": "/bin/bash"]
             ) == "/opt/homebrew/bin/zsh -l"
-        )
-        #expect(
-            ConchShellIntegration.launchCommand(
-                tabKind: .shell,
-                initialCommand: "pnpm dev",
-                defaultShell: "/bin/zsh",
-                userEnvironment: ["SHELL": "/bin/zsh"]
-            ) == "/bin/zsh -lic 'pnpm dev; exec '\\''/bin/zsh'\\'' -l'"
-        )
-        #expect(
-            ConchShellIntegration.launchCommand(
-                tabKind: .agent,
-                initialCommand: "echo 'hi'",
-                defaultShell: "/opt/homebrew/bin/zsh",
-                userEnvironment: ["SHELL": "/bin/bash"]
-            ) == "/opt/homebrew/bin/zsh -lic 'echo '\\''hi'\\''; exec '\\''/opt/homebrew/bin/zsh'\\'' -l'"
         )
         #expect(
             ConchShellIntegration.launchCommand(
@@ -389,7 +390,25 @@ struct TerminalInputBarTests {
                 initialCommand: nil,
                 defaultShell: nil,
                 userEnvironment: ["SHELL": "/bin/zsh"]
-            ) == nil
+            ) == "/bin/zsh -l"
+        )
+
+        // Non-zsh shells keep `-lic '<cmd>; exec <shell> -l'` for initialCommand and raw shell when idle.
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .server,
+                initialCommand: "pnpm dev",
+                defaultShell: "/bin/bash",
+                userEnvironment: ["SHELL": "/bin/zsh"]
+            ) == "/bin/bash -lic 'pnpm dev; exec '\\''/bin/bash'\\'' -l'"
+        )
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .agent,
+                initialCommand: "echo 'hi'",
+                defaultShell: "/opt/homebrew/bin/fish",
+                userEnvironment: ["SHELL": "/bin/zsh"]
+            ) == "/opt/homebrew/bin/fish -lic 'echo '\\''hi'\\''; exec '\\''/opt/homebrew/bin/fish'\\'' -l'"
         )
         #expect(
             ConchShellIntegration.launchCommand(

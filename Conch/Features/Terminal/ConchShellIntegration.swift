@@ -1,6 +1,6 @@
 import Foundation
 
-/// Zero-config bundled zsh integration for Conch `Shell` tabs.
+/// Zero-config bundled zsh integration for Conch zsh tabs (`Shell`, `Agent`, and `Server`).
 ///
 /// Stages Conch's bundled `.zsh` bootstrap scripts into a temporary `ZDOTDIR` with the
 /// dotfile names zsh expects (`.zshenv`, `.zprofile`, `.zshrc`, `conch-integration`) so
@@ -28,9 +28,7 @@ enum ConchShellIntegration {
         ghosttyResourcesPath: String? = nil,
         userEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) -> [String: String] {
-        guard tabKind == .shell, initialCommand == nil,
-            isZshShell(defaultShell: defaultShell, userEnvironment: userEnvironment)
-        else {
+        guard isZshShell(defaultShell: defaultShell, userEnvironment: userEnvironment) else {
             return [:]
         }
 
@@ -57,9 +55,8 @@ enum ConchShellIntegration {
         userEnvironment: [String: String],
         stagedDirectoryURL: URL?
     ) -> [String: String] {
-        guard tabKind == .shell,
-            initialCommand == nil,
-            isZshShell(defaultShell: defaultShell, userEnvironment: userEnvironment),
+        _ = tabKind
+        guard isZshShell(defaultShell: defaultShell, userEnvironment: userEnvironment),
             let stagedDirectoryURL
         else {
             return [:]
@@ -85,24 +82,44 @@ enum ConchShellIntegration {
             env["CONCH_USER_ZDOTDIR"] = existingZdotdir
         }
 
+        if let rawInitial = initialCommand?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !rawInitial.isEmpty
+        {
+            env["CONCH_INITIAL_COMMAND"] = rawInitial
+        }
+
         return env
     }
 
     /// Returns the launch command for `TerminalSurfaceOptions.command`.
     ///
-    /// - When `initialCommand` is non-nil (e.g., `Agent` / `Server` preset tabs), wraps it in
+    /// - For all zsh tabs (`Shell`, `Agent`, `Server`, with or without `initialCommand`),
+    ///   launches `<zsh> -l` directly so macOS `/usr/bin/login` is bypassed (eliminating the
+    ///   `Last login:` flash) while booting through Conch's staged `ZDOTDIR`, sourcing the
+    ///   user's real `~/.zprofile` and `~/.zshrc`, and running any one-shot
+    ///   `CONCH_INITIAL_COMMAND` before landing cleanly in Conch's docked prompt.
+    /// - For non-zsh shells with a non-empty `initialCommand`, wraps it in
     ///   `<resolvedShell> -lic <singleQuoted("<initialCommand>; exec <shellQuoted> -l")>` so
-    ///   Finder-launched `/Applications/Conch.app` resolves Homebrew, nvm, and pnpm `PATH` entries
-    ///   cleanly and hands off to a live interactive login shell when the command exits or fails.
-    /// - For `Shell` tabs with no `initialCommand` running `zsh`, launches `<zsh> -l` directly
-    ///   so macOS `/usr/bin/login` is bypassed (eliminating the `Last login:` flash) while still
-    ///   running login startup (`/etc/zprofile`, `~/.zprofile`, `~/.zshrc`, `~/.zlogin`).
+    ///   login `PATH` entries resolve cleanly and the tab drops into a live interactive shell
+    ///   when the command exits or fails.
     nonisolated static func launchCommand(
         tabKind: TerminalTab.Kind,
         initialCommand: String?,
         defaultShell: String?,
         userEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) -> String? {
+        _ = tabKind
+        if isZshShell(defaultShell: defaultShell, userEnvironment: userEnvironment) {
+            let effectiveShell = resolvedShellPath(
+                defaultShell: defaultShell,
+                userEnvironment: userEnvironment
+            )
+            if effectiveShell.contains(where: \.isWhitespace) {
+                return effectiveShell
+            }
+            return "\(effectiveShell) -l"
+        }
+
         if let rawInitial = initialCommand?.trimmingCharacters(in: .whitespacesAndNewlines),
             !rawInitial.isEmpty
         {
@@ -117,20 +134,7 @@ enum ConchShellIntegration {
             return "\(shellExecutable) -lic \(singleQuoted(wrappedCommand))"
         }
 
-        guard tabKind == .shell,
-            isZshShell(defaultShell: defaultShell, userEnvironment: userEnvironment)
-        else {
-            return defaultShell
-        }
-
-        let effectiveShell = resolvedShellPath(
-            defaultShell: defaultShell,
-            userEnvironment: userEnvironment
-        )
-        if effectiveShell.contains(where: \.isWhitespace) {
-            return effectiveShell
-        }
-        return "\(effectiveShell) -l"
+        return defaultShell
     }
 
     nonisolated static func singleQuoted(_ command: String) -> String {

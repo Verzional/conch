@@ -278,7 +278,11 @@ nonisolated struct CommandExecutionVisibilityState: Equatable, Sendable {
         case hideImmediately
     }
 
-    private(set) var phase: Phase = .idle
+    private(set) var phase: Phase
+
+    init(initiallyRunningCommand: Bool = false) {
+        self.phase = initiallyRunningCommand ? .hiddenForRunningCommand : .idle
+    }
 
     var isBarHidden: Bool {
         phase == .hiddenForRunningCommand
@@ -340,7 +344,8 @@ nonisolated enum TerminalInputBarPolicy {
         isCommandHidden: Bool,
         isMouseCaptured: Bool
     ) -> Bool {
-        tabKind == .shell && !isCommandHidden && !isMouseCaptured
+        _ = tabKind
+        return !isCommandHidden && !isMouseCaptured
     }
 
     static func shouldFocusBar(

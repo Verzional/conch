@@ -81,7 +81,8 @@ enum TerminalSurfaceBootstrapper {
         let backgroundColor = TerminalConfigAdapter.backgroundCGColor(for: config)
 
         if state.makePlatformView == nil {
-            let initiallyDocked = (tab.kind == .shell)
+            let initiallyDocked =
+                TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "") == nil
             state.makePlatformView = {
                 ConchTerminalView(
                     frame: .zero,
@@ -150,8 +151,14 @@ enum TerminalSurfaceBootstrapper {
         if let terminalView = state.attachedPlatformView as? ConchTerminalView {
             terminalView.setThemeBackgroundColor(backgroundColor)
         } else {
+            let initiallyDocked =
+                TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "") == nil
             state.makePlatformView = {
-                ConchTerminalView(frame: .zero, backgroundColor: backgroundColor)
+                ConchTerminalView(
+                    frame: .zero,
+                    backgroundColor: backgroundColor,
+                    isDockedInputActive: initiallyDocked
+                )
             }
         }
     }

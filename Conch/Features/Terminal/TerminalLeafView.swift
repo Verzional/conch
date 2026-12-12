@@ -25,7 +25,8 @@ struct TerminalLeafView: View {
     @State private var inputDraft = ""
     @State private var commandHistory = CommandHistoryRing()
     @State private var hasLoadedTabHistory = false
-    @State private var executionVisibility = CommandExecutionVisibilityState()
+    @State private var executionVisibility: CommandExecutionVisibilityState
+    @State private var hasReconciledInitialCommand = false
     @State private var inputFocusProxy = TerminalInputFocusProxy()
     @State private var hideBarGraceTask: Task<Void, Never>?
     @State private var isInputBarFocused = false
@@ -62,9 +63,18 @@ struct TerminalLeafView: View {
         self.onSpawnPreset = onSpawnPreset
         self.onWorkingDirectoryChange = onWorkingDirectoryChange
         self._state = ObservedObject(wrappedValue: tab.terminalState)
+        let hasInitialCommand =
+            TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "") != nil
+        let initialCommandAlreadyFinished =
+            tab.terminalState.lastCommandDurationNanos != nil
+            || tab.terminalState.lastCommandExitCode != nil
+        self._executionVisibility = State(
+            initialValue: CommandExecutionVisibilityState(
+                initiallyRunningCommand: hasInitialCommand && !initialCommandAlreadyFinished
+            )
+        )
         let usesShellIntegration =
-            tab.kind == .shell
-            && tab.initialCommand == nil
+            !hasInitialCommand
             && ConchShellIntegration.isZshShell(
                 defaultShell: config.normalizedDefaultShell,
                 userEnvironment: ProcessInfo.processInfo.environment
@@ -196,6 +206,15 @@ struct TerminalLeafView: View {
                 isActive: isActive
             )
             configureInteractionController()
+            if !hasReconciledInitialCommand {
+                hasReconciledInitialCommand = true
+                if executionVisibility.isBarHidden,
+                    state.lastCommandDurationNanos != nil || state.lastCommandExitCode != nil
+                {
+                    tab.hasError = (state.lastCommandExitCode ?? 0) != 0
+                    handleCommandFinished()
+                }
+            }
             if state.isSurfaceVisible != isActive {
                 state.isSurfaceVisible = isActive
             }

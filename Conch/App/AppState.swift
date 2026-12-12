@@ -347,7 +347,7 @@ final class AppState {
                     id: tab.id,
                     name: tab.name,
                     kind: tab.kind,
-                    initialCommand: tab.initialCommand,
+                    initialCommand: nil,
                     iconSymbol: tab.iconSymbol,
                     lastWorkingDirectory: tab.lastWorkingDirectory?.path,
                     sortOrder: tabIndex
@@ -417,7 +417,7 @@ final class AppState {
                             id: tabSnap.id,
                             name: tabSnap.name,
                             kind: tabSnap.kind,
-                            initialCommand: tabSnap.initialCommand,
+                            initialCommand: nil,
                             iconSymbol: tabSnap.iconSymbol,
                             lastWorkingDirectory: lastCWD
                         )
