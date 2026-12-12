@@ -4,7 +4,8 @@ import SwiftUI
 
 enum TerminalConfigAdapter {
     nonisolated static let windowPaddingX: CGFloat = 10
-    nonisolated static let windowPaddingY: CGFloat = 8
+    nonisolated static let windowPaddingY: CGFloat = 6
+    nonisolated static let windowPaddingBottom: CGFloat = 0
 
     /// Resolves a guaranteed fixed-pitch `NSFont` matching the user's configured terminal font.
     /// Never passes `"SF Mono"` to `NSFont(name:size:)` (which fails on macOS and falls back
@@ -108,7 +109,10 @@ enum TerminalConfigAdapter {
             builder.withFontFamily(config.normalizedFontFamily)
             builder.withFontSize(Float(ConchConfig.clampedFontSize(config.fontSize)))
             builder.withWindowPaddingX(Int(windowPaddingX))
-            builder.withWindowPaddingY(Int(windowPaddingY))
+            builder.withCustom(
+                "window-padding-y",
+                "\(Int(windowPaddingY)),\(Int(windowPaddingBottom))"
+            )
             builder.withCustom("link-url", "true")
             builder.withCustom("link-previews", "true")
         }

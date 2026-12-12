@@ -106,6 +106,25 @@ struct TerminalInputBarTests {
         #expect(TerminalInputBarPolicy.copyTarget(inputSelectionLength: 0) == .terminalSelection)
         #expect(TerminalInputBarPolicy.copyTarget(inputSelectionLength: 1) == .inputBar)
         #expect(TerminalInputBarPolicy.copyTarget(inputSelectionLength: 12) == .inputBar)
+
+        #expect(
+            TerminalInputBarPolicy.shouldAllowPassiveBlockHover(
+                isCommandHidden: false,
+                isMouseCaptured: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldAllowPassiveBlockHover(
+                isCommandHidden: true,
+                isMouseCaptured: false
+            )
+        )
+        #expect(
+            !TerminalInputBarPolicy.shouldAllowPassiveBlockHover(
+                isCommandHidden: false,
+                isMouseCaptured: true
+            )
+        )
     }
 
     @Test @MainActor func conchTerminalViewRefusesFirstResponderWhileDocked() {

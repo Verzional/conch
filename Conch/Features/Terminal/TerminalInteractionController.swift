@@ -10,6 +10,7 @@ final class TerminalInteractionController {
     var fallbackWorkingDirectory: URL
     var externalEditor: String
     var isDockedInputActive = false
+    private(set) var isBlockHoverSuppressed = false
     var onOpenFile: ((FileLocation) -> Void)?
     var onHoveredPreviewChange: ((String?) -> Void)?
     var onHoveredBlockChange: ((_ target: HoveredBlockTarget?, _ immediate: Bool) -> Void)?
@@ -63,6 +64,16 @@ final class TerminalInteractionController {
         isDockedInputActive = active
         if let view = state.attachedPlatformView as? ConchTerminalView {
             view.isDockedInputActive = active
+        }
+    }
+
+    func setBlockHoverSuppressed(_ suppressed: Bool) {
+        guard isBlockHoverSuppressed != suppressed else { return }
+        isBlockHoverSuppressed = suppressed
+        if suppressed {
+            pendingHoverCaptureTask?.cancel()
+            pendingHoverCaptureTask = nil
+            publishHoveredBlock(nil, immediate: true)
         }
     }
 
@@ -183,7 +194,10 @@ final class TerminalInteractionController {
     private func handlePassiveHoverRow(_ row: Int, viewHeight: CGFloat, scale: CGFloat) {
         guard let state,
             let surface = state.surface,
-            !surface.isMouseCaptured
+            TerminalInputBarPolicy.shouldAllowPassiveBlockHover(
+                isCommandHidden: isBlockHoverSuppressed,
+                isMouseCaptured: surface.isMouseCaptured
+            )
         else {
             publishHoveredBlock(nil, immediate: true)
             return
@@ -224,7 +238,10 @@ final class TerminalInteractionController {
     private func refreshBlockCacheAndPublish(row: Int, viewHeight: CGFloat, scale: CGFloat) {
         guard let state,
             let surface = state.surface,
-            !surface.isMouseCaptured,
+            TerminalInputBarPolicy.shouldAllowPassiveBlockHover(
+                isCommandHidden: isBlockHoverSuppressed,
+                isMouseCaptured: surface.isMouseCaptured
+            ),
             let lines = captureViewportLines(from: surface, metrics: state.surfaceSize)
         else {
             publishHoveredBlock(nil, immediate: true)

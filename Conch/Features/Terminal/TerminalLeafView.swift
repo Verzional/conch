@@ -130,6 +130,8 @@ struct TerminalLeafView: View {
         VStack(spacing: 0) {
             ZStack {
                 TerminalSurfaceView(context: state)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .clipped()
                     .opacity(isActive ? 1 : 0)
                     .animation(nil, value: isActive)
                     .allowsHitTesting(isActive)
@@ -244,6 +246,7 @@ struct TerminalLeafView: View {
             state.isSurfaceVisible = active
             interactionController.invalidateBlockCache(clearHover: true)
             interactionController.setDockedInputActive(shouldShowInputBar, on: state)
+            interactionController.setBlockHoverSuppressed(executionVisibility.isBarHidden)
             interactionController.attachPlatformViewHooks(on: state, isActive: active)
             if active {
                 if tab.hasCompletedInitialBoot && !bootState.isReady {
@@ -251,6 +254,7 @@ struct TerminalLeafView: View {
                 } else {
                     armBootSafetyTimeoutIfNeeded()
                 }
+                scheduleSurfaceGeometrySync()
                 syncFocus()
             } else {
                 hoveredLinkPreview = nil
@@ -277,7 +281,14 @@ struct TerminalLeafView: View {
                 dismissAutocomplete(reset: true)
             }
             if isActive {
+                scheduleSurfaceGeometrySync()
                 syncFocus()
+            }
+        }
+        .onChange(of: executionVisibility.isBarHidden) { _, hidden in
+            interactionController.setBlockHoverSuppressed(hidden)
+            if hidden {
+                clearHoveredBlockImmediately()
             }
         }
         .onChange(of: state.isMouseCaptured) { _, captured in
@@ -327,7 +338,7 @@ struct TerminalLeafView: View {
     private var terminalOverlays: some View {
         ZStack(alignment: .topTrailing) {
             // Block-anchored floating 3-icon clipboard pill
-            if let target = hoveredBlockTarget {
+            if let target = hoveredBlockTarget, !executionVisibility.isBarHidden {
                 BlockCopyPill(
                     block: target.block,
                     onCopy: { mode in performBlockCopy(block: target.block, mode: mode) },
@@ -688,6 +699,7 @@ struct TerminalLeafView: View {
         interactionController.fallbackWorkingDirectory = workingDirectory
         interactionController.externalEditor = config.externalEditor
         interactionController.isDockedInputActive = shouldShowInputBar
+        interactionController.setBlockHoverSuppressed(executionVisibility.isBarHidden)
         interactionController.onHoveredPreviewChange = { preview in
             hoveredLinkPreview = preview
         }
@@ -720,6 +732,17 @@ struct TerminalLeafView: View {
         DispatchQueue.main.async {
             interactionController.setDockedInputActive(shouldShowInputBar, on: state)
             interactionController.attachPlatformViewHooks(on: state, isActive: isActive)
+        }
+    }
+
+    private func scheduleSurfaceGeometrySync() {
+        DispatchQueue.main.async {
+            guard isActive,
+                let terminalView = state.attachedPlatformView as? ConchTerminalView
+            else {
+                return
+            }
+            terminalView.syncSurfaceGeometry()
         }
     }
 
@@ -812,7 +835,7 @@ private struct BlockCopyPill: View {
                 symbol: "list.clipboard",
                 mode: .output,
                 label: "Copy Output",
-                help: "Copy Output (⌘⇧C)"
+                help: "Copy Output"
             )
 
             palette.hairline.frame(width: 1, height: 11)
@@ -821,7 +844,7 @@ private struct BlockCopyPill: View {
                 symbol: "document.on.clipboard",
                 mode: .all,
                 label: "Copy Command & Output",
-                help: "Copy Command & Output"
+                help: "Copy Command & Output (⌘⇧C)"
             )
         }
         .padding(3)

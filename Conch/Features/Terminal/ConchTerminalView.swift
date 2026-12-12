@@ -216,6 +216,14 @@ final class ConchTerminalView: TerminalView {
         applyLayerBackgroundColor()
     }
 
+    /// Forces Ghostty's surface grid and Metal layer metrics to resync with the view's live bounds.
+    /// Needed when an occluded tab becomes visible or its container height changes, because
+    /// `TerminalSurfaceCoordinator.setDisplayVisible(true)` does not re-run `synchronizeMetrics()`.
+    func syncSurfaceGeometry() {
+        guard window != nil, bounds.width > 0, bounds.height > 0 else { return }
+        fitToSize()
+    }
+
     override func viewWillMove(toWindow newWindow: NSWindow?) {
         if newWindow == nil {
             removeFlagsChangedMonitor()

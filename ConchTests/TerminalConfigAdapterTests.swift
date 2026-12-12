@@ -69,6 +69,9 @@ struct TerminalConfigAdapterTests {
         #expect(tab.terminalState.configuration.envVars["ZDOTDIR"] != nil)
         #expect(tab.terminalState.configuration.waitAfterCommand == nil)
         #expect(tab.terminalState.configuration.resizeThrottleMilliseconds == 40)
+        #expect(tab.terminalState.configuration.scrollBehavior == .settlesOnRow)
+        #expect(tab.terminalState.controller.lastConfigurationIssue == nil)
+        #expect(tab.terminalState.renderedConfig.contains("window-padding-y = 6,0"))
 
         let runningView = tab.terminalState.makePlatformView?() as? ConchTerminalView
         #expect(runningView?.isDockedInputActive == false)

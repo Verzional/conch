@@ -356,6 +356,13 @@ nonisolated enum TerminalInputBarPolicy {
         isActive && !isOverlayActive && isBarVisible
     }
 
+    static func shouldAllowPassiveBlockHover(
+        isCommandHidden: Bool,
+        isMouseCaptured: Bool
+    ) -> Bool {
+        !isCommandHidden && !isMouseCaptured
+    }
+
     enum CopyTarget: Equatable, Sendable {
         case inputBar
         case terminalSelection

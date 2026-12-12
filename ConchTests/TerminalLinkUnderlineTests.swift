@@ -15,8 +15,8 @@ struct TerminalLinkUnderlineTests {
     )
 
     @Test func computesExactAppKitBottomUpRectForRowZero() {
-        // scale = 2.0 => cellWidth = 8pt, cellHeight = 18pt, paddingX = 10, paddingY = 8
-        // row 0 bottom from top = 8 + 18 = 26 -> AppKit y = 448 - 26 + 1 = 423
+        // scale = 2.0 => cellWidth = 8pt, cellHeight = 18pt, paddingX = 10, paddingY = 6
+        // row 0 bottom from top = 6 + 18 = 24 -> AppKit y = 448 - 24 + 1 = 425
         let span = TerminalLinkSpan(row: 0, columnRange: 4..<14)
         let rect = TerminalLinkUnderlineLayout.underlineRect(
             for: span,
@@ -25,11 +25,11 @@ struct TerminalLinkUnderlineTests {
             scale: 2.0
         )
 
-        #expect(rect == CGRect(x: 42, y: 423, width: 80, height: 1))
+        #expect(rect == CGRect(x: 42, y: 425, width: 80, height: 1))
     }
 
     @Test func flipsYAxisCorrectlyForLowerRows() {
-        // row 10 bottom from top = 8 + 11 * 18 = 206 -> AppKit y = 448 - 206 + 1 = 243
+        // row 10 bottom from top = 6 + 11 * 18 = 204 -> AppKit y = 448 - 204 + 1 = 245
         let span = TerminalLinkSpan(row: 10, columnRange: 0..<5)
         let rect = TerminalLinkUnderlineLayout.underlineRect(
             for: span,
@@ -38,7 +38,7 @@ struct TerminalLinkUnderlineTests {
             scale: 2.0
         )
 
-        #expect(rect == CGRect(x: 10, y: 243, width: 40, height: 1))
+        #expect(rect == CGRect(x: 10, y: 245, width: 40, height: 1))
     }
 
     @Test func clampsColumnRangeToGridBounds() {
@@ -90,18 +90,18 @@ struct TerminalLinkUnderlineTests {
     }
 
     @Test func computesViewportRowFromTopDownSurfaceY() {
-        // scale = 2.0 => cellHeight = 18pt, paddingY = 8pt
+        // scale = 2.0 => cellHeight = 18pt, paddingY = 6pt
         #expect(
-            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 7, metrics: metrics, scale: 2.0)
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 5, metrics: metrics, scale: 2.0)
                 == nil)
         #expect(
-            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 8, metrics: metrics, scale: 2.0)
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 6, metrics: metrics, scale: 2.0)
                 == 0)
         #expect(
-            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 25.9, metrics: metrics, scale: 2.0)
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 23.9, metrics: metrics, scale: 2.0)
                 == 0)
         #expect(
-            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 26, metrics: metrics, scale: 2.0)
+            TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 24, metrics: metrics, scale: 2.0)
                 == 1)
         #expect(
             TerminalLinkUnderlineLayout.viewportRow(atSurfaceY: 500, metrics: metrics, scale: 2.0)
@@ -135,14 +135,14 @@ struct TerminalLinkUnderlineTests {
             endRow: 6,
             isTruncatedAtTop: false
         )
-        // rawY = 8 + 5 * 18 = 98
+        // rawY = 6 + 5 * 18 = 96
         #expect(
             TerminalLinkUnderlineLayout.blockAnchorY(
                 for: midBlock,
                 metrics: metrics,
                 viewHeight: 448,
                 scale: 2.0
-            ) == 98
+            ) == 96
         )
 
         let bottomBlock = IndexedCommandBlock(
