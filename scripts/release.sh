@@ -3,10 +3,10 @@
 # Conch Unified Release Orchestrator
 # ==============================================================================
 # Usage:
-#   ./scripts/release.sh <version> [--yes] [--dry-run] [--skip-tests]
+#   ./scripts/release.sh <version> [notes] [--yes] [--dry-run] [--skip-tests]
 #
 # Example:
-#   ./scripts/release.sh 1.1.0 --yes
+#   ./scripts/release.sh 1.1.0 "- Added Mini Editor Drawer" --yes
 # ==============================================================================
 
 set -euo pipefail
@@ -15,6 +15,7 @@ REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
 TARGET_VERSION=""
+CUSTOM_NOTES=""
 DRY_RUN=false
 AUTO_CONFIRM=false
 SKIP_TESTS=false
@@ -27,6 +28,8 @@ while [[ $# -gt 0 ]]; do
         *)
             if [ -z "$TARGET_VERSION" ]; then
                 TARGET_VERSION="${1#v}"
+            elif [ -z "$CUSTOM_NOTES" ]; then
+                CUSTOM_NOTES="$1"
             fi
             shift
             ;;
@@ -131,9 +134,30 @@ git commit -m "chore(release): prepare Conch ${TAG_NAME}"
 git tag -a "$TAG_NAME" -m "Conch ${TAG_NAME}"
 git push origin main --tags
 
+PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
+if [ -n "$CUSTOM_NOTES" ]; then
+    CHANGES_BODY="$CUSTOM_NOTES"
+elif [ -n "$PREV_TAG" ]; then
+    CHANGES_BODY=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" | grep -v "^- chore(release):" | grep -v "^- docs(changelog):" || echo "- Maintenance and stability improvements")
+else
+    CHANGES_BODY="- Initial release"
+fi
+
+RELEASE_NOTES=$(cat << EOF
+### What's Changed
+${CHANGES_BODY}
+
+### Install
+\`\`\`sh
+brew install --cask verzional/tap/conch
+\`\`\`
+Or download \`Conch.dmg\` below and drag \`Conch.app\` into \`/Applications\`.
+EOF
+)
+
 gh release create "$TAG_NAME" Conch.dmg \
-    --title "Conch ${TAG_NAME}" \
-    --generate-notes
+    --title "$TAG_NAME" \
+    --notes "$RELEASE_NOTES"
 
 TAP_REPO="Verzional/homebrew-tap"
 CASK_PATH="Casks/conch.rb"
