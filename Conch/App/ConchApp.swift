@@ -1,6 +1,30 @@
 import AppKit
 import GhosttyTerminal
+import Sparkle
 import SwiftUI
+
+@MainActor
+private final class ConchUpdater {
+    private let controller: SPUStandardUpdaterController?
+
+    init() {
+        let isRunningTests =
+            ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+        if isRunningTests {
+            controller = nil
+        } else {
+            controller = SPUStandardUpdaterController(
+                startingUpdater: true,
+                updaterDelegate: nil,
+                userDriverDelegate: nil
+            )
+        }
+    }
+
+    func checkForUpdates() {
+        controller?.checkForUpdates(nil)
+    }
+}
 
 final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     var onWillTerminate: (() -> Void)?
@@ -19,6 +43,7 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
 struct ConchApp: App {
     @NSApplicationDelegateAdaptor(ConchAppDelegate.self) private var appDelegate
     @State private var appState = AppState()
+    @State private var updater = ConchUpdater()
 
     var body: some Scene {
         WindowGroup {
@@ -32,6 +57,12 @@ struct ConchApp: App {
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button("Check for Updates…") {
+                    updater.checkForUpdates()
+                }
+            }
+
             CommandGroup(replacing: .sidebar) {
                 Button(appState.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar") {
                     withAnimation(ConchTheme.sidebarAnimation) {

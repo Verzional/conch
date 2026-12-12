@@ -17,6 +17,12 @@
       "version": {
         "up-to-next-major-version": "2.2.2026113001",
       },
+    }, {
+      "kind": "remote",
+      "repository": "https://github.com/sparkle-project/Sparkle.git",
+      "version": {
+        "up-to-next-major-version": "2.10.1",
+      },
     },
   ],
   "files": [
@@ -53,6 +59,10 @@
           "package": "libghostty-spm",
           "product-name": "GhosttyTheme",
           "build-phase": { "build-phase": "frameworks" },
+        }, {
+          "package": "Sparkle",
+          "product-name": "Sparkle",
+          "build-phase": { "build-phase": "frameworks" },
         },
       ],
       "build-settings": {
@@ -68,6 +78,9 @@
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_KEY_NSHumanReadableCopyright": "",
+        "INFOPLIST_KEY_SUEnableAutomaticChecks": "YES",
+        "INFOPLIST_KEY_SUFeedURL": "https://raw.githubusercontent.com/Verzional/conch/main/appcast.xml",
+        "INFOPLIST_KEY_SUPublicEDKey": "iZh/kPSGcm7YBFKNt1jMEWMxuhscNc6c7U83HmzrA2s=",
         "LD_RUNPATH_SEARCH_PATHS": [
           "$(inherited)",
           "@executable_path/../Frameworks",
