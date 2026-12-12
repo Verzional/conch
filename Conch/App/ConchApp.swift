@@ -3,11 +3,14 @@ import GhosttyTerminal
 import SwiftUI
 
 final class ConchAppDelegate: NSObject, NSApplicationDelegate {
+    var onWillTerminate: (() -> Void)?
+
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        onWillTerminate?()
         TerminalFileStaging.removeAllFiles()
     }
 }
@@ -20,6 +23,12 @@ struct ConchApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView(appState: appState)
+                .onAppear {
+                    let state = appState
+                    appDelegate.onWillTerminate = { [weak state] in
+                        state?.stopWatchingWorkspaces()
+                    }
+                }
         }
         .windowStyle(.hiddenTitleBar)
         .commands {

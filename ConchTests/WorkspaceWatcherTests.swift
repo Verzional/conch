@@ -1,0 +1,351 @@
+import Foundation
+import Testing
+
+@testable import Conch
+
+struct WorkspaceWatcherTests {
+    private func makeTempDirectory(prefix: String = "conch-watcher") throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    @discardableResult
+    private func runGit(_ arguments: [String], in directory: URL) throws -> String {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+        process.arguments = ["-C", directory.path] + arguments
+        var env = ProcessInfo.processInfo.environment
+        env["GIT_AUTHOR_NAME"] = "Conch Test"
+        env["GIT_AUTHOR_EMAIL"] = "test@conch.local"
+        env["GIT_COMMITTER_NAME"] = "Conch Test"
+        env["GIT_COMMITTER_EMAIL"] = "test@conch.local"
+        process.environment = env
+
+        let stdoutPipe = Pipe()
+        let stderrPipe = Pipe()
+        process.standardOutput = stdoutPipe
+        process.standardError = stderrPipe
+        try process.run()
+        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
+        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+
+        let outText = String(decoding: outData, as: UTF8.self)
+        let errText = String(decoding: errData, as: UTF8.self)
+        #expect(
+            process.terminationStatus == 0,
+            "git \(arguments.joined(separator: " ")) failed: \(errText)"
+        )
+        return outText
+    }
+
+    // MARK: - Filter Tests
+
+    @Test func filterIgnoresBuildArtifactsLockfilesAndNoisyGitPathsWhileAllowingSourceAndRefs() {
+        let root = "/tmp/my-repo"
+
+        // Ignored build/dependency trees & metadata.
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/node_modules/pkg/index.js", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/packages/web/node_modules/a.js", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/DerivedData/Conch/Build/a.o", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/target/debug/app", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/dist/bundle.js", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.build/debug/main", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.next/cache/chunk.js", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.turbo/runs.json", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.venv/lib/site.py", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/src/__pycache__/mod.pyc", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.DS_Store", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/src/.DS_Store", workspaceRoot: root))
+
+        // Ignored .git internals and lockfiles.
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/objects/ab/1234", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/logs/HEAD", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/hooks/pre-commit", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/info/exclude", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/index.lock", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/refs/heads/main.lock", workspaceRoot: root))
+
+        // Paths outside workspace root are rejected.
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "/tmp/other-repo/file.swift", workspaceRoot: root))
+
+        // Allowed source files and key .git state pointers.
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: root, workspaceRoot: root))
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Sources/App.swift", workspaceRoot: root))
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/README.md", workspaceRoot: root))
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/HEAD", workspaceRoot: root))
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/index", workspaceRoot: root))
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/MERGE_HEAD", workspaceRoot: root))
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/REBASE_HEAD", workspaceRoot: root))
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/refs/heads/main", workspaceRoot: root))
+        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/refs/heads/feat/watcher", workspaceRoot: root))
+    }
+
+    @Test func filterRejectsPathTraversalAndAbsolutePaths() throws {
+        let root = try makeTempDirectory(prefix: "conch-path-guard")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        #expect(throws: WorkspaceGitError.self) {
+            _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: "../outside.txt", in: root)
+        }
+        #expect(throws: WorkspaceGitError.self) {
+            _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: "nested/../../outside.txt", in: root)
+        }
+        #expect(throws: WorkspaceGitError.self) {
+            _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: "/etc/passwd", in: root)
+        }
+        #expect(throws: WorkspaceGitError.self) {
+            _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: "   ", in: root)
+        }
+
+        let valid = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: "src/Main.swift", in: root)
+        #expect(valid.path == root.standardizedFileURL.appendingPathComponent("src/Main.swift").path)
+    }
+
+    // MARK: - Parser Tests
+
+    @Test func parserHandlesBranchesDetachedHeadPorcelainNumstatAndAggregateTotals() {
+        #expect(GitOutputParser.parseBranch(abbrevRefOutput: "main\n", shortHashOutput: nil) == "main")
+        #expect(
+            GitOutputParser.parseBranch(abbrevRefOutput: "HEAD\n", shortHashOutput: "a1b2c3d\n")
+                == "detached@a1b2c3d"
+        )
+        #expect(GitOutputParser.parseBranch(abbrevRefOutput: "  \n", shortHashOutput: nil) == nil)
+
+        // NUL-delimited porcelain output including staged-only, index rename, spaces, deleted, and untracked.
+        let porcelain = [
+            " M Sources/App State.swift",
+            "M  StagedOnly.swift",
+            "R  RenamedStaged.swift",
+            "OldStaged.swift",
+            "RM RenamedAndEdited.swift",
+            "OldEdited.swift",
+            " D Removed.swift",
+            "?? Notes/new file.md",
+            "?? Assets/icon.png",
+            "",
+        ].joined(separator: "\0")
+
+        let entries = GitOutputParser.parsePorcelainStatus(porcelain)
+        #expect(
+            entries == [
+                .init(path: "Sources/App State.swift", status: .modified),
+                .init(path: "RenamedAndEdited.swift", status: .modified),
+                .init(path: "Removed.swift", status: .deleted),
+                .init(path: "Notes/new file.md", status: .untracked),
+                .init(path: "Assets/icon.png", status: .untracked),
+            ]
+        )
+
+        let numstatRaw = [
+            "12\t4\tSources/App State.swift",
+            "3\t1\tRenamedAndEdited.swift",
+            "0\t20\tRemoved.swift",
+            "-\t-\tBinaryTracked.bin",
+            "",
+        ].joined(separator: "\0")
+
+        let numstat = GitOutputParser.parseNumstat(numstatRaw)
+        #expect(numstat["Sources/App State.swift"] == .init(added: 12, removed: 4, isBinary: false))
+        #expect(numstat["Removed.swift"] == .init(added: 0, removed: 20, isBinary: false))
+        #expect(numstat["BinaryTracked.bin"] == .init(added: 0, removed: 0, isBinary: true))
+
+        let snapshot = GitOutputParser.buildSnapshot(
+            branch: "feat/watcher",
+            porcelainEntries: entries,
+            numstat: numstat,
+            untrackedLineCounts: [
+                "Notes/new file.md": (lines: 5, isBinary: false),
+                "Assets/icon.png": (lines: 0, isBinary: true),
+            ]
+        )
+
+        #expect(snapshot.branch == "feat/watcher")
+        #expect(snapshot.linesAdded == 20) // 12 + 3 + 0 + 5 + 0
+        #expect(snapshot.linesRemoved == 25) // 4 + 1 + 20 + 0 + 0
+        #expect(snapshot.unstagedFiles.map(\.path) == [
+            "Assets/icon.png",
+            "Notes/new file.md",
+            "Removed.swift",
+            "RenamedAndEdited.swift",
+            "Sources/App State.swift",
+        ])
+        #expect(snapshot.unstagedFiles[0].isBinary)
+        #expect(snapshot.unstagedFiles[1].linesAdded == 5)
+    }
+
+    // MARK: - Real Temporary Git Repository Integration Tests
+
+    @Test func nonGitDirectoryReturnsNonGitSnapshot() async throws {
+        let dir = try makeTempDirectory(prefix: "conch-nongit")
+        defer { try? FileManager.default.removeItem(at: dir) }
+
+        let snapshot = await WorkspaceWatcher.computeGitSnapshot(for: dir)
+        #expect(snapshot == .nonGit)
+        #expect(snapshot.branch == nil)
+        #expect(snapshot.unstagedFiles.isEmpty)
+    }
+
+    @Test func watcherDetectsEditsStagesFilesRevertsTrackedAndTrashesUntracked() async throws {
+        let repo = try makeTempDirectory(prefix: "conch-git-repo")
+        defer { try? FileManager.default.removeItem(at: repo) }
+
+        try runGit(["init", "-b", "main"], in: repo)
+        let readmeURL = repo.appendingPathComponent("README.md")
+        try "line 1\nline 2\nline 3\n".write(to: readmeURL, atomically: true, encoding: .utf8)
+        try runGit(["add", "README.md"], in: repo)
+        try runGit(["commit", "-m", "initial"], in: repo)
+
+        let watcher = WorkspaceWatcher()
+        let workspaceID = UUID()
+
+        // Clean repo: branch reported, zero unstaged files.
+        let clean = await watcher.refreshWorkspace(id: workspaceID, fallbackRootURL: repo)
+        #expect(clean.branch == "main")
+        #expect(clean.linesAdded == 0)
+        #expect(clean.linesRemoved == 0)
+        #expect(clean.unstagedFiles.isEmpty)
+
+        // Modify tracked file (+2, -1) and add untracked text file (+3) + untracked binary file.
+        try "line 1\nline 2 edited\nline 3\nline 4\n".write(
+            to: readmeURL,
+            atomically: true,
+            encoding: .utf8
+        )
+        let notesURL = repo.appendingPathComponent("notes with spaces.txt")
+        try "alpha\nbeta\ngamma\n".write(to: notesURL, atomically: true, encoding: .utf8)
+        let binURL = repo.appendingPathComponent("blob.bin")
+        try Data([0x89, 0x50, 0x4E, 0x47, 0x00, 0x01, 0x02]).write(to: binURL)
+
+        let dirty = await watcher.refreshWorkspace(id: workspaceID, fallbackRootURL: repo)
+        #expect(dirty.branch == "main")
+        #expect(dirty.linesAdded == 5) // 2 from README.md + 3 from notes with spaces.txt
+        #expect(dirty.linesRemoved == 1)
+        #expect(dirty.unstagedFiles.count == 3)
+
+        let readmeEntry = try #require(dirty.unstagedFiles.first { $0.path == "README.md" })
+        #expect(readmeEntry.status == .modified)
+        #expect(readmeEntry.linesAdded == 2)
+        #expect(readmeEntry.linesRemoved == 1)
+
+        let notesEntry = try #require(dirty.unstagedFiles.first { $0.path == "notes with spaces.txt" })
+        #expect(notesEntry.status == .untracked)
+        #expect(notesEntry.linesAdded == 3)
+        #expect(!notesEntry.isBinary)
+
+        let binEntry = try #require(dirty.unstagedFiles.first { $0.path == "blob.bin" })
+        #expect(binEntry.status == .untracked)
+        #expect(binEntry.isBinary)
+        #expect(binEntry.linesAdded == 0)
+
+        // Path traversal is rejected by both stageFile and revertFile.
+        await #expect(throws: WorkspaceGitError.self) {
+            try await watcher.stageFile(
+                relativePath: "../escape.txt",
+                in: workspaceID,
+                fallbackRootURL: repo
+            )
+        }
+        await #expect(throws: WorkspaceGitError.self) {
+            try await watcher.revertFile(
+                relativePath: "../escape.txt",
+                status: .modified,
+                in: workspaceID,
+                fallbackRootURL: repo
+            )
+        }
+
+        // Revert tracked README.md restores original contents and removes it from unstagedFiles.
+        let afterRevertTracked = try await watcher.revertFile(
+            relativePath: "README.md",
+            status: .modified,
+            in: workspaceID,
+            fallbackRootURL: repo
+        )
+        #expect(try String(contentsOf: readmeURL, encoding: .utf8) == "line 1\nline 2\nline 3\n")
+        #expect(!afterRevertTracked.unstagedFiles.contains { $0.path == "README.md" })
+
+        // Revert untracked binary file moves it to Trash and clears it from unstagedFiles.
+        let afterTrashUntracked = try await watcher.revertFile(
+            relativePath: "blob.bin",
+            status: .untracked,
+            in: workspaceID,
+            fallbackRootURL: repo
+        )
+        #expect(!FileManager.default.fileExists(atPath: binURL.path))
+        #expect(!afterTrashUntracked.unstagedFiles.contains { $0.path == "blob.bin" })
+
+        // Edit README.md again and stage both README.md and untracked notes file.
+        try "line 1\nline 2\nline 3\nline 4\n".write(
+            to: readmeURL,
+            atomically: true,
+            encoding: .utf8
+        )
+        _ = try await watcher.stageFile(
+            relativePath: "README.md",
+            in: workspaceID,
+            fallbackRootURL: repo
+        )
+        let afterStageAll = try await watcher.stageFile(
+            relativePath: "notes with spaces.txt",
+            in: workspaceID,
+            fallbackRootURL: repo
+        )
+        #expect(afterStageAll.unstagedFiles.isEmpty)
+        #expect(afterStageAll.linesAdded == 0)
+        #expect(afterStageAll.linesRemoved == 0)
+    }
+
+    @Test @MainActor func appStateAppliesGitSnapshotAndExecutesStageAndRevert() async throws {
+        let root = try makeTempDirectory(prefix: "conch-appstate-git")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let repo = root.appendingPathComponent("project", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try runGit(["init", "-b", "main"], in: repo)
+
+        let fileURL = repo.appendingPathComponent("hello.swift")
+        try "let a = 1\n".write(to: fileURL, atomically: true, encoding: .utf8)
+        try runGit(["add", "hello.swift"], in: repo)
+        try runGit(["commit", "-m", "init"], in: repo)
+
+        let suiteName = "conch.git.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let appState = AppState(
+            userDefaults: defaults,
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false
+        )
+        let workspace = appState.addWorkspace(url: repo)
+
+        try "let a = 1\nlet b = 2\n".write(to: fileURL, atomically: true, encoding: .utf8)
+        await appState.refreshGitStatus(for: workspace)
+
+        #expect(workspace.gitBranch == "main")
+        #expect(workspace.linesAdded == 1)
+        #expect(workspace.linesRemoved == 0)
+        #expect(workspace.unstagedFileCount == 1)
+        #expect(workspace.unstagedFiles.map(\.path) == ["hello.swift"])
+
+        await appState.stageFile(path: "hello.swift", in: workspace)
+        #expect(workspace.unstagedFileCount == 0)
+        #expect(workspace.unstagedFiles.isEmpty)
+        #expect(workspace.linesAdded == 0)
+
+        try "let a = 999\n".write(to: fileURL, atomically: true, encoding: .utf8)
+        await appState.refreshGitStatus(for: workspace)
+        let modified = try #require(workspace.unstagedFiles.first)
+        await appState.revertFile(modified, in: workspace)
+
+        #expect(workspace.unstagedFileCount == 0)
+        #expect(workspace.unstagedFiles.isEmpty)
+        #expect(try String(contentsOf: fileURL, encoding: .utf8) == "let a = 1\nlet b = 2\n")
+    }
+}

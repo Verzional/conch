@@ -23,7 +23,8 @@ struct AppStateWorkspaceTests {
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
             databaseURL: root.appendingPathComponent("conch.sqlite"),
-            loadPersistedWorkspaces: loadPersistedWorkspaces
+            loadPersistedWorkspaces: loadPersistedWorkspaces,
+            startWatchingWorkspaces: false
         )
         return (state, defaults, suiteName)
     }

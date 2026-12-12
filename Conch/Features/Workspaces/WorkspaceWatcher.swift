@@ -1,0 +1,953 @@
+import CoreServices
+import Dispatch
+import Foundation
+import os
+
+nonisolated enum WorkspaceGitError: Error, Equatable, Sendable {
+    case unknownWorkspace(UUID)
+    case invalidPath(String)
+    case commandFailed(exitCode: Int32, stderr: String)
+    case timedOut
+}
+
+/// Pure path filtering and path-traversal boundary checks for `WorkspaceWatcher`.
+nonisolated enum WorkspaceWatcherFilter {
+    private static let ignoredDirectories: Set<String> = [
+        "node_modules",
+        "DerivedData",
+        "target",
+        "dist",
+        ".build",
+        ".next",
+        ".turbo",
+        ".nuxt",
+        ".svelte-kit",
+        "__pycache__",
+        ".venv",
+    ]
+
+    private static let allowedGitTopLevelFiles: Set<String> = [
+        "HEAD",
+        "index",
+        "MERGE_HEAD",
+        "REBASE_HEAD",
+    ]
+
+    /// Returns `true` if an `FSEvents` path inside `workspaceRoot` should trigger a Git refresh.
+    static func shouldTriggerRefresh(eventPath: String, workspaceRoot: String) -> Bool {
+        let normalizedRoot = trimTrailingSlashes(workspaceRoot)
+        let normalizedEvent = trimTrailingSlashes(eventPath)
+        guard !normalizedRoot.isEmpty, !normalizedEvent.isEmpty else { return false }
+
+        if normalizedEvent == normalizedRoot {
+            return true
+        }
+
+        let prefix = normalizedRoot == "/" ? "/" : normalizedRoot + "/"
+        guard normalizedEvent.hasPrefix(prefix) else {
+            return false
+        }
+
+        let relative = String(normalizedEvent.dropFirst(prefix.count))
+        let components = relative.split(separator: "/").map(String.init)
+        guard let lastComponent = components.last else { return true }
+
+        if lastComponent == ".DS_Store" || lastComponent.hasSuffix(".lock") {
+            return false
+        }
+
+        for component in components where ignoredDirectories.contains(component) {
+            return false
+        }
+
+        if components.first == ".git" {
+            guard components.count >= 2 else { return false }
+            let second = components[1]
+            if allowedGitTopLevelFiles.contains(second) {
+                return components.count == 2
+            }
+            if second == "refs" {
+                return components.count >= 3 && components[2] == "heads"
+            }
+            return false
+        }
+
+        return true
+    }
+
+    /// Validates that `relativePath` is strictly inside `workspaceRoot` (rejecting absolute paths,
+    /// NUL bytes, `..` traversal, and symlink escapes) and returns its resolved file URL.
+    static func resolvedFileURL(relativePath: String, in workspaceRoot: URL) throws -> URL {
+        let trimmed = relativePath.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+            !trimmed.hasPrefix("/"),
+            !trimmed.contains("\0")
+        else {
+            throw WorkspaceGitError.invalidPath(relativePath)
+        }
+
+        let normalizedRelative = trimmed.replacingOccurrences(of: "\\", with: "/")
+        let components = normalizedRelative.split(separator: "/", omittingEmptySubsequences: false)
+        guard !components.contains(where: { $0 == ".." }) else {
+            throw WorkspaceGitError.invalidPath(relativePath)
+        }
+
+        let standardizedRoot = workspaceRoot.standardizedFileURL
+        let rootPrefix = standardizedRoot.path == "/" ? "/" : standardizedRoot.path + "/"
+        let candidate = standardizedRoot.appendingPathComponent(normalizedRelative).standardizedFileURL
+
+        guard candidate.path.hasPrefix(rootPrefix) else {
+            throw WorkspaceGitError.invalidPath(relativePath)
+        }
+
+        // Verify symlink resolution does not escape the workspace root.
+        let canonicalRoot = standardizedRoot.resolvingSymlinksInPath().standardizedFileURL
+        let canonicalPrefix = canonicalRoot.path == "/" ? "/" : canonicalRoot.path + "/"
+        let canonicalCandidate: URL
+        if FileManager.default.fileExists(atPath: candidate.path) {
+            canonicalCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL
+        } else {
+            let parent = candidate.deletingLastPathComponent().resolvingSymlinksInPath()
+            canonicalCandidate = parent.appendingPathComponent(candidate.lastPathComponent)
+                .standardizedFileURL
+        }
+        guard canonicalCandidate.path.hasPrefix(canonicalPrefix) else {
+            throw WorkspaceGitError.invalidPath(relativePath)
+        }
+
+        return candidate
+    }
+
+    private static func trimTrailingSlashes(_ path: String) -> String {
+        guard path.count > 1 else { return path }
+        var result = path
+        while result.count > 1, result.hasSuffix("/") {
+            result.removeLast()
+        }
+        return result
+    }
+}
+
+/// Pure parsers for Git branch, NUL-delimited porcelain status, and NUL-delimited numstat output.
+nonisolated enum GitOutputParser {
+    struct PorcelainEntry: Equatable, Sendable {
+        let path: String
+        let status: WorkspaceGitFile.Status
+    }
+
+    struct NumstatEntry: Equatable, Sendable {
+        let added: Int
+        let removed: Int
+        let isBinary: Bool
+    }
+
+    static func parseBranch(abbrevRefOutput: String, shortHashOutput: String?) -> String? {
+        let trimmed = abbrevRefOutput.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if trimmed == "HEAD" {
+            if let shortHash = shortHashOutput?.trimmingCharacters(in: .whitespacesAndNewlines),
+                !shortHash.isEmpty
+            {
+                return "detached@\(shortHash)"
+            }
+            return "HEAD"
+        }
+        return trimmed
+    }
+
+    /// Parses `git status --porcelain=v1 -z --untracked-files=normal` output, extracting unstaged
+    /// working-tree changes (`Y` column) and untracked entries (`??`).
+    static func parsePorcelainStatus(_ output: String) -> [PorcelainEntry] {
+        guard !output.isEmpty else { return [] }
+        let fields = output.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        var entries: [PorcelainEntry] = []
+
+        var index = 0
+        while index < fields.count {
+            let record = fields[index]
+            index += 1
+            guard record.count >= 4 else { continue }
+
+            let xIndex = record.startIndex
+            let yIndex = record.index(after: xIndex)
+            let spaceIndex = record.index(after: yIndex)
+            guard record[spaceIndex] == " " else { continue }
+
+            let x = record[xIndex]
+            let y = record[yIndex]
+            let pathStart = record.index(after: spaceIndex)
+            let rawPath = String(record[pathStart...])
+
+            // Rename/copy in the index emits a second NUL-delimited field for the original path.
+            if x == "R" || x == "C" {
+                index += 1
+            }
+
+            let normalizedPath = normalizeRelativePath(rawPath)
+            guard !normalizedPath.isEmpty else { continue }
+
+            if x == "?" && y == "?" {
+                entries.append(PorcelainEntry(path: normalizedPath, status: .untracked))
+                continue
+            }
+
+            guard y != " " && y != "!" && y != "?" else { continue }
+
+            let status: WorkspaceGitFile.Status = switch y {
+            case "M", "T", "U":
+                .modified
+            case "D":
+                .deleted
+            case "A":
+                .added
+            case "R", "C":
+                .renamed
+            default:
+                .modified
+            }
+            entries.append(PorcelainEntry(path: normalizedPath, status: status))
+        }
+
+        return entries
+    }
+
+    /// Parses `git diff --numstat -z` output for tracked unstaged working-tree line deltas.
+    static func parseNumstat(_ output: String) -> [String: NumstatEntry] {
+        guard !output.isEmpty else { return [:] }
+        let fields = output.split(separator: "\0", omittingEmptySubsequences: false).map(String.init)
+        var result: [String: NumstatEntry] = [:]
+
+        var index = 0
+        while index < fields.count {
+            let record = fields[index]
+            index += 1
+            guard !record.isEmpty else { continue }
+
+            let tabs = record.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
+            guard tabs.count == 3 else { continue }
+
+            let addedToken = String(tabs[0])
+            let removedToken = String(tabs[1])
+            let pathToken = String(tabs[2])
+
+            let resolvedPath: String
+            if pathToken.isEmpty {
+                // Rename format in `git diff --numstat -z`: `<add>\t<del>\t\0<old>\0<new>\0`.
+                guard index + 1 < fields.count else { break }
+                let newPath = fields[index + 1]
+                index += 2
+                resolvedPath = normalizeRelativePath(newPath)
+            } else {
+                resolvedPath = normalizeRelativePath(pathToken)
+            }
+
+            guard !resolvedPath.isEmpty else { continue }
+
+            if addedToken == "-" || removedToken == "-" {
+                result[resolvedPath] = NumstatEntry(added: 0, removed: 0, isBinary: true)
+            } else {
+                let added = Int(addedToken) ?? 0
+                let removed = Int(removedToken) ?? 0
+                result[resolvedPath] = NumstatEntry(added: added, removed: removed, isBinary: false)
+            }
+        }
+
+        return result
+    }
+
+    static func buildSnapshot(
+        branch: String?,
+        porcelainEntries: [PorcelainEntry],
+        numstat: [String: NumstatEntry],
+        untrackedLineCounts: [String: (lines: Int, isBinary: Bool)]
+    ) -> WorkspaceGitSnapshot {
+        var filesByPath: [String: WorkspaceGitFile] = [:]
+        filesByPath.reserveCapacity(porcelainEntries.count)
+
+        for entry in porcelainEntries {
+            let file: WorkspaceGitFile
+            if entry.status == .untracked {
+                let info = untrackedLineCounts[entry.path]
+                file = WorkspaceGitFile(
+                    path: entry.path,
+                    status: .untracked,
+                    linesAdded: info?.lines ?? 0,
+                    linesRemoved: 0,
+                    isBinary: info?.isBinary ?? false
+                )
+            } else {
+                let stat = numstat[entry.path]
+                file = WorkspaceGitFile(
+                    path: entry.path,
+                    status: entry.status,
+                    linesAdded: stat?.added ?? 0,
+                    linesRemoved: stat?.removed ?? 0,
+                    isBinary: stat?.isBinary ?? false
+                )
+            }
+            filesByPath[entry.path] = file
+        }
+
+        let sortedFiles = filesByPath.values.sorted { $0.path < $1.path }
+        let totalAdded = sortedFiles.reduce(0) { $0 + $1.linesAdded }
+        let totalRemoved = sortedFiles.reduce(0) { $0 + $1.linesRemoved }
+
+        return WorkspaceGitSnapshot(
+            branch: branch,
+            linesAdded: totalAdded,
+            linesRemoved: totalRemoved,
+            unstagedFiles: sortedFiles
+        )
+    }
+
+    private static func normalizeRelativePath(_ raw: String) -> String {
+        var path = raw.replacingOccurrences(of: "\\", with: "/")
+        while path.hasPrefix("./") {
+            path.removeFirst(2)
+        }
+        return path
+    }
+}
+
+/// Pure Swift line counter for untracked files (capped at 512 KB, skips binaries via NUL check).
+nonisolated enum UntrackedFileLineCounter {
+    static let maxTextFileBytes: Int = 512 * 1024
+    static let binaryCheckPrefixBytes: Int = 4096
+
+    static func countLines(at fileURL: URL) -> (lines: Int, isBinary: Bool) {
+        guard
+            let values = try? fileURL.resourceValues(
+                forKeys: [.isRegularFileKey, .isDirectoryKey, .fileSizeKey]
+            ),
+            values.isRegularFile == true,
+            values.isDirectory != true,
+            let fileSize = values.fileSize,
+            fileSize > 0
+        else {
+            return (0, false)
+        }
+
+        if fileSize > maxTextFileBytes {
+            if let handle = try? FileHandle(forReadingFrom: fileURL) {
+                defer { try? handle.close() }
+                if let prefix = try? handle.read(upToCount: binaryCheckPrefixBytes),
+                    prefix.contains(0)
+                {
+                    return (0, true)
+                }
+            }
+            return (0, false)
+        }
+
+        guard let data = try? Data(contentsOf: fileURL, options: [.mappedIfSafe]), !data.isEmpty
+        else {
+            return (0, false)
+        }
+
+        let inspectCount = min(data.count, binaryCheckPrefixBytes)
+        if data.prefix(inspectCount).contains(0) {
+            return (0, true)
+        }
+
+        var lineCount = 0
+        for byte in data where byte == 0x0A {
+            lineCount += 1
+        }
+        if data.last != 0x0A {
+            lineCount += 1
+        }
+        return (lineCount, false)
+    }
+}
+
+/// Deadlock-free async runner for `/usr/bin/git` with `GIT_OPTIONAL_LOCKS=0` and a timeout guard.
+private nonisolated enum GitSubprocessRunner {
+    struct Output: Sendable {
+        let exitCode: Int32
+        let stdout: String
+        let stderr: String
+        let timedOut: Bool
+    }
+
+    private static let runnerQueue = DispatchQueue(
+        label: "com.conch.workspace-watcher.git",
+        qos: .utility,
+        attributes: .concurrent
+    )
+
+    static func run(
+        arguments: [String],
+        in workspaceURL: URL,
+        timeoutSeconds: TimeInterval = 5.0
+    ) async -> Output {
+        await withCheckedContinuation { continuation in
+            runnerQueue.async {
+                let process = Process()
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+                process.arguments = ["-C", workspaceURL.path] + arguments
+
+                var environment = ProcessInfo.processInfo.environment
+                environment["GIT_OPTIONAL_LOCKS"] = "0"
+                environment["LC_ALL"] = "C"
+                process.environment = environment
+
+                let stdoutPipe = Pipe()
+                let stderrPipe = Pipe()
+                process.standardInput = FileHandle.nullDevice
+                process.standardOutput = stdoutPipe
+                process.standardError = stderrPipe
+
+                let stdoutBuffer = OSAllocatedUnfairLock(initialState: Data())
+                let stderrBuffer = OSAllocatedUnfairLock(initialState: Data())
+                let resumedLock = OSAllocatedUnfairLock(initialState: false)
+
+                let stdoutHandle = stdoutPipe.fileHandleForReading
+                let stderrHandle = stderrPipe.fileHandleForReading
+
+                stdoutHandle.readabilityHandler = { handle in
+                    let chunk = handle.availableData
+                    if chunk.isEmpty {
+                        handle.readabilityHandler = nil
+                    } else {
+                        stdoutBuffer.withLock { $0.append(chunk) }
+                    }
+                }
+
+                stderrHandle.readabilityHandler = { handle in
+                    let chunk = handle.availableData
+                    if chunk.isEmpty {
+                        handle.readabilityHandler = nil
+                    } else {
+                        stderrBuffer.withLock { $0.append(chunk) }
+                    }
+                }
+
+                let finish: @Sendable (Int32, Bool) -> Void = { exitCode, timedOut in
+                    let shouldResume = resumedLock.withLock { alreadyResumed -> Bool in
+                        if alreadyResumed { return false }
+                        alreadyResumed = true
+                        return true
+                    }
+                    guard shouldResume else { return }
+
+                    stdoutHandle.readabilityHandler = nil
+                    stderrHandle.readabilityHandler = nil
+
+                    if !timedOut {
+                        let remainingOut = stdoutHandle.readDataToEndOfFile()
+                        if !remainingOut.isEmpty {
+                            stdoutBuffer.withLock { $0.append(remainingOut) }
+                        }
+                        let remainingErr = stderrHandle.readDataToEndOfFile()
+                        if !remainingErr.isEmpty {
+                            stderrBuffer.withLock { $0.append(remainingErr) }
+                        }
+                    }
+
+                    try? stdoutHandle.close()
+                    try? stderrHandle.close()
+
+                    let stdoutData = stdoutBuffer.withLock { $0 }
+                    let stderrData = stderrBuffer.withLock { $0 }
+                    let stdoutText = String(decoding: stdoutData, as: UTF8.self)
+                    let stderrText = String(decoding: stderrData, as: UTF8.self)
+
+                    continuation.resume(
+                        returning: Output(
+                            exitCode: exitCode,
+                            stdout: stdoutText,
+                            stderr: stderrText,
+                            timedOut: timedOut
+                        )
+                    )
+                }
+
+                let timeoutTaskLock = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
+
+                process.terminationHandler = { terminated in
+                    timeoutTaskLock.withLock { task in
+                        task?.cancel()
+                        task = nil
+                    }
+                    finish(terminated.terminationStatus, false)
+                }
+
+                do {
+                    try process.run()
+                    let timeoutTask = Task.detached(priority: .utility) {
+                        try? await Task.sleep(for: .seconds(timeoutSeconds))
+                        guard !Task.isCancelled else { return }
+                        if process.isRunning {
+                            process.terminate()
+                        }
+                        finish(-1, true)
+                    }
+                    timeoutTaskLock.withLock { $0 = timeoutTask }
+                } catch {
+                    timeoutTaskLock.withLock { task in
+                        task?.cancel()
+                        task = nil
+                    }
+                    finish(-1, false)
+                }
+            }
+        }
+    }
+}
+
+/// Immutable callback context retained by `FSEventStream` for its lifetime.
+private nonisolated final class FSEventContextBox: Sendable {
+    let workspaceID: UUID
+    let canonicalRootPath: String
+    let onRelevantEvent: @Sendable (UUID) -> Void
+
+    init(
+        workspaceID: UUID,
+        canonicalRootPath: String,
+        onRelevantEvent: @escaping @Sendable (UUID) -> Void
+    ) {
+        self.workspaceID = workspaceID
+        self.canonicalRootPath = canonicalRootPath
+        self.onRelevantEvent = onRelevantEvent
+    }
+}
+
+/// Owns one `CoreServices` `FSEventStreamRef` for a watched workspace directory.
+///
+/// Synchronization invariant for `@unchecked Sendable`:
+/// All lifecycle mutations (`start` / `stop`) occur exclusively inside `WorkspaceWatcher` actor
+/// isolation; the C callback executes strictly on `eventQueue` and only reads the immutable
+/// `Sendable` `FSEventContextBox`.
+private nonisolated final class FSEventStreamHandle: @unchecked Sendable {
+    private var stream: FSEventStreamRef?
+
+    init?(
+        workspaceID: UUID,
+        rootURL: URL,
+        eventQueue: DispatchQueue,
+        latency: CFTimeInterval = 0.15,
+        onRelevantEvent: @escaping @Sendable (UUID) -> Void
+    ) {
+        let canonicalRoot = rootURL.resolvingSymlinksInPath().standardizedFileURL.path
+        let box = FSEventContextBox(
+            workspaceID: workspaceID,
+            canonicalRootPath: canonicalRoot,
+            onRelevantEvent: onRelevantEvent
+        )
+
+        var context = FSEventStreamContext(
+            version: 0,
+            info: Unmanaged.passUnretained(box).toOpaque(),
+            retain: { pointer in
+                guard let pointer else { return nil }
+                _ = Unmanaged<FSEventContextBox>.fromOpaque(pointer).retain()
+                return pointer
+            },
+            release: { pointer in
+                guard let pointer else { return }
+                Unmanaged<FSEventContextBox>.fromOpaque(pointer).release()
+            },
+            copyDescription: nil
+        )
+
+        let flags = FSEventStreamCreateFlags(
+            kFSEventStreamCreateFlagUseCFTypes
+                | kFSEventStreamCreateFlagFileEvents
+                | kFSEventStreamCreateFlagNoDefer
+                | kFSEventStreamCreateFlagIgnoreSelf
+        )
+
+        let callback: FSEventStreamCallback = {
+            _,
+            clientCallBackInfo,
+            numEvents,
+            eventPaths,
+            eventFlags,
+            _ in
+            guard let clientCallBackInfo else { return }
+            let box = Unmanaged<FSEventContextBox>.fromOpaque(clientCallBackInfo)
+                .takeUnretainedValue()
+
+            let paths = Unmanaged<CFArray>.fromOpaque(eventPaths).takeUnretainedValue() as? [String]
+            let count = min(numEvents, paths?.count ?? 0)
+
+            let rescanMask = FSEventStreamEventFlags(
+                kFSEventStreamEventFlagMustScanSubDirs
+                    | kFSEventStreamEventFlagRootChanged
+                    | kFSEventStreamEventFlagUserDropped
+                    | kFSEventStreamEventFlagKernelDropped
+            )
+
+            for index in 0..<count {
+                if (eventFlags[index] & rescanMask) != 0 {
+                    box.onRelevantEvent(box.workspaceID)
+                    return
+                }
+                if let path = paths?[index],
+                    WorkspaceWatcherFilter.shouldTriggerRefresh(
+                        eventPath: path,
+                        workspaceRoot: box.canonicalRootPath
+                    )
+                {
+                    box.onRelevantEvent(box.workspaceID)
+                    return
+                }
+            }
+        }
+
+        let pathsToWatch = [canonicalRoot] as CFArray
+        guard
+            let createdStream = FSEventStreamCreate(
+                kCFAllocatorDefault,
+                callback,
+                &context,
+                pathsToWatch,
+                FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+                latency,
+                flags
+            )
+        else {
+            return nil
+        }
+
+        FSEventStreamSetDispatchQueue(createdStream, eventQueue)
+        if !FSEventStreamStart(createdStream) {
+            FSEventStreamInvalidate(createdStream)
+            FSEventStreamRelease(createdStream)
+            return nil
+        }
+
+        self.stream = createdStream
+    }
+
+    func stop() {
+        guard let stream else { return }
+        self.stream = nil
+        FSEventStreamStop(stream)
+        FSEventStreamInvalidate(stream)
+        FSEventStreamRelease(stream)
+    }
+
+    deinit {
+        stop()
+    }
+}
+
+/// Off-`@MainActor` actor managing one debounced `FSEvents` stream and coalesced background Git
+/// refreshes per workspace, plus real `git add` / `git checkout` / Trash actions.
+actor WorkspaceWatcher {
+    private struct WatchedEntry {
+        let id: UUID
+        let rootURL: URL
+        var streamHandle: FSEventStreamHandle?
+        var debounceTask: Task<Void, Never>?
+        var isRefreshing: Bool = false
+        var needsFollowUpRefresh: Bool = false
+        var lastSnapshot: WorkspaceGitSnapshot?
+    }
+
+    private static let debounceMilliseconds: Int = 250
+
+    private let eventQueue = DispatchQueue(
+        label: "com.conch.workspace-watcher.fsevents",
+        qos: .utility
+    )
+    private var entries: [UUID: WatchedEntry] = [:]
+    private var onSnapshot: (@Sendable (UUID, WorkspaceGitSnapshot) -> Void)?
+
+    init(onSnapshot: (@Sendable (UUID, WorkspaceGitSnapshot) -> Void)? = nil) {
+        self.onSnapshot = onSnapshot
+    }
+
+    func setSnapshotHandler(_ handler: (@Sendable (UUID, WorkspaceGitSnapshot) -> Void)?) {
+        onSnapshot = handler
+    }
+
+    /// Synchronizes watched workspaces: starts `FSEvents` + runs an initial Git scan for newly
+    /// added workspaces, stops streams for removed workspaces, and leaves unchanged ones alone.
+    func syncWorkspaces(_ workspaces: [(id: UUID, rootURL: URL)]) {
+        let desiredIDs = Set(workspaces.map(\.id))
+
+        for existingID in Array(entries.keys) where !desiredIDs.contains(existingID) {
+            removeEntry(id: existingID)
+        }
+
+        for item in workspaces {
+            let standardized = item.rootURL.standardizedFileURL
+            if let existing = entries[item.id] {
+                if existing.rootURL.standardizedFileURL == standardized {
+                    continue
+                }
+                removeEntry(id: item.id)
+            }
+
+            let workspaceID = item.id
+            let streamHandle = FSEventStreamHandle(
+                workspaceID: workspaceID,
+                rootURL: standardized,
+                eventQueue: eventQueue
+            ) { [weak self] changedID in
+                Task {
+                    await self?.handleFSEvent(workspaceID: changedID)
+                }
+            }
+
+            entries[workspaceID] = WatchedEntry(
+                id: workspaceID,
+                rootURL: standardized,
+                streamHandle: streamHandle
+            )
+
+            Task {
+                await self.refreshWorkspace(id: workspaceID, forcePublish: true)
+            }
+        }
+    }
+
+    /// Immediately stops and releases all `FSEvents` streams and pending debounce tasks.
+    func stopAll() {
+        for id in Array(entries.keys) {
+            removeEntry(id: id)
+        }
+    }
+
+    /// Computes and publishes a fresh Git snapshot for a watched workspace (or an unwatched folder
+    /// when `fallbackRootURL` is provided).
+    @discardableResult
+    func refreshWorkspace(
+        id: UUID,
+        fallbackRootURL: URL? = nil,
+        forcePublish: Bool = false
+    ) async -> WorkspaceGitSnapshot {
+        if entries[id] == nil {
+            guard let fallbackRootURL else { return .nonGit }
+            let snapshot = await Self.computeGitSnapshot(for: fallbackRootURL.standardizedFileURL)
+            onSnapshot?(id, snapshot)
+            return snapshot
+        }
+
+        guard var entry = entries[id] else { return .nonGit }
+        if entry.isRefreshing {
+            entry.needsFollowUpRefresh = true
+            entries[id] = entry
+            return entry.lastSnapshot ?? .nonGit
+        }
+
+        entry.debounceTask?.cancel()
+        entry.debounceTask = nil
+        entry.isRefreshing = true
+        entry.needsFollowUpRefresh = false
+        entries[id] = entry
+
+        var latestSnapshot = entry.lastSnapshot ?? .nonGit
+        var shouldForcePublish = forcePublish
+
+        while true {
+            guard let current = entries[id] else {
+                return latestSnapshot
+            }
+            let snapshot = await Self.computeGitSnapshot(for: current.rootURL)
+            guard var refreshed = entries[id] else {
+                return snapshot
+            }
+
+            latestSnapshot = snapshot
+            if shouldForcePublish || refreshed.lastSnapshot != snapshot {
+                refreshed.lastSnapshot = snapshot
+                onSnapshot?(id, snapshot)
+            }
+            shouldForcePublish = false
+
+            if refreshed.needsFollowUpRefresh {
+                refreshed.needsFollowUpRefresh = false
+                entries[id] = refreshed
+                continue
+            }
+
+            refreshed.isRefreshing = false
+            entries[id] = refreshed
+            return latestSnapshot
+        }
+    }
+
+    /// Stages a single repo-relative file via `git add -- <relativePath>` and refreshes status.
+    @discardableResult
+    func stageFile(
+        relativePath: String,
+        in workspaceID: UUID,
+        fallbackRootURL: URL? = nil
+    ) async throws -> WorkspaceGitSnapshot {
+        let rootURL = try resolveWorkspaceRoot(for: workspaceID, fallbackRootURL: fallbackRootURL)
+        _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: relativePath, in: rootURL)
+
+        let result = await GitSubprocessRunner.run(
+            arguments: ["add", "--", relativePath],
+            in: rootURL
+        )
+        if result.timedOut {
+            throw WorkspaceGitError.timedOut
+        }
+        guard result.exitCode == 0 else {
+            throw WorkspaceGitError.commandFailed(
+                exitCode: result.exitCode,
+                stderr: result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            )
+        }
+
+        return await refreshWorkspace(
+            id: workspaceID,
+            fallbackRootURL: fallbackRootURL,
+            forcePublish: true
+        )
+    }
+
+    /// Reverts a single repo-relative file: moves untracked files to Trash, or restores tracked
+    /// files via `git checkout -- <relativePath>`, then refreshes status.
+    @discardableResult
+    func revertFile(
+        relativePath: String,
+        status: WorkspaceGitFile.Status,
+        in workspaceID: UUID,
+        fallbackRootURL: URL? = nil
+    ) async throws -> WorkspaceGitSnapshot {
+        let rootURL = try resolveWorkspaceRoot(for: workspaceID, fallbackRootURL: fallbackRootURL)
+        let resolvedURL = try WorkspaceWatcherFilter.resolvedFileURL(
+            relativePath: relativePath,
+            in: rootURL
+        )
+
+        if status == .untracked {
+            try FileManager.default.trashItem(at: resolvedURL, resultingItemURL: nil)
+        } else {
+            let result = await GitSubprocessRunner.run(
+                arguments: ["checkout", "--", relativePath],
+                in: rootURL
+            )
+            if result.timedOut {
+                throw WorkspaceGitError.timedOut
+            }
+            guard result.exitCode == 0 else {
+                throw WorkspaceGitError.commandFailed(
+                    exitCode: result.exitCode,
+                    stderr: result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+                )
+            }
+        }
+
+        return await refreshWorkspace(
+            id: workspaceID,
+            fallbackRootURL: fallbackRootURL,
+            forcePublish: true
+        )
+    }
+
+    /// Computes a complete `WorkspaceGitSnapshot` off `@MainActor` for `rootURL`.
+    static func computeGitSnapshot(for rootURL: URL) async -> WorkspaceGitSnapshot {
+        let workTreeCheck = await GitSubprocessRunner.run(
+            arguments: ["rev-parse", "--is-inside-work-tree"],
+            in: rootURL
+        )
+        guard !workTreeCheck.timedOut,
+            workTreeCheck.exitCode == 0,
+            workTreeCheck.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
+        else {
+            return .nonGit
+        }
+
+        let branchOutput = await GitSubprocessRunner.run(
+            arguments: ["rev-parse", "--abbrev-ref", "HEAD"],
+            in: rootURL
+        )
+        let rawBranch: String
+        if branchOutput.exitCode == 0 {
+            rawBranch = branchOutput.stdout
+        } else {
+            // Unborn branch (fresh `git init` with zero commits yet): fall back to symbolic-ref.
+            let symbolic = await GitSubprocessRunner.run(
+                arguments: ["symbolic-ref", "--short", "HEAD"],
+                in: rootURL
+            )
+            rawBranch = symbolic.exitCode == 0 ? symbolic.stdout : ""
+        }
+
+        var shortHash: String?
+        if rawBranch.trimmingCharacters(in: .whitespacesAndNewlines) == "HEAD" {
+            let hashOutput = await GitSubprocessRunner.run(
+                arguments: ["rev-parse", "--short", "HEAD"],
+                in: rootURL
+            )
+            if hashOutput.exitCode == 0 {
+                shortHash = hashOutput.stdout
+            }
+        }
+
+        let branch = GitOutputParser.parseBranch(
+            abbrevRefOutput: rawBranch,
+            shortHashOutput: shortHash
+        )
+
+        async let statusRun = GitSubprocessRunner.run(
+            arguments: ["status", "--porcelain=v1", "-z", "--untracked-files=normal"],
+            in: rootURL
+        )
+        async let numstatRun = GitSubprocessRunner.run(
+            arguments: ["diff", "--numstat", "-z"],
+            in: rootURL
+        )
+
+        let (statusOutput, numstatOutput) = await (statusRun, numstatRun)
+
+        let porcelainEntries =
+            statusOutput.exitCode == 0
+            ? GitOutputParser.parsePorcelainStatus(statusOutput.stdout)
+            : []
+        let numstat =
+            numstatOutput.exitCode == 0
+            ? GitOutputParser.parseNumstat(numstatOutput.stdout)
+            : [:]
+
+        var untrackedLineCounts: [String: (lines: Int, isBinary: Bool)] = [:]
+        for entry in porcelainEntries where entry.status == .untracked {
+            if let fileURL = try? WorkspaceWatcherFilter.resolvedFileURL(
+                relativePath: entry.path,
+                in: rootURL
+            ) {
+                untrackedLineCounts[entry.path] = UntrackedFileLineCounter.countLines(at: fileURL)
+            }
+        }
+
+        return GitOutputParser.buildSnapshot(
+            branch: branch,
+            porcelainEntries: porcelainEntries,
+            numstat: numstat,
+            untrackedLineCounts: untrackedLineCounts
+        )
+    }
+
+    private func handleFSEvent(workspaceID: UUID) {
+        guard var entry = entries[workspaceID] else { return }
+        entry.debounceTask?.cancel()
+        entry.debounceTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(Self.debounceMilliseconds))
+            guard !Task.isCancelled else { return }
+            await self?.refreshWorkspace(id: workspaceID)
+        }
+        entries[workspaceID] = entry
+    }
+
+    private func removeEntry(id: UUID) {
+        guard let existing = entries.removeValue(forKey: id) else { return }
+        existing.debounceTask?.cancel()
+        existing.streamHandle?.stop()
+    }
+
+    private func resolveWorkspaceRoot(for workspaceID: UUID, fallbackRootURL: URL?) throws -> URL {
+        if let entry = entries[workspaceID] {
+            return entry.rootURL
+        }
+        if let fallbackRootURL {
+            return fallbackRootURL.standardizedFileURL
+        }
+        throw WorkspaceGitError.unknownWorkspace(workspaceID)
+    }
+}

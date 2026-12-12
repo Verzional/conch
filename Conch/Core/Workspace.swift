@@ -1,6 +1,37 @@
 import Foundation
 import Observation
 
+nonisolated struct WorkspaceGitFile: Identifiable, Equatable, Sendable {
+    enum Status: String, Equatable, Sendable {
+        case modified
+        case added
+        case deleted
+        case renamed
+        case untracked
+    }
+
+    var id: String { path }
+    let path: String
+    let status: Status
+    let linesAdded: Int
+    let linesRemoved: Int
+    let isBinary: Bool
+}
+
+nonisolated struct WorkspaceGitSnapshot: Equatable, Sendable {
+    let branch: String?
+    let linesAdded: Int
+    let linesRemoved: Int
+    let unstagedFiles: [WorkspaceGitFile]
+
+    static let nonGit = WorkspaceGitSnapshot(
+        branch: nil,
+        linesAdded: 0,
+        linesRemoved: 0,
+        unstagedFiles: []
+    )
+}
+
 @Observable
 @MainActor
 final class Workspace: Identifiable {
@@ -12,6 +43,7 @@ final class Workspace: Identifiable {
     var linesAdded: Int = 0
     var linesRemoved: Int = 0
     var unstagedFileCount: Int = 0
+    var unstagedFiles: [WorkspaceGitFile] = []
 
     var name: String {
         rootURL.lastPathComponent
@@ -92,6 +124,25 @@ final class Workspace: Identifiable {
         let tab = tabs.remove(at: sourceIndex)
         tabs.insert(tab, at: destinationIndex)
         return true
+    }
+
+    func applyGitSnapshot(_ snapshot: WorkspaceGitSnapshot) {
+        if gitBranch != snapshot.branch {
+            gitBranch = snapshot.branch
+        }
+        if linesAdded != snapshot.linesAdded {
+            linesAdded = snapshot.linesAdded
+        }
+        if linesRemoved != snapshot.linesRemoved {
+            linesRemoved = snapshot.linesRemoved
+        }
+        let nextCount = snapshot.unstagedFiles.count
+        if unstagedFileCount != nextCount {
+            unstagedFileCount = nextCount
+        }
+        if unstagedFiles != snapshot.unstagedFiles {
+            unstagedFiles = snapshot.unstagedFiles
+        }
     }
 
     @discardableResult

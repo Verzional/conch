@@ -50,10 +50,13 @@ final class AppState {
     var config: ConchConfig
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
+    @ObservationIgnored private let workspaceWatcher = WorkspaceWatcher()
+    @ObservationIgnored private let startWatchingWorkspaces: Bool
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let configURL: URL
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
     @ObservationIgnored private var sessionSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var watcherSyncTask: Task<Void, Never>?
     @ObservationIgnored private var isRestoringSession = false
 
     var activeWorkspace: Workspace? {
@@ -64,14 +67,20 @@ final class AppState {
         userDefaults: UserDefaults = .standard,
         configURL: URL = ConchConfig.defaultURL,
         databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL,
-        loadPersistedWorkspaces: Bool = true
+        loadPersistedWorkspaces: Bool = true,
+        startWatchingWorkspaces: Bool = true
     ) {
         self.userDefaults = userDefaults
         self.configURL = configURL
         self.sessionStore = SQLiteSessionStore(databaseURL: databaseURL)
         self.config = ConchConfig.loadOrMaterialize(from: configURL)
+        self.startWatchingWorkspaces = startWatchingWorkspaces
         if loadPersistedWorkspaces {
             restoreWorkspaces(from: databaseURL)
+        }
+        configureWorkspaceWatcher()
+        if startWatchingWorkspaces {
+            syncWorkspaceWatchers()
         }
     }
 
@@ -88,6 +97,7 @@ final class AppState {
         workspaces.append(workspace)
         activeWorkspaceID = workspace.id
         schedulePersistSession()
+        syncWorkspaceWatchers()
         return workspace
     }
 
@@ -100,6 +110,7 @@ final class AppState {
                 workspaces.indices.contains(nextIndex) ? workspaces[nextIndex].id : nil
         }
         schedulePersistSession()
+        syncWorkspaceWatchers()
     }
 
     func selectWorkspace(offset: Int) {
@@ -367,10 +378,78 @@ final class AppState {
         )
     }
 
+    func stageFile(path: String, in workspace: Workspace) async {
+        if let snapshot = try? await workspaceWatcher.stageFile(
+            relativePath: path,
+            in: workspace.id,
+            fallbackRootURL: workspace.rootURL
+        ) {
+            workspace.applyGitSnapshot(snapshot)
+        }
+    }
+
+    func revertFile(_ file: WorkspaceGitFile, in workspace: Workspace) async {
+        if let snapshot = try? await workspaceWatcher.revertFile(
+            relativePath: file.path,
+            status: file.status,
+            in: workspace.id,
+            fallbackRootURL: workspace.rootURL
+        ) {
+            workspace.applyGitSnapshot(snapshot)
+        }
+    }
+
+    func refreshGitStatus(for workspace: Workspace) async {
+        let snapshot = await workspaceWatcher.refreshWorkspace(
+            id: workspace.id,
+            fallbackRootURL: workspace.rootURL,
+            forcePublish: true
+        )
+        workspace.applyGitSnapshot(snapshot)
+    }
+
+    func stopWatchingWorkspaces() {
+        let watcher = workspaceWatcher
+        let previous = watcherSyncTask
+        watcherSyncTask = Task.detached(priority: .utility) {
+            await previous?.value
+            await watcher.stopAll()
+        }
+    }
+
     /// Awaits any in-flight asynchronous SQLite/config saves (used by tests and clean shutdown).
     func flushPersistence() async {
         await configSaveTask?.value
         await sessionSaveTask?.value
+    }
+
+    private func configureWorkspaceWatcher() {
+        let watcher = workspaceWatcher
+        let previous = watcherSyncTask
+        watcherSyncTask = Task.detached(priority: .utility) { [weak self] in
+            await previous?.value
+            await watcher.setSnapshotHandler { [weak self] workspaceID, snapshot in
+                Task { @MainActor [weak self] in
+                    self?.applyGitSnapshot(snapshot, to: workspaceID)
+                }
+            }
+        }
+    }
+
+    private func syncWorkspaceWatchers() {
+        guard startWatchingWorkspaces else { return }
+        let targets = workspaces.map { (id: $0.id, rootURL: $0.rootURL) }
+        let watcher = workspaceWatcher
+        let previous = watcherSyncTask
+        watcherSyncTask = Task.detached(priority: .utility) {
+            await previous?.value
+            await watcher.syncWorkspaces(targets)
+        }
+    }
+
+    private func applyGitSnapshot(_ snapshot: WorkspaceGitSnapshot, to workspaceID: UUID) {
+        guard let workspace = workspaces.first(where: { $0.id == workspaceID }) else { return }
+        workspace.applyGitSnapshot(snapshot)
     }
 
     private func makeWorkspace(rootURL: URL, isActiveWorkspace: Bool) -> Workspace {
