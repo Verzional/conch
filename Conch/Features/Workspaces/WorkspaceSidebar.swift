@@ -22,6 +22,7 @@ struct WorkspaceSidebar: View {
     @State private var dragTranslationY: CGFloat = 0
     @State private var isDraggingCursorPushed = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conchPalette) private var palette
 
     private var reorderAnimation: Animation? {
         reduceMotion ? nil : ConchTheme.tabAnimation
@@ -32,13 +33,13 @@ struct WorkspaceSidebar: View {
             TitlebarDragRegion()
                 .frame(height: ConchTheme.headerHeight)
 
-            ConchTheme.hairline.frame(height: 1)
+            palette.hairline.frame(height: 1)
 
             HStack {
                 Text("WORKSPACES")
                     .font(.system(size: 10.5, weight: .medium))
                     .tracking(0.8)
-                    .foregroundStyle(ConchTheme.textMuted)
+                    .foregroundStyle(palette.textMuted)
 
                 Spacer()
 
@@ -93,7 +94,7 @@ struct WorkspaceSidebar: View {
         }
         .frame(width: ConchTheme.sidebarWidth)
         .frame(maxHeight: .infinity)
-        .background(ConchTheme.sidebar)
+        .background(palette.sidebar)
         .onDisappear {
             popDragCursorIfNeeded()
         }
@@ -205,9 +206,10 @@ private struct WorkspaceRow: View {
     let onRemove: () -> Void
 
     @State private var isHovered = false
+    @Environment(\.conchPalette) private var palette
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
                 Image(systemName: "folder")
                     .font(.system(size: 12.5, weight: .regular))
@@ -221,7 +223,7 @@ private struct WorkspaceRow: View {
                             design: .monospaced)
                     )
                     .foregroundStyle(
-                        isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary
+                        isActive ? palette.textPrimary : palette.textSecondary
                     )
                     .lineLimit(1)
                     .truncationMode(.middle)
@@ -230,44 +232,51 @@ private struct WorkspaceRow: View {
             }
 
             if let branch = workspace.gitBranch {
-                HStack(spacing: 6) {
-                    HStack(spacing: 4) {
-                        Image(systemName: "arrow.triangle.branch")
-                            .font(.system(size: 10))
+                HStack(alignment: .center, spacing: 6) {
+                    HStack(alignment: .center, spacing: 4) {
+                        GitBranchGlyph()
+                            .opacity(0.85)
                         Text(branch)
                             .font(.system(size: 11, design: .monospaced))
                             .lineLimit(1)
                             .truncationMode(.tail)
                     }
-                    .foregroundStyle(ConchTheme.textMuted)
+                    .foregroundStyle(
+                        isActive ? palette.textSecondary : palette.textSecondary.opacity(0.68)
+                    )
 
                     Spacer(minLength: 4)
 
                     if workspace.hasLineDiff {
-                        HStack(spacing: 5) {
+                        HStack(spacing: 4) {
                             if workspace.linesAdded > 0 {
                                 Text("+\(workspace.linesAdded)")
-                                    .foregroundStyle(ConchTheme.diffGreen)
+                                    .foregroundStyle(
+                                        palette.diffGreen.opacity(isActive ? 0.96 : 0.76)
+                                    )
                             }
                             if workspace.linesRemoved > 0 {
                                 Text("-\(workspace.linesRemoved)")
-                                    .foregroundStyle(ConchTheme.diffRed)
+                                    .foregroundStyle(
+                                        palette.diffRed.opacity(isActive ? 0.96 : 0.76)
+                                    )
                             }
                         }
-                        .font(.system(size: 11, design: .monospaced))
+                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                        .monospacedDigit()
                     }
                 }
                 .padding(.leading, 22)
             }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 7)
+        .padding(.vertical, 6.5)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background {
             ZStack {
                 if isDragging {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(ConchTheme.sidebar)
+                        .fill(palette.sidebar)
                 }
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .fill(rowBackground)
@@ -275,10 +284,7 @@ private struct WorkspaceRow: View {
         }
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(
-                    isDragging ? Color.white.opacity(0.16) : .clear,
-                    lineWidth: 1
-                )
+                .strokeBorder(rowBorderColor, lineWidth: 1)
         )
         .shadow(
             color: isDragging ? Color.black.opacity(0.35) : .clear,
@@ -302,12 +308,17 @@ private struct WorkspaceRow: View {
     }
 
     private var folderColor: Color {
-        if workspace.hasError { return ConchTheme.errorRose }
-        return isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary
+        if workspace.hasError { return palette.errorRose }
+        return isActive ? palette.textPrimary : palette.textSecondary
     }
 
     private var rowBackground: Color {
-        if isDragging || isActive { return ConchTheme.activeRow }
-        return isHovered ? ConchTheme.hoverRow : .clear
+        if isDragging || isActive { return palette.activeRow }
+        return isHovered ? palette.hoverRow : .clear
+    }
+
+    private var rowBorderColor: Color {
+        if isDragging { return palette.hairlineElevated }
+        return isActive ? palette.hairline : .clear
     }
 }

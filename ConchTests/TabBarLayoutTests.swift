@@ -8,7 +8,7 @@ struct TabBarLayoutTests {
         let layout = TabBarLayout.compute(availableWidth: 800, tabCount: 3)
         #expect(layout.showShortcutHints)
         #expect(!layout.isOverflowing)
-        #expect(layout.tabMaxWidth == 170)
+        #expect(layout.tabMaxWidth == 144)
     }
 
     @Test func tightHidesHintsButKeepsTabsVisible() {
@@ -16,7 +16,7 @@ struct TabBarLayoutTests {
         #expect(!layout.showShortcutHints)
         #expect(!layout.isOverflowing)
         #expect(layout.tabMaxWidth >= 84)
-        #expect(layout.tabMaxWidth < 116)
+        #expect(layout.tabMaxWidth < 112)
     }
 
     @Test func overflowClampsToMinWidth() {
@@ -29,7 +29,7 @@ struct TabBarLayoutTests {
     @Test func zeroTabsAndZeroWidthAreSafe() {
         let empty = TabBarLayout.compute(availableWidth: 500, tabCount: 0)
         #expect(!empty.isOverflowing)
-        #expect(empty.tabMaxWidth == 170)
+        #expect(empty.tabMaxWidth == 144)
 
         let collapsed = TabBarLayout.compute(availableWidth: 0, tabCount: 2)
         #expect(collapsed.isOverflowing)
@@ -65,6 +65,20 @@ struct TabBarLayoutTests {
                     "Strip width \(renderedStripWidth) exceeded availableWidth \(availableWidth) for \(tabCount) tabs"
                 )
             }
+        }
+    }
+
+    @Test @MainActor func themePalettesAreDistinctAndMatchTerminalCanvas() {
+        let palettes = ConchThemePreset.allCases.map { ($0, ConchTheme.palette(for: $0)) }
+        #expect(palettes.count == 3)
+        #expect(palettes[0].1 != palettes[1].1)
+        #expect(palettes[1].1 != palettes[2].1)
+        #expect(palettes[0].1 != palettes[2].1)
+
+        for (preset, palette) in palettes {
+            var config = ConchConfig.default
+            config.theme = preset
+            #expect(palette.canvas == TerminalConfigAdapter.backgroundColor(for: config))
         }
     }
 }

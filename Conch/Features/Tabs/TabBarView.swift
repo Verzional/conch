@@ -74,6 +74,8 @@ struct TabBarView: View {
     let appState: AppState
     let isFullScreen: Bool
 
+    @Environment(\.conchPalette) private var palette
+
     private var leadingPadding: CGFloat {
         if appState.isSidebarVisible { return 8 }
         return isFullScreen
@@ -121,7 +123,7 @@ struct TabBarView: View {
         .padding(.leading, leadingPadding)
         .padding(.trailing, 10)
         .frame(height: ConchTheme.headerHeight)
-        .background(ConchTheme.canvas)
+        .background(palette.canvas)
     }
 }
 
@@ -478,14 +480,15 @@ private struct TabPillView: View {
     @State private var isCloseButtonHovered = false
     @State private var renameDraft = ""
     @FocusState private var isRenameFieldFocused: Bool
+    @Environment(\.conchPalette) private var palette
 
     private var isHovered: Bool {
         isPillHovered || isCloseButtonHovered
     }
 
     private var iconColor: Color {
-        if tab.hasError { return ConchTheme.errorRose }
-        return isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary
+        if tab.hasError { return palette.errorRose }
+        return isActive ? palette.textPrimary : palette.textSecondary
     }
 
     private var showsClose: Bool {
@@ -512,7 +515,7 @@ private struct TabPillView: View {
                                 size: 11.5, weight: isActive ? .medium : .regular,
                                 design: .monospaced)
                         )
-                        .foregroundStyle(ConchTheme.textPrimary)
+                        .foregroundStyle(palette.textPrimary)
                         .focused($isRenameFieldFocused)
                         .onSubmit(commitRename)
                         .onExitCommand(perform: cancelRename)
@@ -529,7 +532,7 @@ private struct TabPillView: View {
                                 design: .monospaced)
                         )
                         .foregroundStyle(
-                            isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary
+                            isActive ? palette.textPrimary : palette.textSecondary
                         )
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -553,18 +556,18 @@ private struct TabPillView: View {
             ZStack {
                 if isDragging {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(ConchTheme.canvas)
+                        .fill(palette.canvas)
                 }
                 if !isActive && (isHovered || isDragging) {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isDragging ? ConchTheme.activeRow : ConchTheme.hoverRow)
+                        .fill(isDragging ? palette.activeRow : palette.hoverRow)
                 }
                 if isActive {
                     let activePill = RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(ConchTheme.activeRow)
+                        .fill(palette.activeRow)
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                .strokeBorder(ConchTheme.hairline, lineWidth: 1)
+                                .strokeBorder(palette.hairlineElevated, lineWidth: 1)
                         )
                     if suppressMatchedGeometry {
                         activePill
@@ -578,9 +581,7 @@ private struct TabPillView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(
-                    isDragging
-                        ? Color.white.opacity(0.18)
-                        : (isEditing ? ConchTheme.hairlineElevated : .clear),
+                    isDragging || isEditing ? palette.hairlineElevated : .clear,
                     lineWidth: 1
                 )
         )
@@ -651,7 +652,7 @@ private struct TabPillView: View {
             Text("\(index + 1)")
                 .font(.system(size: 11, weight: .regular, design: .monospaced))
         }
-        .foregroundStyle(ConchTheme.textMuted)
+        .foregroundStyle(palette.textMuted)
         .fixedSize()
         .frame(minWidth: 22, alignment: .trailing)
     }
@@ -1029,16 +1030,17 @@ private struct CloseGlyphButton: View {
     let onHoverChange: (Bool) -> Void
 
     @State private var isHovered = false
+    @Environment(\.conchPalette) private var palette
 
     var body: some View {
         Button(action: action) {
             Image(systemName: "xmark")
                 .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(isHovered ? ConchTheme.textPrimary : ConchTheme.textSecondary)
+                .foregroundStyle(isHovered ? palette.textPrimary : palette.textSecondary)
                 .frame(width: 16, height: 16)
                 .background(
                     RoundedRectangle(cornerRadius: 4, style: .continuous)
-                        .fill(isHovered ? ConchTheme.activeRow : .clear)
+                        .fill(isHovered ? palette.activeRow : .clear)
                 )
         }
         .buttonStyle(.plain)
@@ -1056,21 +1058,28 @@ private struct DiffCountPill: View {
     let action: () -> Void
 
     @State private var isHovered = false
+    @Environment(\.conchPalette) private var palette
 
     var body: some View {
         Button(action: action) {
             Text("± \(count)")
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(isHovered ? ConchTheme.textPrimary : ConchTheme.textSecondary)
+                .font(.system(size: 11, weight: .medium, design: .monospaced))
+                .monospacedDigit()
+                .foregroundStyle(
+                    isHovered ? palette.textPrimary.opacity(0.86) : palette.textSecondary
+                )
                 .padding(.horizontal, 8)
                 .frame(height: 22)
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(ConchTheme.activeRow)
+                        .fill(palette.elevated)
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .strokeBorder(ConchTheme.hairline, lineWidth: 1)
+                        .strokeBorder(
+                            isHovered ? palette.hairlineElevated : palette.hairline,
+                            lineWidth: 1
+                        )
                 )
         }
         .buttonStyle(.plain)

@@ -3,8 +3,8 @@ import CoreGraphics
 /// Pure tab-strip sizing: decides tab width, whether `⌘1–9` hints show, and when to scroll.
 nonisolated struct TabBarLayout: Equatable, Sendable {
     static let minTabWidth: CGFloat = 84
-    static let maxTabWidth: CGFloat = 170
-    static let shortcutHintThreshold: CGFloat = 120
+    static let maxTabWidth: CGFloat = 144
+    static let shortcutHintThreshold: CGFloat = 112
     static let tabSpacing: CGFloat = 4
     static let addButtonReservedWidth: CGFloat = 28
 
