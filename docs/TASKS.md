@@ -14,7 +14,7 @@
 | **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work          |
 | **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `DONE` | 4 / 4 | Native multi-line bottom input bar + autocomplete auto-suppress on TUIs |
 | **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX  | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
-| **Phase 4** | Git Workspace Watcher & Unstaged Popover     | `TODO` | 0 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly      |
+| **Phase 4** | Git Workspace Watcher & Unstaged Popover     | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly      |
 | **Phase 5** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow        |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -128,22 +128,22 @@ Goal: Upgrade session persistence from `UserDefaults` to SQLite, retire per-repo
 
 ---
 
-## Phase 4: Git Workspace Watcher & Unstaged Popover (`TODO`)
+## Phase 4: Git Workspace Watcher & Unstaged Popover (`DONE`)
 
 Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surface line deltas in the sidebar, and expose a quick unstaged file list in the tab bar.
 
-- [ ] **P4-01 — `FSEvents` Watcher Actor (`Conch/Features/Workspaces/WorkspaceWatcher.swift`)**
+- [x] **P4-01 — `FSEvents` Watcher Actor (`Conch/Features/Workspaces/WorkspaceWatcher.swift`)**
   - Implement off-`@MainActor` Swift `actor` attaching an `FSEvents` stream per workspace root with debouncing and ignore filters (`.git/`, `node_modules/`, `DerivedData/`, `target/`, `dist/`).
 
-- [ ] **P4-02 — Background Git Status & Diff Engine (`WorkspaceWatcher.swift`)**
+- [x] **P4-02 — Background Git Status & Diff Engine (`WorkspaceWatcher.swift`)**
   - Run background `git rev-parse --abbrev-ref HEAD`, `git status --porcelain`, and `git diff --numstat`.
   - Publish `gitBranch`, `linesAdded`, `linesRemoved`, and unstaged file list back to `Workspace` on `@MainActor` (keep `gitBranch = nil` for non-Git directories so Line 2 stays omitted).
 
-- [ ] **P4-03 — Real Git Actions (`WorkspaceWatcher.swift`)**
+- [x] **P4-03 — Real Git Actions (`WorkspaceWatcher.swift`)**
   - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
 
-- [ ] **P4-04 — Unstaged Changes Popover (`⌘⇧D`) (`Conch/Features/Tabs/TabBarView.swift`)**
-  - Wire clicking the `± N` pill (or pressing `⌘⇧D`) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats; clicking a file opens `MiniEditorDrawer`.
+- [x] **P4-04 — Unstaged Changes Popover (`⌘⇧D`) (`Conch/Features/Workspaces/UnstagedChangesPopover.swift`, `Conch/Features/Tabs/TabBarView.swift`)**
+  - Wire clicking the `± N` pill (or pressing `⌘⇧D`) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats, quick Stage / 2-step Revert, and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5).
   - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
 
 ---

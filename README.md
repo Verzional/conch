@@ -13,7 +13,8 @@ Minimalistic native macOS developer terminal built around a **Workspace Sidebar*
 - **Native Multi-Line Bottom Input Bar:** Docked calm monochrome command editor for `Shell` tabs with auto-growing `<<EOF` heredoc and multi-line support (up to 8 visible lines), automatic 150ms raw-PTY handoff for interactive TUIs (`antigravity`, `vim`, `htop`, `fzf`), and zero-config bundled zsh integration.
 - **Upward Autocomplete Popover:** Off-`@MainActor` completion engine merging `~/.zsh_history`, live `pwd` paths, dynamic `package.json` scripts & `.git` branches, and curated specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`/`agy`).
 - **`Cmd + Click` Links & Per-Block Copy:** Plain, un-underlined output by default; hold `⌘` to underline and open URLs or local `file:line:col` paths in your editor, and copy command/output blocks via `⌘⇧C` or the 3-icon per-block hover toolbar.
-- **Calm Monochrome UI & Global Presets:** Hidden-titlebar 32pt header strip, animated 224pt workspace sidebar (`⌘B`), shrinking tabs (`84pt–170pt`) with `⌘1–9` hints, Workspace Quick Switcher (`⌘K`), global `~/.config/conch/config.toml` tab presets (`conch spawn [preset]`), and live Theme & Font Settings (`⌘,`).
+- **Live Git Workspace Watcher & Unstaged Changes Popover (`⌘⇧D`):** Off-`@MainActor` `FSEvents` watcher and background `git diff --numstat` engine surface live branch names and `+N -M` deltas in the sidebar and a `± N` pill in the tab bar. Click `± N` or press `⌘⇧D` to inspect unstaged files, stage/revert individually or stage all, and open files in your editor.
+- **Calm Monochrome UI & Theme-Synced Chrome:** Unified `ConchPalette` across `ghostty-dark`, `tokyo-night`, and `catppuccin-mocha`, hidden-titlebar 32pt header strip, animated 224pt workspace sidebar (`⌘B`), shrinking tabs (`84pt–144pt`) with `⌘1–9` hints, Workspace Quick Switcher (`⌘K`), global `~/.config/conch/config.toml` tab presets (`conch spawn [preset]`), and live Theme & Font Settings (`⌘,`).
 
 ## Installation
 
@@ -78,6 +79,7 @@ Run `conch spawn` (or `conch spawn <preset>`) inside any `Shell` tab to live-rel
 | `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9 |
 | `⌘K` | Workspace Quick Switcher |
 | `⌘B` | Toggle Workspace Sidebar |
+| `⌘⇧D` | Toggle Unstaged Changes popover |
 | `⌘⇧C` | Copy last command & output |
 | `⌘,` | Open Settings |
 | `Tab` / `↑` `↓` / `Esc` | Accept, navigate, or dismiss autocomplete |

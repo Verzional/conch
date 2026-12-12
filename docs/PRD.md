@@ -157,5 +157,5 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - **Phase 2 (Completed):** `Cmd + Click` link/file resolution (`LinkResolver`) + calm `⌘`-hold affordance + `⌘⇧C` OSC 133 block copy (`TerminalBlockExtractor`).
 - **Phase 3 (Completed):** Warp-style multi-line native bottom input bar (`<<EOF` continuation) + upward-anchored autocomplete popover (`CompletionEngine`, bundled specs, zsh history, live `pwd`).
 - **v0.2.0 Foundations (Completed):** `SQLiteSessionStore` persistence, global `~/.config/conch/config.toml` `[presets.<name>]` + `conch spawn [preset]`, workspace & tab drag/keyboard reordering, and inline tab renaming.
-- **Phase 4 (Next):** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`) and `± N` unstaged changes popover (`⌘⇧D`).
-- **Phase 5:** Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.
+- **Phase 4 (Completed):** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`), live sidebar `+N -M` deltas, and `± N` unstaged changes popover (`⌘⇧D`).
+- **Phase 5 (Next):** Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.
