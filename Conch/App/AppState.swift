@@ -209,7 +209,8 @@ final class AppState {
             let tab = TerminalTab(
                 name: recipe.name,
                 kind: recipe.kind,
-                initialCommand: recipe.cmd
+                initialCommand: recipe.cmd,
+                iconSymbol: recipe.icon
             )
             workspace.tabs.append(tab)
             TerminalSurfaceBootstrapper.configureIfNeeded(
@@ -252,12 +253,20 @@ final class AppState {
     func renameTab(id: UUID, to newName: String, in workspace: Workspace) {
         let trimmed = newName.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty,
-            let tab = workspace.tabs.first(where: { $0.id == id }),
-            tab.name != trimmed
+            let tab = workspace.tabs.first(where: { $0.id == id })
         else {
             return
         }
+        let latestConfig = ConchConfig.load(from: configURL)
+        if latestConfig != config {
+            config = latestConfig
+        }
+        let resolvedIcon = config.resolvedTabIconSymbol(forTabName: trimmed)
+        guard tab.name != trimmed || tab.iconSymbol != resolvedIcon else {
+            return
+        }
         tab.name = trimmed
+        tab.iconSymbol = resolvedIcon
         schedulePersistSession()
     }
 
@@ -313,6 +322,7 @@ final class AppState {
                     name: tab.name,
                     kind: tab.kind,
                     initialCommand: tab.initialCommand,
+                    iconSymbol: tab.iconSymbol,
                     lastWorkingDirectory: tab.lastWorkingDirectory?.path,
                     sortOrder: tabIndex
                 )
@@ -382,6 +392,7 @@ final class AppState {
                             name: tabSnap.name,
                             kind: tabSnap.kind,
                             initialCommand: tabSnap.initialCommand,
+                            iconSymbol: tabSnap.iconSymbol,
                             lastWorkingDirectory: lastCWD
                         )
                     }

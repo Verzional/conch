@@ -1,6 +1,5 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
 
 @MainActor
 struct TabBarView: View {
@@ -69,7 +68,8 @@ private struct TabStrip: View {
     @Namespace private var activeTabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var draggingTabID: UUID?
-    @State private var dropTargetTabID: UUID?
+    @State private var dragAnchorX: CGFloat = 0
+    @State private var dragOffsetX: CGFloat = 0
     @State private var editingTabID: UUID?
 
     private var tabAnimation: Animation? {
@@ -88,6 +88,7 @@ private struct TabStrip: View {
                     HStack(spacing: TabBarLayout.tabSpacing) {
                         tabPills(layout: layout, activeTabID: activeTabID)
                     }
+                    .coordinateSpace(name: "tabStrip")
                     .padding(.trailing, layout.isOverflowing ? 18 : 0)
                 }
                 .scrollIndicators(.never)
@@ -121,8 +122,10 @@ private struct TabStrip: View {
     }
 
     private func tabPills(layout: TabBarLayout, activeTabID: UUID?) -> some View {
-        ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in
+        let tabStride = layout.tabMaxWidth + TabBarLayout.tabSpacing
+        return ForEach(Array(workspace.tabs.enumerated()), id: \.element.id) { index, tab in
             let isEditing = editingTabID == tab.id
+            let isDragging = draggingTabID == tab.id
             TabPillView(
                 tab: tab,
                 index: index,
@@ -132,8 +135,7 @@ private struct TabStrip: View {
                 maxWidth: layout.tabMaxWidth,
                 activeTabNamespace: activeTabNamespace,
                 isEditing: isEditing,
-                isDragging: draggingTabID == tab.id,
-                isDropTarget: dropTargetTabID == tab.id && draggingTabID != tab.id,
+                isDragging: isDragging,
                 onSelect: { onSelectTab(tab.id) },
                 onClose: {
                     if editingTabID == tab.id {
@@ -155,22 +157,11 @@ private struct TabStrip: View {
                 }
             )
             .id(tab.id)
-            .onDrag {
-                guard editingTabID == nil else {
-                    return NSItemProvider()
-                }
-                draggingTabID = tab.id
-                return NSItemProvider(object: tab.id.uuidString as NSString)
-            }
-            .onDrop(
-                of: [.text],
-                delegate: TabPillDropDelegate(
-                    targetID: tab.id,
-                    draggingID: $draggingTabID,
-                    dropTargetID: $dropTargetTabID,
-                    animation: tabAnimation,
-                    onMove: onMoveTab
-                )
+            .offset(x: isDragging ? dragOffsetX : 0)
+            .zIndex(isDragging ? 10 : 0)
+            .gesture(
+                tabDragGesture(for: tab, tabStride: tabStride),
+                including: isEditing ? .none : .all
             )
             .transition(
                 .asymmetric(
@@ -179,6 +170,45 @@ private struct TabStrip: View {
                 )
             )
         }
+    }
+
+    private func tabDragGesture(for tab: TerminalTab, tabStride: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named("tabStrip"))
+            .onChanged { value in
+                guard editingTabID == nil else { return }
+                if draggingTabID == nil {
+                    draggingTabID = tab.id
+                    dragAnchorX = value.startLocation.x
+                }
+                guard draggingTabID == tab.id else { return }
+
+                var currentOffset = value.location.x - dragAnchorX
+                if let currentIndex = workspace.tabs.firstIndex(where: { $0.id == tab.id }) {
+                    if currentOffset > tabStride / 2, currentIndex + 1 < workspace.tabs.count {
+                        let nextID = workspace.tabs[currentIndex + 1].id
+                        dragAnchorX += tabStride
+                        currentOffset = value.location.x - dragAnchorX
+                        withAnimation(tabAnimation) {
+                            onMoveTab(tab.id, nextID)
+                        }
+                    } else if currentOffset < -tabStride / 2, currentIndex - 1 >= 0 {
+                        let prevID = workspace.tabs[currentIndex - 1].id
+                        dragAnchorX -= tabStride
+                        currentOffset = value.location.x - dragAnchorX
+                        withAnimation(tabAnimation) {
+                            onMoveTab(tab.id, prevID)
+                        }
+                    }
+                }
+                dragOffsetX = currentOffset
+            }
+            .onEnded { _ in
+                guard draggingTabID == tab.id else { return }
+                withAnimation(tabAnimation) {
+                    dragOffsetX = 0
+                    draggingTabID = nil
+                }
+            }
     }
 
     private func scrollFadeMask(isOverflowing: Bool) -> some View {
@@ -205,7 +235,6 @@ private struct TabPillView: View {
     let activeTabNamespace: Namespace.ID
     let isEditing: Bool
     let isDragging: Bool
-    let isDropTarget: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
     let onBeginRename: () -> Void
@@ -231,38 +260,46 @@ private struct TabPillView: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
-            Image(systemName: tab.kind.symbolName)
-                .font(.system(size: 11.5, weight: .regular))
-                .foregroundStyle(iconColor)
-                .frame(width: 14)
+        HStack(alignment: .center, spacing: 6) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Image(systemName: tab.resolvedSymbolName)
+                    .font(.system(size: 11.5, weight: .regular))
+                    .foregroundStyle(iconColor)
+                    .frame(width: 14, alignment: .center)
 
-            if isEditing {
-                TextField("", text: $renameDraft)
-                    .textFieldStyle(.plain)
-                    .font(
-                        .system(
-                            size: 11.5, weight: isActive ? .medium : .regular, design: .monospaced)
-                    )
-                    .foregroundStyle(ConchTheme.textPrimary)
-                    .focused($isRenameFieldFocused)
-                    .onSubmit(commitRename)
-                    .onExitCommand(perform: cancelRename)
-                    .onChange(of: isRenameFieldFocused) { wasFocused, nowFocused in
-                        if wasFocused && !nowFocused && isEditing {
-                            commitRename()
+                if isEditing {
+                    TextField("", text: $renameDraft)
+                        .textFieldStyle(.plain)
+                        .font(
+                            .system(
+                                size: 11.5, weight: isActive ? .medium : .regular,
+                                design: .monospaced)
+                        )
+                        .foregroundStyle(ConchTheme.textPrimary)
+                        .focused($isRenameFieldFocused)
+                        .onSubmit(commitRename)
+                        .onExitCommand(perform: cancelRename)
+                        .onChange(of: isRenameFieldFocused) { wasFocused, nowFocused in
+                            if wasFocused && !nowFocused && isEditing {
+                                commitRename()
+                            }
                         }
-                    }
-            } else {
-                Text(tab.name)
-                    .font(
-                        .system(
-                            size: 11.5, weight: isActive ? .medium : .regular, design: .monospaced)
-                    )
-                    .foregroundStyle(isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
+                } else {
+                    Text(tab.name)
+                        .font(
+                            .system(
+                                size: 11.5, weight: isActive ? .medium : .regular,
+                                design: .monospaced)
+                        )
+                        .foregroundStyle(
+                            isActive ? ConchTheme.textPrimary : ConchTheme.textSecondary
+                        )
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
 
+            if !isEditing {
                 Spacer(minLength: 6)
 
                 if showsClose {
@@ -277,27 +314,37 @@ private struct TabPillView: View {
         .frame(width: maxWidth, height: 24, alignment: .leading)
         .background {
             ZStack {
-                if !isActive && isHovered {
+                if !isActive && (isHovered || isDragging) {
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(ConchTheme.hoverRow)
+                        .fill(isDragging ? ConchTheme.activeRow : ConchTheme.hoverRow)
                 }
                 if isActive {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    let activePill = RoundedRectangle(cornerRadius: 6, style: .continuous)
                         .fill(ConchTheme.activeRow)
                         .overlay(
                             RoundedRectangle(cornerRadius: 6, style: .continuous)
                                 .strokeBorder(ConchTheme.hairline, lineWidth: 1)
                         )
-                        .matchedGeometryEffect(id: "activeTabPill", in: activeTabNamespace)
+                    if isDragging {
+                        activePill
+                    } else {
+                        activePill
+                            .matchedGeometryEffect(id: "activeTabPill", in: activeTabNamespace)
+                    }
                 }
             }
         }
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(
-                    isDropTarget || isEditing ? ConchTheme.hairlineElevated : .clear,
+                    isDragging || isEditing ? ConchTheme.hairlineElevated : .clear,
                     lineWidth: 1
                 )
+        )
+        .shadow(
+            color: isDragging ? Color.black.opacity(0.35) : .clear,
+            radius: isDragging ? 6 : 0,
+            y: isDragging ? 2 : 0
         )
         .contentShape(Rectangle())
         .onTapGesture {
@@ -351,7 +398,7 @@ private struct TabPillView: View {
     }
 
     private var shortcutHint: some View {
-        HStack(spacing: 2) {
+        HStack(alignment: .firstTextBaseline, spacing: 2) {
             Image(systemName: "command")
                 .font(.system(size: 10.5, weight: .medium))
             Text("\(index + 1)")
@@ -365,39 +412,6 @@ private struct TabPillView: View {
     private var closeButton: some View {
         CloseGlyphButton(action: onClose)
             .frame(minWidth: 22, alignment: .trailing)
-    }
-}
-
-@MainActor
-private struct TabPillDropDelegate: DropDelegate {
-    let targetID: UUID
-    @Binding var draggingID: UUID?
-    @Binding var dropTargetID: UUID?
-    let animation: Animation?
-    let onMove: (UUID, UUID) -> Void
-
-    func dropEntered(info: DropInfo) {
-        guard let sourceID = draggingID, sourceID != targetID else { return }
-        dropTargetID = targetID
-        withAnimation(animation) {
-            onMove(sourceID, targetID)
-        }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func dropExited(info: DropInfo) {
-        if dropTargetID == targetID {
-            dropTargetID = nil
-        }
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        draggingID = nil
-        dropTargetID = nil
-        return true
     }
 }
 

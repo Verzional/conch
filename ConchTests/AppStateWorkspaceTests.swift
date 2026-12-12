@@ -334,4 +334,71 @@ struct AppStateWorkspaceTests {
         #expect(restoredWorkspace.tabs.map(\.id) == [second.id, third.id, first.id])
         #expect(restoredWorkspace.tabs.first?.name == "Backend")
     }
+
+    @Test func renamingLiveShellTabResolvesPresetIconWithoutMutatingKind() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let projectDir = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let customConfig = """
+            font_family = "SF Mono"
+
+            [[presets.default.tabs]]
+            name = "Agent"
+            kind = "agent"
+            cmd = "antigravity"
+            icon = "wand.and.stars"
+
+            [[presets.default.tabs]]
+            name = "Server"
+            kind = "server"
+            cmd = "pnpm dev"
+            """
+        try customConfig.write(to: configURL, atomically: true, encoding: .utf8)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let suite = "conch.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let state = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: false
+        )
+        let workspace = state.addWorkspace(url: projectDir)
+        let shellTab = workspace.tabs[0]
+        #expect(shellTab.kind == .shell)
+        #expect(shellTab.resolvedSymbolName == "terminal")
+
+        // Rename to "Agent": icon updates from config.toml, but `kind` stays `.shell`!
+        state.renameTab(id: shellTab.id, to: "Agent", in: workspace)
+        #expect(shellTab.name == "Agent")
+        #expect(shellTab.kind == .shell)
+        #expect(shellTab.iconSymbol == "wand.and.stars")
+        #expect(shellTab.resolvedSymbolName == "wand.and.stars")
+
+        await state.flushPersistence()
+
+        let reloaded = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true
+        )
+        let restoredTab = try #require(reloaded.workspaces.first?.tabs.first)
+        #expect(restoredTab.name == "Agent")
+        #expect(restoredTab.kind == .shell)
+        #expect(restoredTab.iconSymbol == "wand.and.stars")
+        #expect(restoredTab.resolvedSymbolName == "wand.and.stars")
+
+        // Rename to an arbitrary custom name: falls back to `kind.symbolName` ("terminal").
+        reloaded.renameTab(id: restoredTab.id, to: "Scratch", in: reloaded.workspaces[0])
+        #expect(restoredTab.iconSymbol == nil)
+        #expect(restoredTab.resolvedSymbolName == "terminal")
+    }
 }

@@ -1,5 +1,6 @@
 import Foundation
 import GhosttyTerminal
+import SQLite3
 import Testing
 
 @testable import Conch
@@ -237,5 +238,77 @@ struct SQLiteSessionStoreTests {
             secondLaunch.workspaces[0].tabs[1].terminalState.configuration.workingDirectory
                 == nestedA.standardizedFileURL.path
         )
+    }
+
+    @Test func migratesLegacyDatabaseMissingIconSymbolAndPersistsIconSymbol() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("legacy.sqlite")
+        let wsID = UUID()
+        let tabID = UUID()
+
+        // Create a v1 database without the `icon_symbol` column on `tabs`.
+        var handle: OpaquePointer?
+        #expect(sqlite3_open(dbURL.path, &handle) == SQLITE_OK)
+        let legacySQL = """
+            CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE workspaces (
+                id TEXT PRIMARY KEY,
+                path TEXT NOT NULL UNIQUE,
+                sort_order INTEGER NOT NULL,
+                active_tab_id TEXT
+            );
+            CREATE TABLE tabs (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                initial_command TEXT,
+                last_cwd TEXT,
+                sort_order INTEGER NOT NULL
+            );
+            INSERT INTO app_meta (key, value) VALUES ('schema_version', '1');
+            INSERT INTO workspaces (id, path, sort_order, active_tab_id)
+                VALUES ('\(wsID.uuidString)', '/tmp/legacy', 0, '\(tabID.uuidString)');
+            INSERT INTO tabs (id, workspace_id, name, kind, initial_command, last_cwd, sort_order)
+                VALUES ('\(tabID.uuidString)', '\(wsID.uuidString)', 'Shell', 'shell', NULL, NULL, 0);
+            """
+        #expect(sqlite3_exec(handle, legacySQL, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(handle)
+
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+        let migratedInitial = await store.loadSnapshot()
+        #expect(migratedInitial.workspaces.count == 1)
+        #expect(migratedInitial.workspaces[0].tabs[0].iconSymbol == nil)
+
+        // Now save a snapshot with a custom `iconSymbol` and verify round-trip persistence.
+        let updated = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: wsID,
+                    path: "/tmp/legacy",
+                    sortOrder: 0,
+                    activeTabID: tabID,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tabID,
+                            name: "Agent",
+                            kind: .shell,
+                            initialCommand: nil,
+                            iconSymbol: "sparkles",
+                            lastWorkingDirectory: nil,
+                            sortOrder: 0
+                        )
+                    ]
+                )
+            ],
+            activeWorkspaceID: wsID
+        )
+        await store.saveSnapshot(updated)
+
+        let reloaded = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(reloaded == updated)
+        #expect(reloaded.workspaces[0].tabs[0].iconSymbol == "sparkles")
     }
 }

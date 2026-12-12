@@ -1,13 +1,25 @@
 import AppKit
 import SwiftUI
-import UniformTypeIdentifiers
+
+private struct WorkspaceRowFramePreferenceKey: PreferenceKey {
+    static let defaultValue: [UUID: CGRect] = [:]
+
+    static func reduce(value: inout [UUID: CGRect], nextValue: () -> [UUID: CGRect]) {
+        value.merge(nextValue(), uniquingKeysWith: { _, new in new })
+    }
+}
 
 @MainActor
 struct WorkspaceSidebar: View {
     let appState: AppState
 
+    private let rowSpacing: CGFloat = 2
+
+    @State private var rowFrames: [UUID: CGRect] = [:]
     @State private var draggingWorkspaceID: UUID?
-    @State private var dropTargetWorkspaceID: UUID?
+    @State private var dragAnchorY: CGFloat = 0
+    @State private var draggedNaturalMidY: CGFloat = 0
+    @State private var dragOffsetY: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var reorderAnimation: Animation? {
@@ -38,35 +50,33 @@ struct WorkspaceSidebar: View {
             .padding(.bottom, 6)
 
             ScrollView {
-                LazyVStack(spacing: 2) {
+                LazyVStack(spacing: rowSpacing) {
                     ForEach(appState.workspaces) { workspace in
+                        let isDragging = draggingWorkspaceID == workspace.id
                         WorkspaceRow(
                             workspace: workspace,
                             isActive: workspace.id == appState.activeWorkspace?.id,
                             canRemove: appState.workspaces.count > 1,
-                            isDragging: draggingWorkspaceID == workspace.id,
-                            isDropTarget: dropTargetWorkspaceID == workspace.id
-                                && draggingWorkspaceID != workspace.id,
+                            isDragging: isDragging,
                             onSelect: { appState.activeWorkspaceID = workspace.id },
                             onRemove: { appState.removeWorkspace(id: workspace.id) }
                         )
-                        .onDrag {
-                            draggingWorkspaceID = workspace.id
-                            return NSItemProvider(object: workspace.id.uuidString as NSString)
-                        }
-                        .onDrop(
-                            of: [.text],
-                            delegate: WorkspaceRowDropDelegate(
-                                targetID: workspace.id,
-                                draggingID: $draggingWorkspaceID,
-                                dropTargetID: $dropTargetWorkspaceID,
-                                animation: reorderAnimation,
-                                onMove: { sourceID, destinationID in
-                                    appState.moveWorkspace(fromID: sourceID, toID: destinationID)
-                                }
-                            )
+                        .background(
+                            GeometryReader { proxy in
+                                Color.clear.preference(
+                                    key: WorkspaceRowFramePreferenceKey.self,
+                                    value: [workspace.id: proxy.frame(in: .named("workspaceList"))]
+                                )
+                            }
                         )
+                        .offset(y: isDragging ? dragOffsetY : 0)
+                        .zIndex(isDragging ? 10 : 0)
+                        .gesture(workspaceDragGesture(for: workspace))
                     }
+                }
+                .coordinateSpace(name: "workspaceList")
+                .onPreferenceChange(WorkspaceRowFramePreferenceKey.self) { frames in
+                    rowFrames = frames
                 }
                 .padding(.horizontal, 8)
                 .padding(.bottom, 12)
@@ -76,6 +86,57 @@ struct WorkspaceSidebar: View {
         .frame(width: ConchTheme.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(ConchTheme.sidebar)
+    }
+
+    private func workspaceDragGesture(for workspace: Workspace) -> some Gesture {
+        DragGesture(minimumDistance: 6, coordinateSpace: .named("workspaceList"))
+            .onChanged { value in
+                if draggingWorkspaceID == nil {
+                    draggingWorkspaceID = workspace.id
+                    dragAnchorY = value.startLocation.y
+                    draggedNaturalMidY = rowFrames[workspace.id]?.midY ?? value.startLocation.y
+                }
+                guard draggingWorkspaceID == workspace.id else { return }
+
+                var currentOffset = value.location.y - dragAnchorY
+                let visualMidY = draggedNaturalMidY + currentOffset
+
+                if let currentIndex = appState.workspaces.firstIndex(where: { $0.id == workspace.id })
+                {
+                    if currentOffset > 0, currentIndex + 1 < appState.workspaces.count {
+                        let next = appState.workspaces[currentIndex + 1]
+                        if let nextFrame = rowFrames[next.id], visualMidY > nextFrame.midY {
+                            let stride = nextFrame.height + rowSpacing
+                            dragAnchorY += stride
+                            draggedNaturalMidY += stride
+                            currentOffset = value.location.y - dragAnchorY
+                            withAnimation(reorderAnimation) {
+                                appState.moveWorkspace(fromID: workspace.id, toID: next.id)
+                            }
+                        }
+                    } else if currentOffset < 0, currentIndex - 1 >= 0 {
+                        let prev = appState.workspaces[currentIndex - 1]
+                        if let prevFrame = rowFrames[prev.id], visualMidY < prevFrame.midY {
+                            let stride = prevFrame.height + rowSpacing
+                            dragAnchorY -= stride
+                            draggedNaturalMidY -= stride
+                            currentOffset = value.location.y - dragAnchorY
+                            withAnimation(reorderAnimation) {
+                                appState.moveWorkspace(fromID: workspace.id, toID: prev.id)
+                            }
+                        }
+                    }
+                }
+
+                dragOffsetY = currentOffset
+            }
+            .onEnded { _ in
+                guard draggingWorkspaceID == workspace.id else { return }
+                withAnimation(reorderAnimation) {
+                    dragOffsetY = 0
+                    draggingWorkspaceID = nil
+                }
+            }
     }
 
     private func pickWorkspaceFolder() {
@@ -98,7 +159,6 @@ private struct WorkspaceRow: View {
     let isActive: Bool
     let canRemove: Bool
     let isDragging: Bool
-    let isDropTarget: Bool
     let onSelect: () -> Void
     let onRemove: () -> Void
 
@@ -169,9 +229,14 @@ private struct WorkspaceRow: View {
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
                     .strokeBorder(
-                        isDropTarget ? ConchTheme.hairlineElevated : .clear,
+                        isDragging ? ConchTheme.hairlineElevated : .clear,
                         lineWidth: 1
                     )
+            )
+            .shadow(
+                color: isDragging ? Color.black.opacity(0.35) : .clear,
+                radius: isDragging ? 8 : 0,
+                y: isDragging ? 3 : 0
             )
             .contentShape(Rectangle())
         }
@@ -194,40 +259,7 @@ private struct WorkspaceRow: View {
     }
 
     private var rowBackground: Color {
-        if isActive { return ConchTheme.activeRow }
+        if isDragging || isActive { return ConchTheme.activeRow }
         return isHovered ? ConchTheme.hoverRow : .clear
-    }
-}
-
-@MainActor
-private struct WorkspaceRowDropDelegate: DropDelegate {
-    let targetID: UUID
-    @Binding var draggingID: UUID?
-    @Binding var dropTargetID: UUID?
-    let animation: Animation?
-    let onMove: (UUID, UUID) -> Void
-
-    func dropEntered(info: DropInfo) {
-        guard let sourceID = draggingID, sourceID != targetID else { return }
-        dropTargetID = targetID
-        withAnimation(animation) {
-            onMove(sourceID, targetID)
-        }
-    }
-
-    func dropUpdated(info: DropInfo) -> DropProposal? {
-        DropProposal(operation: .move)
-    }
-
-    func dropExited(info: DropInfo) {
-        if dropTargetID == targetID {
-            dropTargetID = nil
-        }
-    }
-
-    func performDrop(info: DropInfo) -> Bool {
-        draggingID = nil
-        dropTargetID = nil
-        return true
     }
 }

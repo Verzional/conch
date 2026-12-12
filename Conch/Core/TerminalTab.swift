@@ -10,7 +10,7 @@ final class TerminalTab: Identifiable {
         case server
         case shell
 
-        var symbolName: String {
+        nonisolated var symbolName: String {
             switch self {
             case .agent: "sparkles"
             case .server: "server.rack"
@@ -23,7 +23,12 @@ final class TerminalTab: Identifiable {
     var name: String
     var kind: Kind
     var initialCommand: String?
+    var iconSymbol: String?
     var hasError: Bool = false
+
+    var resolvedSymbolName: String {
+        iconSymbol ?? kind.symbolName
+    }
 
     @ObservationIgnored
     let terminalState = TerminalViewState()
@@ -42,12 +47,14 @@ final class TerminalTab: Identifiable {
         name: String,
         kind: Kind = .shell,
         initialCommand: String? = nil,
+        iconSymbol: String? = nil,
         lastWorkingDirectory: URL? = nil
     ) {
         self.id = id
         self.name = name
         self.kind = kind
         self.initialCommand = initialCommand
+        self.iconSymbol = iconSymbol
         self.lastWorkingDirectory = lastWorkingDirectory
     }
 }

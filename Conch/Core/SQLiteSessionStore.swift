@@ -6,8 +6,27 @@ nonisolated struct PersistedTabSnapshot: Equatable, Sendable {
     let name: String
     let kind: TerminalTab.Kind
     let initialCommand: String?
+    let iconSymbol: String?
     let lastWorkingDirectory: String?
     let sortOrder: Int
+
+    init(
+        id: UUID,
+        name: String,
+        kind: TerminalTab.Kind,
+        initialCommand: String?,
+        iconSymbol: String? = nil,
+        lastWorkingDirectory: String?,
+        sortOrder: Int
+    ) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        self.initialCommand = initialCommand
+        self.iconSymbol = iconSymbol
+        self.lastWorkingDirectory = lastWorkingDirectory
+        self.sortOrder = sortOrder
+    }
 }
 
 nonisolated struct PersistedWorkspaceSnapshot: Equatable, Sendable {
@@ -45,7 +64,7 @@ actor SQLiteSessionStore {
     }
 
     private static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    private static let currentSchemaVersion = "1"
+    private static let currentSchemaVersion = "2"
 
     let databaseURL: URL
     private nonisolated(unsafe) var db: OpaquePointer?
@@ -139,13 +158,14 @@ actor SQLiteSessionStore {
         // Sync tabs per workspace.
         var tabUpsertStmt: OpaquePointer?
         let upsertTabSQL = """
-            INSERT INTO tabs (id, workspace_id, name, kind, initial_command, last_cwd, sort_order)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            INSERT INTO tabs (id, workspace_id, name, kind, initial_command, icon_symbol, last_cwd, sort_order)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(id) DO UPDATE SET
                 workspace_id = excluded.workspace_id,
                 name = excluded.name,
                 kind = excluded.kind,
                 initial_command = excluded.initial_command,
+                icon_symbol = excluded.icon_symbol,
                 last_cwd = excluded.last_cwd,
                 sort_order = excluded.sort_order;
             """
@@ -196,8 +216,9 @@ actor SQLiteSessionStore {
                     Self.bindText(tab.name, at: 3, in: tabUpsertStmt)
                     Self.bindText(tab.kind.rawValue, at: 4, in: tabUpsertStmt)
                     Self.bindOptionalText(tab.initialCommand, at: 5, in: tabUpsertStmt)
-                    Self.bindOptionalText(tab.lastWorkingDirectory, at: 6, in: tabUpsertStmt)
-                    sqlite3_bind_int(tabUpsertStmt, 7, Int32(tab.sortOrder))
+                    Self.bindOptionalText(tab.iconSymbol, at: 6, in: tabUpsertStmt)
+                    Self.bindOptionalText(tab.lastWorkingDirectory, at: 7, in: tabUpsertStmt)
+                    sqlite3_bind_int(tabUpsertStmt, 8, Int32(tab.sortOrder))
                     _ = sqlite3_step(tabUpsertStmt)
                 }
             }
@@ -361,6 +382,7 @@ actor SQLiteSessionStore {
                 name TEXT NOT NULL,
                 kind TEXT NOT NULL,
                 initial_command TEXT,
+                icon_symbol TEXT,
                 last_cwd TEXT,
                 sort_order INTEGER NOT NULL
             );
@@ -386,7 +408,35 @@ actor SQLiteSessionStore {
             return nil
         }
 
+        if !tableHasColumn("icon_symbol", table: "tabs", on: handle) {
+            _ = exec("ALTER TABLE tabs ADD COLUMN icon_symbol TEXT;", on: handle)
+            _ = exec(
+                "INSERT OR REPLACE INTO app_meta (key, value) VALUES ('schema_version', '\(currentSchemaVersion)');",
+                on: handle
+            )
+        }
+
         return handle
+    }
+
+    private nonisolated static func tableHasColumn(
+        _ columnName: String,
+        table: String,
+        on handle: OpaquePointer
+    ) -> Bool {
+        var stmt: OpaquePointer?
+        guard sqlite3_prepare_v2(handle, "PRAGMA table_info(\(table));", -1, &stmt, nil) == SQLITE_OK,
+            let stmt
+        else {
+            return false
+        }
+        defer { sqlite3_finalize(stmt) }
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if columnText(at: 1, in: stmt) == columnName {
+                return true
+            }
+        }
+        return false
     }
 
     private nonisolated static func readSnapshot(from handle: OpaquePointer) -> SessionSnapshot {
@@ -409,7 +459,7 @@ actor SQLiteSessionStore {
         var tabsByWorkspace: [UUID: [PersistedTabSnapshot]] = [:]
         var tabStmt: OpaquePointer?
         let tabSQL = """
-            SELECT id, workspace_id, name, kind, initial_command, last_cwd, sort_order
+            SELECT id, workspace_id, name, kind, initial_command, icon_symbol, last_cwd, sort_order
             FROM tabs
             ORDER BY sort_order ASC;
             """
@@ -427,13 +477,15 @@ actor SQLiteSessionStore {
                 }
                 let kind = TerminalTab.Kind(rawValue: kindRaw) ?? .shell
                 let initialCommand = columnText(at: 4, in: tabStmt)
-                let lastCWD = columnText(at: 5, in: tabStmt)
-                let sortOrder = Int(sqlite3_column_int(tabStmt, 6))
+                let iconSymbol = columnText(at: 5, in: tabStmt)
+                let lastCWD = columnText(at: 6, in: tabStmt)
+                let sortOrder = Int(sqlite3_column_int(tabStmt, 7))
                 let tab = PersistedTabSnapshot(
                     id: id,
                     name: name,
                     kind: kind,
                     initialCommand: initialCommand,
+                    iconSymbol: iconSymbol,
                     lastWorkingDirectory: lastCWD,
                     sortOrder: sortOrder
                 )

@@ -265,6 +265,46 @@ struct ConchConfigTests {
             ]
         )
     }
+
+    @Test func parsesSerializesAndResolvesPresetTabIcons() {
+        let toml = """
+            font_family = "SF Mono"
+
+            [[presets.default.tabs]]
+            name = "Agent"
+            kind = "agent"
+            cmd = "antigravity"
+            icon = "wand.and.stars"
+
+            [[presets.default.tabs]]
+            name = "Server"
+            kind = "server"
+            cmd = "pnpm dev"
+
+            [[presets.ops.tabs]]
+            name = "Logs"
+            kind = "shell"
+            icon = "doc.text.magnifyingglass"
+            """
+        let parsed = ConchConfig.parse(toml)
+        #expect(parsed.presets["default"]?[0].icon == "wand.and.stars")
+        #expect(parsed.presets["default"]?[1].icon == nil)
+        #expect(parsed.presets["ops"]?[0].icon == "doc.text.magnifyingglass")
+
+        let serialized = parsed.serializedTOML()
+        #expect(serialized.contains("icon = \"wand.and.stars\""))
+        #expect(serialized.contains("icon = \"doc.text.magnifyingglass\""))
+        #expect(ConchConfig.parse(serialized) == parsed)
+
+        // Preset match (case-insensitive, trimmed) prefers explicit icon then kind symbol.
+        #expect(parsed.resolvedTabIconSymbol(forTabName: "  agent ") == "wand.and.stars")
+        #expect(parsed.resolvedTabIconSymbol(forTabName: "SERVER") == "server.rack")
+        #expect(parsed.resolvedTabIconSymbol(forTabName: "logs") == "doc.text.magnifyingglass")
+        // Built-in kind fallback when not listed in presets.
+        #expect(parsed.resolvedTabIconSymbol(forTabName: "shell") == "terminal")
+        // Arbitrary custom name returns nil.
+        #expect(parsed.resolvedTabIconSymbol(forTabName: "Scratchpad") == nil)
+    }
 }
 
 struct WorkspaceRecipeTests {

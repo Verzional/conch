@@ -54,6 +54,31 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         return nil
     }
 
+    func resolvedTabIconSymbol(forTabName name: String) -> String? {
+        let target = name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !target.isEmpty else { return nil }
+
+        var orderedPresetNames: [String] = []
+        if presets["default"] != nil {
+            orderedPresetNames.append("default")
+        }
+        orderedPresetNames.append(contentsOf: presets.keys.filter { $0 != "default" }.sorted())
+
+        for presetName in orderedPresetNames {
+            guard let recipes = presets[presetName] else { continue }
+            if let matched = recipes.first(where: {
+                $0.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() == target
+            }) {
+                return matched.icon ?? matched.kind.symbolName
+            }
+        }
+
+        if let kind = TerminalTab.Kind(rawValue: target) {
+            return kind.symbolName
+        }
+        return nil
+    }
+
     static var defaultURL: URL {
         FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent(".config/conch/config.toml")
@@ -112,6 +137,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                 case "name": currentTab?.name = value
                 case "kind": currentTab?.kind = value
                 case "cmd": currentTab?.cmd = value
+                case "icon": currentTab?.icon = value
                 default: continue
                 }
                 continue
@@ -179,6 +205,9 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                     if let cmd = tab.cmd, !cmd.isEmpty {
                         output += "cmd = \(TOMLLite.quote(cmd))\n"
                     }
+                    if let icon = tab.icon, !icon.isEmpty {
+                        output += "icon = \(TOMLLite.quote(icon))\n"
+                    }
                 }
             }
         }
@@ -205,11 +234,13 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         var name: String?
         var kind: String?
         var cmd: String?
+        var icon: String?
 
         func resolved() -> TabRecipe? {
             let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             let trimmedCmd = cmd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if name == nil && kind == nil && cmd == nil { return nil }
+            let trimmedIcon = icon?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if name == nil && kind == nil && cmd == nil && icon == nil { return nil }
 
             let resolvedKind =
                 kind.flatMap { TerminalTab.Kind(rawValue: $0.lowercased()) } ?? .shell
@@ -218,7 +249,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             return TabRecipe(
                 name: resolvedName,
                 kind: resolvedKind,
-                cmd: trimmedCmd.isEmpty ? nil : trimmedCmd
+                cmd: trimmedCmd.isEmpty ? nil : trimmedCmd,
+                icon: trimmedIcon.isEmpty ? nil : trimmedIcon
             )
         }
 
@@ -281,6 +313,14 @@ nonisolated struct TabRecipe: Equatable, Sendable {
     let name: String
     let kind: TerminalTab.Kind
     let cmd: String?
+    let icon: String?
+
+    init(name: String, kind: TerminalTab.Kind, cmd: String?, icon: String? = nil) {
+        self.name = name
+        self.kind = kind
+        self.cmd = cmd
+        self.icon = icon
+    }
 }
 
 nonisolated struct WorkspaceRecipe: Equatable, Sendable {
