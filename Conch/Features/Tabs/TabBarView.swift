@@ -85,50 +85,55 @@ struct TabBarView: View {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let workspace = appState.activeWorkspace {
-                GeometryReader { proxy in
-                    TabStrip(
-                        workspace: workspace,
-                        availableWidth: proxy.size.width,
-                        onAddTab: { appState.addTab(to: workspace) },
-                        onSelectTab: { tabID in appState.selectTab(id: tabID, in: workspace) },
-                        onCloseTab: { tabID in appState.closeTab(id: tabID, in: workspace) },
-                        onMoveTab: { sourceIndex, destinationIndex in
-                            appState.moveTab(
-                                from: sourceIndex,
-                                to: destinationIndex,
-                                in: workspace
-                            )
-                        },
-                        onRenameTab: { tabID, newName in
-                            appState.renameTab(id: tabID, to: newName, in: workspace)
-                        }
-                    )
-                    .id(workspace.id)
-                    .frame(
-                        width: proxy.size.width, height: proxy.size.height, alignment: .leading)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        HStack(spacing: 0) {
+            Color.clear
+                .frame(width: leadingPadding, height: 1)
+                .allowsHitTesting(false)
+                .animation(reduceMotion ? nil : ConchTheme.sidebarAnimation, value: isFullScreen)
 
-                if workspace.unstagedFileCount > 0 {
-                    DiffCountPill(
-                        count: workspace.unstagedFileCount,
-                        isActive: appState.isUnstagedPopoverOpen
-                    ) {
-                        appState.toggleUnstagedPopover()
+            HStack(spacing: 8) {
+                if let workspace = appState.activeWorkspace {
+                    GeometryReader { proxy in
+                        TabStrip(
+                            workspace: workspace,
+                            availableWidth: proxy.size.width,
+                            onAddTab: { appState.addTab(to: workspace) },
+                            onSelectTab: { tabID in appState.selectTab(id: tabID, in: workspace) },
+                            onCloseTab: { tabID in appState.closeTab(id: tabID, in: workspace) },
+                            onMoveTab: { sourceIndex, destinationIndex in
+                                appState.moveTab(
+                                    from: sourceIndex,
+                                    to: destinationIndex,
+                                    in: workspace
+                                )
+                            },
+                            onRenameTab: { tabID, newName in
+                                appState.renameTab(id: tabID, to: newName, in: workspace)
+                            }
+                        )
+                        .id(workspace.id)
+                        .frame(
+                            width: proxy.size.width, height: proxy.size.height, alignment: .leading)
                     }
-                }
-            } else {
-                TitlebarDragRegion()
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+
+                    if workspace.unstagedFileCount > 0 {
+                        DiffCountPill(
+                            count: workspace.unstagedFileCount,
+                            isActive: appState.isUnstagedPopoverOpen
+                        ) {
+                            appState.toggleUnstagedPopover()
+                        }
+                    }
+                } else {
+                    TitlebarDragRegion()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
             }
+            .padding(.trailing, 10)
         }
-        .padding(.leading, leadingPadding)
-        .padding(.trailing, 10)
         .frame(height: ConchTheme.headerHeight)
         .background(palette.canvas)
-        .animation(reduceMotion ? nil : ConchTheme.sidebarAnimation, value: leadingPadding)
     }
 }
 

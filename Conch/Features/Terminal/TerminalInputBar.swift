@@ -688,9 +688,9 @@ struct TerminalInputBar: View {
             .background(palette.sidebar)
         }
         .opacity(bridge.isVisible ? 1 : 0)
+        .animation(nil, value: bridge.isVisible)
         .allowsHitTesting(bridge.isVisible)
         .accessibilityHidden(!bridge.isVisible)
-        .transaction { $0.animation = nil }
         .contentShape(Rectangle())
         .onTapGesture {
             guard bridge.isVisible else { return }
@@ -1042,18 +1042,44 @@ private struct TerminalCommandEditor: NSViewRepresentable {
             let currentFont = parent.font
             let currentWidth = textView.bounds.width
 
+            let lineHeight = ceil(
+                currentFont.ascender - currentFont.descender + currentFont.leading
+            )
+
+            // Fast-path empty draft: always 1 line, zero NSLayoutManager work during width animations.
+            if currentText.isEmpty {
+                lastMeasuredText = ""
+                lastMeasuredFont = currentFont
+                lastMeasuredWidth = currentWidth
+                guard abs(lineHeight - lastReportedHeight) > 0.5 else { return }
+                lastReportedHeight = lineHeight
+                DispatchQueue.main.async { [weak self] in
+                    self?.parent.onContentHeightChange(lineHeight)
+                }
+                return
+            }
+
             let textUnchanged = (lastMeasuredText == currentText)
             let fontUnchanged = (lastMeasuredFont == currentFont)
             let widthUnchanged = abs(lastMeasuredWidth - currentWidth) <= 0.5
             guard !(textUnchanged && fontUnchanged && widthUnchanged) else { return }
 
+            // Fast-path width-only changes on single-line text that cannot wrap.
+            if textUnchanged && fontUnchanged && !currentText.contains("\n"),
+                lastReportedHeight <= lineHeight + 0.5
+            {
+                let maxCharAdvance = max(currentFont.maximumAdvancement.width, currentFont.pointSize)
+                let conservativeWidth = CGFloat(currentText.count) * maxCharAdvance
+                if currentWidth >= lastMeasuredWidth || conservativeWidth < currentWidth - 4 {
+                    lastMeasuredWidth = currentWidth
+                    return
+                }
+            }
+
             lastMeasuredText = currentText
             lastMeasuredFont = currentFont
             lastMeasuredWidth = currentWidth
 
-            let lineHeight = ceil(
-                currentFont.ascender - currentFont.descender + currentFont.leading
-            )
             let measured: CGFloat
             if currentWidth > 0.5,
                 let layoutManager = textView.layoutManager,
@@ -1106,6 +1132,7 @@ private final class CommandInputTextView: NSTextView {
     private var focusRequestGeneration: Int = 0
     private var failedFocusAttemptGeneration: Int = -1
     private var hasPendingFocusRequest = false
+    private var hasPendingLayoutNotification = false
     var isAutocompleteVisibleProvider: (() -> Bool)?
     var onSubmit: (() -> Void)?
     var onTab: (() -> Void)?
@@ -1199,9 +1226,12 @@ private final class CommandInputTextView: NSTextView {
         super.setFrameSize(newSize)
         NSAnimationContext.endGrouping()
         CATransaction.commit()
-        if widthChanged {
+        if widthChanged && !string.isEmpty && !hasPendingLayoutNotification {
+            hasPendingLayoutNotification = true
             DispatchQueue.main.async { [weak self] in
-                self?.onLayoutChange?()
+                guard let self else { return }
+                self.hasPendingLayoutNotification = false
+                self.onLayoutChange?()
             }
         }
     }

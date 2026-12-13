@@ -95,7 +95,7 @@ struct ContentView: View {
             .offset(x: toggleLeadingOffset)
             .animation(
                 reduceMotion ? nil : ConchTheme.sidebarAnimation,
-                value: toggleLeadingOffset
+                value: isFullScreen
             )
         }
     }
