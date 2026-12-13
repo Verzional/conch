@@ -24,6 +24,14 @@ nonisolated enum WorkspaceWatcherFilter {
         ".svelte-kit",
         "__pycache__",
         ".venv",
+        "Library",
+        ".Trash",
+        ".cache",
+        ".local",
+        "Applications",
+        "Movies",
+        "Music",
+        "Pictures",
     ]
 
     private static let allowedGitTopLevelFiles: Set<String> = [
@@ -682,26 +690,20 @@ actor WorkspaceWatcher {
             }
 
             let workspaceID = item.id
-            let streamHandle = FSEventStreamHandle(
-                workspaceID: workspaceID,
-                rootURL: standardized,
-                eventQueue: eventQueue
-            ) { [weak self] changedID in
-                Task {
-                    await self?.handleFSEvent(workspaceID: changedID)
-                }
-            }
-
             entries[workspaceID] = WatchedEntry(
                 id: workspaceID,
                 rootURL: standardized,
-                streamHandle: streamHandle
+                streamHandle: nil
             )
 
             Task {
                 await self.refreshWorkspace(id: workspaceID, forcePublish: true)
             }
         }
+    }
+
+    func hasActiveStream(for id: UUID) -> Bool {
+        entries[id]?.streamHandle != nil
     }
 
     /// Immediately stops and releases all `FSEvents` streams and pending debounce tasks.
@@ -752,6 +754,23 @@ actor WorkspaceWatcher {
             }
 
             latestSnapshot = snapshot
+            if snapshot.branch != nil {
+                if refreshed.streamHandle == nil {
+                    let workspaceID = refreshed.id
+                    refreshed.streamHandle = FSEventStreamHandle(
+                        workspaceID: workspaceID,
+                        rootURL: refreshed.rootURL,
+                        eventQueue: eventQueue
+                    ) { [weak self] changedID in
+                        Task {
+                            await self?.handleFSEvent(workspaceID: changedID)
+                        }
+                    }
+                }
+            } else if let stream = refreshed.streamHandle {
+                stream.stop()
+                refreshed.streamHandle = nil
+            }
             if shouldForcePublish || refreshed.lastSnapshot != snapshot {
                 refreshed.lastSnapshot = snapshot
                 onSnapshot?(id, snapshot)

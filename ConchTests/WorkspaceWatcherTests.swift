@@ -60,6 +60,16 @@ struct WorkspaceWatcherTests {
         #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.DS_Store", workspaceRoot: root))
         #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/src/.DS_Store", workspaceRoot: root))
 
+        // Ignored home-directory system/cache trees.
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Library/Application Support/Conch/conch.sqlite-wal", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.Trash/deleted.txt", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.cache/pip/http", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.local/share/state.db", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Applications/Conch.app", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Movies/clip.mov", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Music/track.mp3", workspaceRoot: root))
+        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Pictures/shot.png", workspaceRoot: root))
+
         // Ignored .git internals and lockfiles.
         #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git", workspaceRoot: root))
         #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/objects/ab/1234", workspaceRoot: root))
@@ -420,5 +430,50 @@ struct WorkspaceWatcherTests {
         #expect(appState.isUnstagedPopoverOpen)
         appState.activeWorkspaceID = ws2.id
         #expect(!appState.isUnstagedPopoverOpen)
+    }
+
+    @Test func watcherSkipsFSEventStreamForNonGitWorkspacesAndEnablesForGitRepos() async throws {
+        let nonGitDir = try makeTempDirectory(prefix: "conch-nongit")
+        let gitDir = try makeTempDirectory(prefix: "conch-git")
+        defer {
+            try? FileManager.default.removeItem(at: nonGitDir)
+            try? FileManager.default.removeItem(at: gitDir)
+        }
+
+        try runGit(["init", "-b", "main"], in: gitDir)
+        try "hello\n".write(
+            to: gitDir.appendingPathComponent("README.md"),
+            atomically: true,
+            encoding: .utf8
+        )
+        try runGit(["add", "README.md"], in: gitDir)
+        try runGit(["commit", "-m", "initial"], in: gitDir)
+
+        let nonGitID = UUID()
+        let gitID = UUID()
+        let (stream, continuation) = AsyncStream<(UUID, WorkspaceGitSnapshot)>.makeStream()
+        let watcher = WorkspaceWatcher { id, snapshot in
+            continuation.yield((id, snapshot))
+        }
+        await watcher.syncWorkspaces([
+            (id: nonGitID, rootURL: nonGitDir),
+            (id: gitID, rootURL: gitDir),
+        ])
+
+        var published: [UUID: WorkspaceGitSnapshot] = [:]
+        for await (id, snapshot) in stream {
+            published[id] = snapshot
+            if published.count == 2 {
+                break
+            }
+        }
+        continuation.finish()
+
+        #expect(published[nonGitID] == .nonGit)
+        #expect(published[gitID]?.branch == "main")
+        #expect(!(await watcher.hasActiveStream(for: nonGitID)))
+        #expect(await watcher.hasActiveStream(for: gitID))
+
+        await watcher.stopAll()
     }
 }
