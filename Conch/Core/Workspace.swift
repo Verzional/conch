@@ -113,6 +113,17 @@ final class Workspace: Identifiable {
         activeTabID = tabs[index].id
     }
 
+    func selectTab(offset: Int) {
+        guard tabs.count > 1,
+            let currentID = activeTab?.id,
+            let currentIndex = tabs.firstIndex(where: { $0.id == currentID })
+        else {
+            return
+        }
+        let nextIndex = ((currentIndex + offset) % tabs.count + tabs.count) % tabs.count
+        activeTabID = tabs[nextIndex].id
+    }
+
     @discardableResult
     func moveTab(fromID sourceID: UUID, toID destinationID: UUID) -> Bool {
         guard sourceID != destinationID,

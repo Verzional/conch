@@ -1,9 +1,11 @@
+import AppKit
 import SwiftUI
 
 @MainActor
 struct ContentView: View {
     let appState: AppState
     @State private var isFullScreen = false
+    @State private var isPresentingFolderPicker = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private var sidebarDrawerWidth: CGFloat {
@@ -14,7 +16,7 @@ struct ContentView: View {
         if appState.isSidebarVisible {
             return ConchTheme.sidebarWidth - 14 - 24
         }
-        return isFullScreen ? 10 : 80
+        return isFullScreen ? 10 : 78
     }
 
     private var palette: ConchPalette {
@@ -49,6 +51,10 @@ struct ContentView: View {
             WindowBackgroundSync(
                 backgroundColor: TerminalConfigAdapter.backgroundNSColor(for: appState.config))
         )
+        .onChange(of: appState.addWorkspacePickerRequestID) { _, requestID in
+            guard requestID != nil else { return }
+            presentAddWorkspaceFolderPicker()
+        }
         .environment(\.conchPalette, palette)
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 780, minHeight: 500)
@@ -76,7 +82,7 @@ struct ContentView: View {
             }
         }
         .overlay(alignment: .topLeading) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 IconButton(
                     symbol: "sidebar.left",
                     help: appState.isSidebarVisible ? "Hide Sidebar (⌘B)" : "Show Sidebar (⌘B)"
@@ -97,6 +103,34 @@ struct ContentView: View {
                 reduceMotion ? nil : ConchTheme.sidebarAnimation,
                 value: isFullScreen
             )
+        }
+    }
+
+    private func presentAddWorkspaceFolderPicker() {
+        guard !isPresentingFolderPicker else { return }
+        isPresentingFolderPicker = true
+
+        DispatchQueue.main.async {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.canCreateDirectories = true
+            panel.prompt = "Add Workspace"
+
+            let handleCompletion: (NSApplication.ModalResponse) -> Void = { response in
+                isPresentingFolderPicker = false
+                guard response == .OK, let url = panel.url else { return }
+                DispatchQueue.main.async {
+                    appState.addWorkspace(url: url)
+                }
+            }
+
+            if let targetWindow = NSApp.keyWindow ?? NSApp.mainWindow {
+                panel.beginSheetModal(for: targetWindow, completionHandler: handleCompletion)
+            } else {
+                panel.begin(completionHandler: handleCompletion)
+            }
         }
     }
 }

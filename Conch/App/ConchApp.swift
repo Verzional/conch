@@ -99,6 +99,11 @@ struct ConchApp: App {
             }
 
             CommandMenu("Workspaces") {
+                Button("Add Workspace…") { appState.requestAddWorkspacePicker() }
+                    .keyboardShortcut("o", modifiers: .command)
+
+                Divider()
+
                 Button("Quick Switcher...") { appState.toggleQuickSwitcher() }
                     .keyboardShortcut("k", modifiers: .command)
 
@@ -107,30 +112,34 @@ struct ConchApp: App {
 
                 Divider()
 
+                Button("Previous Workspace") { appState.selectWorkspace(offset: -1) }
+                    .keyboardShortcut(.upArrow, modifiers: [.control, .shift])
+
+                Button("Next Workspace") { appState.selectWorkspace(offset: 1) }
+                    .keyboardShortcut(.downArrow, modifiers: [.control, .shift])
+
+                Divider()
+
                 ForEach(1...9, id: \.self) { index in
                     Button("Select Workspace \(index)") {
                         appState.selectWorkspace(at: index)
                     }
                     .keyboardShortcut(
-                        KeyEquivalent(Character("\(index)")), modifiers: [.command, .option]
+                        KeyEquivalent(Character("\(index)")), modifiers: [.control, .shift]
                     )
                 }
             }
 
             CommandMenu("Tabs") {
-                Button("Move Tab Left") {
-                    withAnimation(ConchTheme.tabAnimation) {
-                        appState.moveActiveTabInActiveWorkspace(offset: -1)
-                    }
+                Button("Previous Tab") {
+                    appState.selectTabInActiveWorkspace(offset: -1)
                 }
-                .keyboardShortcut(.leftArrow, modifiers: [.command, .shift])
+                .keyboardShortcut(.leftArrow, modifiers: [.control, .shift])
 
-                Button("Move Tab Right") {
-                    withAnimation(ConchTheme.tabAnimation) {
-                        appState.moveActiveTabInActiveWorkspace(offset: 1)
-                    }
+                Button("Next Tab") {
+                    appState.selectTabInActiveWorkspace(offset: 1)
                 }
-                .keyboardShortcut(.rightArrow, modifiers: [.command, .shift])
+                .keyboardShortcut(.rightArrow, modifiers: [.control, .shift])
 
                 Divider()
 

@@ -63,6 +63,38 @@ struct AppStateWorkspaceTests {
         #expect(workspace.activeTab?.id == second.id)
     }
 
+    @Test func selectTabOffsetWrapsInBothDirections() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let (state, defaults, suite) = makeAppState(root: root)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        let workspace = state.addWorkspace(url: root)
+        let first = try #require(workspace.tabs.first)
+
+        // No-op when only 1 tab exists.
+        state.selectTabInActiveWorkspace(offset: 1)
+        state.selectTabInActiveWorkspace(offset: -1)
+        #expect(workspace.activeTab?.id == first.id)
+
+        let second = state.addTab(to: workspace)
+        let third = state.addTab(to: workspace)
+        #expect(workspace.activeTab?.id == third.id)
+
+        // Wrap forward from last tab to first tab.
+        state.selectTabInActiveWorkspace(offset: 1)
+        #expect(workspace.activeTab?.id == first.id)
+
+        // Wrap backward from first tab to last tab.
+        state.selectTabInActiveWorkspace(offset: -1)
+        #expect(workspace.activeTab?.id == third.id)
+
+        // Step backward to middle tab.
+        state.selectTabInActiveWorkspace(offset: -1)
+        #expect(workspace.activeTab?.id == second.id)
+    }
+
     @Test func newWorkspaceAlwaysStartsWithSingleShellAndSpawnPresetAddsConfiguredTabs() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }

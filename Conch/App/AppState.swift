@@ -65,6 +65,7 @@ final class AppState {
         }
     }
     var blockCopyRequest: BlockCopyRequest?
+    var addWorkspacePickerRequestID: UUID?
     var config: ConchConfig
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
@@ -232,6 +233,10 @@ final class AppState {
         blockCopyRequest = BlockCopyRequest(id: UUID(), mode: mode)
     }
 
+    func requestAddWorkspacePicker() {
+        addWorkspacePickerRequestID = UUID()
+    }
+
     @discardableResult
     func addTab(
         to workspace: Workspace,
@@ -393,6 +398,15 @@ final class AppState {
         let index = oneBasedIndex - 1
         guard workspace.tabs.indices.contains(index) else { return }
         selectTab(id: workspace.tabs[index].id, in: workspace)
+    }
+
+    func selectTabInActiveWorkspace(offset: Int) {
+        guard let workspace = activeWorkspace, workspace.tabs.count > 1 else { return }
+        let previousTabID = workspace.activeTabID
+        workspace.selectTab(offset: offset)
+        if workspace.activeTabID != previousTabID {
+            schedulePersistSession()
+        }
     }
 
     func makeSessionSnapshot() -> SessionSnapshot {

@@ -6,13 +6,15 @@ import QuartzCore
 /// Pure classification of key chords that Conch's menu bar owns and the terminal must not swallow.
 nonisolated enum TerminalHostShortcuts {
     private static let commandCharacters: Set<String> = [
-        "t", "w", "k", "b", ",", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+        "t", "w", "k", "b", "o", ",", "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
     private static let digitCharacters: Set<String> = [
         "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
-    /// Hardware key codes for ANSI digits 1–9 (fallback when Option translates characters to ¡™£¢∞§¶•ª.)
+    /// Hardware key codes for ANSI digits 1–9 (fallback when Shift translates characters to !@#$%^&*().)
     private static let digitKeyCodes: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25]
+    /// Hardware key codes for Left, Right, Down, and Up arrows.
+    private static let arrowKeyCodes: Set<UInt16> = [123, 124, 125, 126]
 
     static func isHostShortcut(
         charactersIgnoringModifiers: String?,
@@ -26,10 +28,12 @@ nonisolated enum TerminalHostShortcuts {
         switch mods {
         case [.command]:
             return commandCharacters.contains(chars)
-        case [.command, .option]:
-            return digitCharacters.contains(chars) || digitKeyCodes.contains(keyCode)
         case [.command, .shift]:
-            return chars == "d" || chars == "c" || keyCode == 123 || keyCode == 124
+            return chars == "d" || chars == "c"
+        case [.control, .shift]:
+            return digitCharacters.contains(chars)
+                || digitKeyCodes.contains(keyCode)
+                || arrowKeyCodes.contains(keyCode)
         default:
             return false
         }

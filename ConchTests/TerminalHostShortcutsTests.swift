@@ -12,7 +12,7 @@ struct TerminalHostShortcutsTests {
     }
 
     @Test func commandChordsAreHostShortcuts() {
-        for key in ["t", "w", "k", "b", ","] {
+        for key in ["t", "w", "k", "b", "o", ","] {
             #expect(isHost(key, [.command]), "⌘\(key)")
         }
         for digit in 1...9 {
@@ -27,18 +27,29 @@ struct TerminalHostShortcutsTests {
         #expect(isHost("C", [.command, .shift]))
     }
 
-    @Test func workspaceNumberChordsAreHostShortcuts() {
+    @Test func controlShiftWorkspaceAndTabChordsAreHostShortcuts() {
         for digit in 1...9 {
-            #expect(isHost("\(digit)", [.command, .option]), "⌘⌥\(digit)")
+            #expect(isHost("\(digit)", [.control, .shift]), "⌃⇧\(digit)")
         }
-        // Option-translated symbols with ANSI digit key codes (e.g. ¡ with keyCode 18 for 1)
-        #expect(isHost("¡", keyCode: 18, [.command, .option]))
-        #expect(isHost("™", keyCode: 19, [.command, .option]))
+        // Shift-translated digit symbols with ANSI digit key codes (e.g. ! with keyCode 18 for 1)
+        let shiftedPairs: [(String, UInt16)] = [
+            ("!", 18), ("@", 19), ("#", 20), ("$", 21), ("%", 23),
+            ("^", 22), ("&", 26), ("*", 28), ("(", 25),
+        ]
+        for (symbol, code) in shiftedPairs {
+            #expect(isHost(symbol, keyCode: code, [.control, .shift]), "⌃⇧\(symbol)")
+        }
+        // ⌃⇧← / ⌃⇧→ / ⌃⇧↓ / ⌃⇧↑
+        for arrowKeyCode: UInt16 in [123, 124, 125, 126] {
+            #expect(isHost("", keyCode: arrowKeyCode, [.control, .shift]))
+        }
     }
 
     @Test func capsLockDoesNotBreakHostShortcuts() {
         #expect(isHost("t", [.command, .capsLock]))
+        #expect(isHost("o", [.command, .capsLock]))
         #expect(isHost("D", [.command, .shift, .capsLock]))
+        #expect(isHost("", keyCode: 123, [.control, .shift, .capsLock]))
     }
 
     @Test func terminalOwnedChordsAreNotHostShortcuts() {
@@ -53,8 +64,12 @@ struct TerminalHostShortcutsTests {
         #expect(!isHost("", keyCode: 126, []))
         #expect(!isHost("", keyCode: 126, [.option]))
         #expect(!isHost("t", [.command, .option]))
+        #expect(!isHost("1", [.command, .option]))
+        #expect(!isHost("¡", keyCode: 18, [.command, .option]))
         #expect(!isHost("1", [.command, .shift]))
         #expect(!isHost("!", keyCode: 18, [.command, .shift]))
+        #expect(!isHost("", keyCode: 123, [.command, .shift]))
+        #expect(!isHost("", keyCode: 124, [.command, .shift]))
     }
 
     @Test func missingCharactersAreNotHostShortcuts() {
