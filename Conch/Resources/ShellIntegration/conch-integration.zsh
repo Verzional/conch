@@ -140,12 +140,15 @@ _conch_preexec() {
 
   # If the shell was still at its initial (or post-clear) anchor, force bottom row
   # right before printing the first command header so launch-time resizes never strand it.
+  # Otherwise emit a single blank separator line above the next command header.
   if (( _CONCH_AT_INITIAL_ANCHOR )); then
     _CONCH_AT_INITIAL_ANCHOR=0
     builtin printf '\e[999;1H'
+  else
+    builtin printf '\n'
   fi
 
-  builtin printf '\e[2m❯\e[0m %s\n\e[?25h' "$_conch_cmd"
+  builtin printf '\e[2m❯\e[0m \e[1m%s\e[0m\n\e[?25h' "$_conch_cmd"
 
   if (( ! ${+_ghostty_integration_loaded} )); then
     _conch_fallback_command_ran=1

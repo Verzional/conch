@@ -293,6 +293,53 @@ struct TerminalBlockExtractorTests {
         )
     }
 
+    @Test func blankSeparatorLineBetweenConchBlocksDoesNotLeakIntoOutputOrEndRow() {
+        let lines = [
+            "❯ pwd",
+            "/repo/conch",
+            "",
+            "❯ ls -1",
+            "AGENTS.md",
+            "README.md",
+            "",
+            "❯ touch empty.txt",
+        ]
+
+        let blocks = TerminalBlockExtractor.extractBlocks(fromViewportLines: lines)
+        #expect(
+            blocks == [
+                IndexedCommandBlock(
+                    command: "pwd",
+                    output: "/repo/conch",
+                    promptStartRow: 0,
+                    commandRow: 0,
+                    endRow: 1,
+                    isTruncatedAtTop: false
+                ),
+                IndexedCommandBlock(
+                    command: "ls -1",
+                    output: "AGENTS.md\nREADME.md",
+                    promptStartRow: 3,
+                    commandRow: 3,
+                    endRow: 5,
+                    isTruncatedAtTop: false
+                ),
+                IndexedCommandBlock(
+                    command: "touch empty.txt",
+                    output: "",
+                    promptStartRow: 7,
+                    commandRow: 7,
+                    endRow: 7,
+                    isTruncatedAtTop: false
+                ),
+            ]
+        )
+        #expect(!blocks[0].output.hasSuffix("\n"))
+        #expect(!blocks[1].output.hasSuffix("\n"))
+        #expect(TerminalBlockExtractor.block(atViewportRow: 2, in: blocks) == nil)
+        #expect(TerminalBlockExtractor.block(atViewportRow: 6, in: blocks) == nil)
+    }
+
     @Test func extractsBottomAnchoredBlocksWithManyLeadingBlankRowsAndExactViewportIndices() {
         let leadingBlanks = Array(repeating: "", count: 22)
         let lines =
