@@ -30,12 +30,12 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     var onWillTerminate: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        ProcessLimits.raiseFileDescriptorLimit()
         NSWindow.allowsAutomaticWindowTabbing = false
     }
 
     func applicationWillTerminate(_ notification: Notification) {
         onWillTerminate?()
+        ConchShellIntegration.cleanupStagedScrollbacks()
         TerminalFileStaging.removeAllFiles()
     }
 }

@@ -161,8 +161,7 @@ final class TerminalInteractionController {
 
     func copyLatestBlock(mode: BlockCopyMode) -> String? {
         guard
-            let transcript = captureText(action: "write_scrollback_file:open")
-                ?? captureText(action: "write_screen_file:open"),
+            let transcript = captureCombinedPlainTranscript(),
             let block = TerminalBlockExtractor.extractLatestBlock(from: transcript)
         else {
             return nil
@@ -178,9 +177,9 @@ final class TerminalInteractionController {
 
         let resolved: IndexedCommandBlock
         if mayBeClipped,
-            let scrollback = captureText(action: "write_scrollback_file:open")
+            let transcript = captureCombinedPlainTranscript()
         {
-            let fullBlocks = TerminalBlockExtractor.extractBlocks(from: scrollback)
+            let fullBlocks = TerminalBlockExtractor.extractBlocks(from: transcript)
             resolved = TerminalBlockExtractor.matchFullBlock(for: target, in: fullBlocks) ?? target
         } else {
             resolved = target
@@ -206,23 +205,36 @@ final class TerminalInteractionController {
             captureText(action: "write_screen_file:open,vt")
             ?? captureText(action: "write_screen_file:open")
 
-        guard scrollback != nil || screen != nil else {
+        guard let combined = Self.joinTranscript(scrollback: scrollback, screen: screen) else {
             return .skipped
         }
 
-        let combined: String
+        return .captured(TerminalScrollbackCodec.sanitizeForPersistence(combined))
+    }
+
+    private func captureCombinedPlainTranscript() -> String? {
+        let scrollback = captureText(action: "write_scrollback_file:open")
+        let screen = captureText(action: "write_screen_file:open")
+        guard let combined = Self.joinTranscript(scrollback: scrollback, screen: screen),
+            !combined.isEmpty
+        else {
+            return nil
+        }
+        return combined
+    }
+
+    nonisolated static func joinTranscript(scrollback: String?, screen: String?) -> String? {
+        guard scrollback != nil || screen != nil else { return nil }
         switch (scrollback, screen) {
         case (let sb?, let sc?) where !sb.isEmpty && !sc.isEmpty:
-            combined = sb.hasSuffix("\n") ? (sb + sc) : (sb + "\n" + sc)
+            return sb.hasSuffix("\n") ? (sb + sc) : (sb + "\n" + sc)
         case (let sb?, _) where !sb.isEmpty:
-            combined = sb
+            return sb
         case (_, let sc?) where !sc.isEmpty:
-            combined = sc
+            return sc
         default:
-            combined = ""
+            return ""
         }
-
-        return .captured(TerminalScrollbackCodec.sanitizeForPersistence(combined))
     }
 
     // MARK: - Passive Per-Block Hover

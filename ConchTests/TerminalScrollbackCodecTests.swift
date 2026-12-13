@@ -75,4 +75,57 @@ struct TerminalScrollbackCodecTests {
         )
         #expect(env["CONCH_RESTORE_SCROLLBACK_FILE"] == staged.path)
     }
+
+    @Test func cleanupStagedScrollbacksRemovesOnlyAnsiRestoreFiles() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-cleanup-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let ansiFile = try #require(
+            ConchShellIntegration.stageRestoredScrollback(
+                "hello\u{1B}[0m",
+                for: UUID(),
+                stagingDirectory: root
+            )
+        )
+        let unrelatedFile = root.appendingPathComponent("keep.txt")
+        try "keep".write(to: unrelatedFile, atomically: true, encoding: .utf8)
+
+        #expect(FileManager.default.fileExists(atPath: ansiFile.path))
+        ConchShellIntegration.cleanupStagedScrollbacks(stagingDirectory: root)
+
+        #expect(!FileManager.default.fileExists(atPath: ansiFile.path))
+        #expect(FileManager.default.fileExists(atPath: unrelatedFile.path))
+    }
+
+    @Test func joinTranscriptCombinesScrollbackAndScreenForClippedBlocks() throws {
+        let scrollback = "❯ long-cmd\nline-1\nline-2"
+        let screen = "line-3\nline-4"
+
+        let joined = try #require(
+            TerminalInteractionController.joinTranscript(scrollback: scrollback, screen: screen)
+        )
+        let fullBlocks = TerminalBlockExtractor.extractBlocks(from: joined)
+        let viewportBlocks = TerminalBlockExtractor.extractBlocks(from: screen)
+        #expect(viewportBlocks.isEmpty)
+
+        // Simulate a top-truncated viewport block (e.g., another prompt appeared below)
+        let viewportWithNext = "line-3\nline-4\n\n❯ pwd\n/tmp"
+        let combinedWithNext = try #require(
+            TerminalInteractionController.joinTranscript(
+                scrollback: scrollback, screen: viewportWithNext)
+        )
+        let allBlocks = TerminalBlockExtractor.extractBlocks(from: combinedWithNext)
+        let clippedViewportBlocks = TerminalBlockExtractor.extractBlocks(from: viewportWithNext)
+        let truncatedTarget = try #require(clippedViewportBlocks.first)
+        #expect(truncatedTarget.isTruncatedAtTop)
+
+        let matched = try #require(
+            TerminalBlockExtractor.matchFullBlock(for: truncatedTarget, in: allBlocks)
+        )
+        #expect(matched.command == "long-cmd")
+        #expect(matched.output == "line-1\nline-2\nline-3\nline-4")
+        #expect(fullBlocks.first?.output == "line-1\nline-2\nline-3\nline-4")
+    }
 }

@@ -101,6 +101,14 @@ enum ConchShellIntegration {
         return env
     }
 
+    nonisolated static func defaultScrollbackRestoreDirectory(
+        fileManager: FileManager = .default
+    ) -> URL {
+        fileManager.temporaryDirectory
+            .appendingPathComponent("com.Verzional.Conch", isDirectory: true)
+            .appendingPathComponent("scrollback-restore", isDirectory: true)
+    }
+
     /// Stages a tab's persisted ANSI scrollback into a one-shot temp file consumed and deleted
     /// by `conch-integration.zsh` during initial shell boot.
     nonisolated static func stageRestoredScrollback(
@@ -111,10 +119,7 @@ enum ConchShellIntegration {
     ) -> URL? {
         guard !content.isEmpty else { return nil }
         let directory =
-            stagingDirectory
-            ?? fileManager.temporaryDirectory
-                .appendingPathComponent("com.Verzional.Conch", isDirectory: true)
-                .appendingPathComponent("scrollback-restore", isDirectory: true)
+            stagingDirectory ?? defaultScrollbackRestoreDirectory(fileManager: fileManager)
         do {
             try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
             let fileURL = directory.appendingPathComponent("\(tabID.uuidString).ansi", isDirectory: false)
@@ -122,6 +127,28 @@ enum ConchShellIntegration {
             return fileURL
         } catch {
             return nil
+        }
+    }
+
+    /// Removes any unconsumed `scrollback-restore/*.ansi` temp files (for example when Conch
+    /// terminates before an inactive restored tab finishes booting its shell).
+    nonisolated static func cleanupStagedScrollbacks(
+        stagingDirectory: URL? = nil,
+        fileManager: FileManager = .default
+    ) {
+        let directory =
+            stagingDirectory ?? defaultScrollbackRestoreDirectory(fileManager: fileManager)
+        guard
+            let entries = try? fileManager.contentsOfDirectory(
+                at: directory,
+                includingPropertiesForKeys: nil,
+                options: []
+            )
+        else {
+            return
+        }
+        for url in entries where url.pathExtension == "ansi" {
+            try? fileManager.removeItem(at: url)
         }
     }
 
