@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.4] - 2026-12-13
+
+### Fixed
+
+- **ui:** restore lockstep sidebar and input dock sliding without layout churn
+- **ui:** guard ProMotion native Full Screen against Direct Scanout stutter
+- **workspaces:** ignore home system folders and skip FSEvents on non-Git workspaces
+- **terminal:** reuse persistent input bar and eliminate ViewBridge animation fences
+- **workspaces:** present folder picker as async sheet and guard modal focus
+
 ## [1.0.3] - 2026-12-13
 
 ### Added
