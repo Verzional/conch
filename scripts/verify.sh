@@ -45,7 +45,7 @@ run_xcodebuild() {
   fi
 }
 
-COMMON=(-project Conch.xcodeproj -scheme Conch -destination 'platform=macOS')
+COMMON=(-project Conch.xcodeproj -scheme Conch -destination 'platform=macOS' -derivedDataPath "$PROJECT_DIR/DerivedData/verify")
 
 if [ "$FULL_MODE" -eq 1 ]; then
   run_xcodebuild "${COMMON[@]}" -configuration Release build "${SIGNING_FLAGS[@]}"
