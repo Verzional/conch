@@ -1,4 +1,6 @@
 import AppKit
+import Observation
+import QuartzCore
 import SwiftUI
 
 /// Pure shell continuation detector for multi-line input (`\`, unbalanced quotes, and `<<EOF` heredocs).
@@ -198,6 +200,31 @@ nonisolated enum TerminalInputBarLayout {
             availablePaneHeight: availablePaneHeight
         )
         return max(safeLine, resolvedBar - verticalChrome)
+    }
+}
+
+/// Pure coordination rules for the single window-scoped persistent `TerminalInputBar`.
+nonisolated enum TerminalInputDockLayout {
+    static let restingReservedHeight: CGFloat = TerminalInputBarLayout.minBarHeight + 1
+
+    /// Returns the bottom space a `TerminalLeafView` reserves beneath `TerminalSurfaceView`.
+    /// Inactive idle tabs stay pinned at resting height so switching tabs triggers zero PTY `SIGWINCH`.
+    static func reservedBottomHeight(
+        shouldShowInputBar: Bool,
+        isActive: Bool,
+        activeBarHeight: CGFloat
+    ) -> CGFloat {
+        guard shouldShowInputBar else { return 0 }
+        if isActive {
+            return max(restingReservedHeight, activeBarHeight)
+        }
+        return restingReservedHeight
+    }
+
+    /// Plain-text `NSTextView` inherits `typingAttributes` across keystrokes; only re-apply
+    /// font/color/insertion-point styling when the configured font or palette color actually changes.
+    static func shouldReapplyStyling(fontChanged: Bool, colorChanged: Bool) -> Bool {
+        fontChanged || colorChanged
     }
 }
 
@@ -470,30 +497,73 @@ final class TerminalInputFocusProxy {
     }
 }
 
+/// Window-scoped coordination bridge backing strictly ONE persistent `TerminalInputBar` /
+/// `CommandInputTextView` per window so tab switches and command handoffs never destroy/recreate
+/// `NSTextView` or re-bootstrap `CursorUIViewService` remote views.
+@Observable
+@MainActor
+final class ActiveTerminalInputBridge {
+    var activeTabID: UUID?
+    var isVisible: Bool = false
+    var folderName: String = ""
+    var draft: String = ""
+    var isFocused: Bool = false
+    var isAutocompleteVisible: Bool = false
+    var barHeight: CGFloat = TerminalInputDockLayout.restingReservedHeight
+    var prefixWidth: CGFloat = 0
+
+    @ObservationIgnored
+    let focusProxy = TerminalInputFocusProxy()
+
+    @ObservationIgnored
+    var onDraftChange: ((String) -> Void)?
+    @ObservationIgnored
+    var onUserEdit: (() -> Void)?
+    @ObservationIgnored
+    var onSubmit: ((String) -> Void)?
+    @ObservationIgnored
+    var onForwardCtrlC: (() -> Void)?
+    @ObservationIgnored
+    var hasTerminalSelection: (() -> Bool)?
+    @ObservationIgnored
+    var onCopyTerminalSelection: (() -> Void)?
+    @ObservationIgnored
+    var onAutocompleteTab: (() -> Void)?
+    @ObservationIgnored
+    var onAutocompleteMoveUp: (() -> Void)?
+    @ObservationIgnored
+    var onAutocompleteMoveDown: (() -> Void)?
+    @ObservationIgnored
+    var onAutocompleteEnter: (() -> Bool)?
+    @ObservationIgnored
+    var onAutocompleteEscape: (() -> Bool)?
+    @ObservationIgnored
+    var onDismissAutocomplete: (() -> Void)?
+    @ObservationIgnored
+    var onHistoryUp: (() -> String?)?
+    @ObservationIgnored
+    var onHistoryDown: (() -> String?)?
+    @ObservationIgnored
+    var onResetHistoryNavigation: (() -> Void)?
+
+    func clearActiveOwnerIfNeeded(tabID: UUID) {
+        guard activeTabID == tabID else { return }
+        activeTabID = nil
+        isVisible = false
+        isFocused = false
+        isAutocompleteVisible = false
+    }
+}
+
 @MainActor
 struct TerminalInputBar: View {
-    let folderName: String
+    let bridge: ActiveTerminalInputBridge
     let config: ConchConfig
     let availablePaneHeight: CGFloat?
-    let focusProxy: TerminalInputFocusProxy
-    @Binding var draft: String
-    @Binding var history: CommandHistoryRing
-    @Binding var isFocused: Bool
-    let isAutocompleteVisible: Bool
-    let onSubmit: (String) -> Void
-    let onForwardCtrlC: () -> Void
-    let hasTerminalSelection: () -> Bool
-    let onCopyTerminalSelection: () -> Void
-    let onAutocompleteTab: () -> Void
-    let onAutocompleteMoveUp: () -> Void
-    let onAutocompleteMoveDown: () -> Void
-    let onAutocompleteEnter: () -> Bool
-    let onAutocompleteEscape: () -> Bool
-    let onDismissAutocomplete: () -> Void
-    let onPrefixWidthChange: (CGFloat) -> Void
 
     @State private var measuredContentHeight: CGFloat = 0
     @State private var lastReportedPrefixWidth: CGFloat = 0
+    @State private var lastReportedBarHeight: CGFloat = 0
     @Environment(\.conchPalette) private var palette
 
     private var resolvedNSFont: NSFont {
@@ -528,13 +598,36 @@ struct TerminalInputBar: View {
         )
     }
 
+    private var draftBinding: Binding<String> {
+        Binding(
+            get: { bridge.draft },
+            set: { newValue in
+                guard bridge.draft != newValue else { return }
+                bridge.draft = newValue
+                bridge.onDraftChange?(newValue)
+            }
+        )
+    }
+
+    private var focusBinding: Binding<Bool> {
+        Binding(
+            get: { bridge.isFocused },
+            set: { newValue in
+                if bridge.isFocused != newValue {
+                    bridge.isFocused = newValue
+                }
+            }
+        )
+    }
+
     var body: some View {
+        let totalBarHeight = barHeight + 1
         VStack(spacing: 0) {
             palette.hairline.frame(height: 1)
 
             HStack(alignment: .top, spacing: 8) {
                 HStack(alignment: .center, spacing: 6) {
-                    Text(folderName)
+                    Text(bridge.folderName)
                         .font(prefixFont)
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
@@ -560,31 +653,32 @@ struct TerminalInputBar: View {
                 )
 
                 TerminalCommandEditor(
-                    text: $draft,
+                    text: draftBinding,
                     font: resolvedNSFont,
                     textColor: palette.nsTextPrimary,
-                    focusProxy: focusProxy,
-                    isFocused: $isFocused,
-                    isAutocompleteVisible: isAutocompleteVisible,
+                    focusProxy: bridge.focusProxy,
+                    isVisible: bridge.isVisible,
+                    isFocused: focusBinding,
+                    isAutocompleteVisible: bridge.isAutocompleteVisible,
                     onContentHeightChange: { newHeight in
                         if abs(measuredContentHeight - newHeight) > 0.5 {
                             measuredContentHeight = newHeight
                         }
                     },
-                    onUserEdit: { history.resetNavigation() },
+                    onUserEdit: { bridge.onUserEdit?() },
                     onSubmit: submitCurrentDraft,
-                    onTab: onAutocompleteTab,
-                    onAutocompleteMoveUp: onAutocompleteMoveUp,
-                    onAutocompleteMoveDown: onAutocompleteMoveDown,
-                    onAutocompleteEnter: onAutocompleteEnter,
-                    onAutocompleteEscape: onAutocompleteEscape,
-                    onDismissAutocomplete: onDismissAutocomplete,
-                    onHistoryUp: { history.navigateUp(currentDraft: draft) },
-                    onHistoryDown: { history.navigateDown() },
+                    onTab: { bridge.onAutocompleteTab?() },
+                    onAutocompleteMoveUp: { bridge.onAutocompleteMoveUp?() },
+                    onAutocompleteMoveDown: { bridge.onAutocompleteMoveDown?() },
+                    onAutocompleteEnter: { bridge.onAutocompleteEnter?() ?? false },
+                    onAutocompleteEscape: { bridge.onAutocompleteEscape?() ?? false },
+                    onDismissAutocomplete: { bridge.onDismissAutocomplete?() },
+                    onHistoryUp: { bridge.onHistoryUp?() },
+                    onHistoryDown: { bridge.onHistoryDown?() },
                     onEscape: handleEscape,
                     onCtrlC: handleCtrlC,
-                    hasTerminalSelection: hasTerminalSelection,
-                    onCopyTerminalSelection: onCopyTerminalSelection
+                    hasTerminalSelection: { bridge.hasTerminalSelection?() ?? false },
+                    onCopyTerminalSelection: { bridge.onCopyTerminalSelection?() }
                 )
                 .frame(height: editorHeight)
                 .padding(.vertical, topPadding)
@@ -593,48 +687,74 @@ struct TerminalInputBar: View {
             .frame(height: barHeight, alignment: .top)
             .background(palette.sidebar)
         }
+        .opacity(bridge.isVisible ? 1 : 0)
+        .allowsHitTesting(bridge.isVisible)
+        .accessibilityHidden(!bridge.isVisible)
+        .transaction { $0.animation = nil }
         .contentShape(Rectangle())
         .onTapGesture {
-            isFocused = true
+            guard bridge.isVisible else { return }
+            bridge.isFocused = true
+            bridge.focusProxy.focusImmediately()
+        }
+        .onAppear {
+            reportBarHeightIfNeeded(totalBarHeight)
+        }
+        .onChange(of: totalBarHeight) { _, newHeight in
+            reportBarHeightIfNeeded(newHeight)
+        }
+        .onChange(of: bridge.activeTabID) { _, _ in
+            if bridge.draft.isEmpty {
+                measuredContentHeight = lineHeight
+            }
         }
     }
 
     private func reportPrefixWidthIfNeeded(_ width: CGFloat) {
         guard abs(lastReportedPrefixWidth - width) > 0.5 else { return }
         lastReportedPrefixWidth = width
-        onPrefixWidthChange(width)
+        bridge.prefixWidth = width
+    }
+
+    private func reportBarHeightIfNeeded(_ height: CGFloat) {
+        guard abs(lastReportedBarHeight - height) > 0.5 else { return }
+        lastReportedBarHeight = height
+        bridge.barHeight = height
     }
 
     private func submitCurrentDraft() {
-        guard let sanitized = TerminalInputBarPolicy.sanitizedSubmission(draft) else {
-            if !draft.isEmpty {
-                draft = ""
+        guard let sanitized = TerminalInputBarPolicy.sanitizedSubmission(bridge.draft) else {
+            if !bridge.draft.isEmpty {
+                bridge.draft = ""
+                bridge.onDraftChange?("")
             }
             measuredContentHeight = lineHeight
-            history.resetNavigation()
+            bridge.onResetHistoryNavigation?()
             return
         }
-        history.append(sanitized)
-        draft = ""
+        bridge.draft = ""
+        bridge.onDraftChange?("")
         measuredContentHeight = lineHeight
-        onSubmit(sanitized)
+        bridge.onSubmit?(sanitized)
     }
 
     private func handleEscape() {
-        if !draft.isEmpty {
-            draft = ""
+        if !bridge.draft.isEmpty {
+            bridge.draft = ""
+            bridge.onDraftChange?("")
             measuredContentHeight = lineHeight
-            history.resetNavigation()
+            bridge.onResetHistoryNavigation?()
         }
     }
 
     private func handleCtrlC() {
-        if draft.isEmpty {
-            onForwardCtrlC()
+        if bridge.draft.isEmpty {
+            bridge.onForwardCtrlC?()
         } else {
-            draft = ""
+            bridge.draft = ""
+            bridge.onDraftChange?("")
             measuredContentHeight = lineHeight
-            history.resetNavigation()
+            bridge.onResetHistoryNavigation?()
         }
     }
 }
@@ -649,6 +769,7 @@ private struct TerminalCommandEditor: NSViewRepresentable {
     let font: NSFont
     let textColor: NSColor
     let focusProxy: TerminalInputFocusProxy
+    let isVisible: Bool
     @Binding var isFocused: Bool
     let isAutocompleteVisible: Bool
     let onContentHeightChange: (CGFloat) -> Void
@@ -672,13 +793,14 @@ private struct TerminalCommandEditor: NSViewRepresentable {
     }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scrollView = NSScrollView()
+        let scrollView = NonAnimatingCommandScrollView()
         scrollView.drawsBackground = false
         scrollView.borderType = .noBorder
         scrollView.hasHorizontalScroller = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
+        scrollView.isHidden = !isVisible
 
         let textStorage = NSTextStorage()
         let layoutManager = NSLayoutManager()
@@ -717,8 +839,9 @@ private struct TerminalCommandEditor: NSViewRepresentable {
 
         applyStyling(to: textView, font: font)
         textView.string = text
-        textView.setWantsFocus(isFocused)
-        context.coordinator.lastSyncedFocused = isFocused
+        textView.configureInsertionIndicatorIfNeeded()
+        textView.setWantsFocus(isVisible && isFocused)
+        context.coordinator.lastSyncedFocused = isVisible && isFocused
         wireCallbacks(on: textView, coordinator: context.coordinator)
 
         scrollView.documentView = textView
@@ -734,17 +857,31 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         focusProxy.textView = textView
         wireCallbacks(on: textView, coordinator: context.coordinator)
 
+        if scrollView.isHidden != !isVisible {
+            scrollView.isHidden = !isVisible
+        }
+
         let textChanged = (textView.string != text)
         let fontChanged = (textView.font != font)
         let colorChanged = (textView.textColor != textColor)
         if textChanged {
             context.coordinator.isProgrammaticUpdate = true
             textView.string = text
-            applyStyling(to: textView, font: font)
+            if TerminalInputDockLayout.shouldReapplyStyling(
+                fontChanged: fontChanged,
+                colorChanged: colorChanged
+            ) {
+                applyStyling(to: textView, font: font)
+            } else {
+                applyTextStorageAttributesIfNeeded(to: textView, font: font)
+            }
             textView.setSelectedRange(NSRange(location: text.utf16.count, length: 0))
             context.coordinator.isProgrammaticUpdate = false
             textView.scrollRangeToVisible(textView.selectedRange())
-        } else if fontChanged || colorChanged {
+        } else if TerminalInputDockLayout.shouldReapplyStyling(
+            fontChanged: fontChanged,
+            colorChanged: colorChanged
+        ) {
             applyStyling(to: textView, font: font)
         }
 
@@ -752,23 +889,18 @@ private struct TerminalCommandEditor: NSViewRepresentable {
             context.coordinator.reportContentHeight(of: textView)
         }
 
-        let focusTransitioned = (context.coordinator.lastSyncedFocused != isFocused)
-        context.coordinator.lastSyncedFocused = isFocused
+        let effectiveFocused = isVisible && isFocused
+        let focusTransitioned = (context.coordinator.lastSyncedFocused != effectiveFocused)
+        context.coordinator.lastSyncedFocused = effectiveFocused
         if focusTransitioned {
-            textView.setWantsFocus(isFocused)
-            if isFocused {
+            textView.setWantsFocus(effectiveFocused)
+            if effectiveFocused {
                 textView.requestFocusIfNeeded()
-            } else if let window = textView.window, window.firstResponder === textView {
-                DispatchQueue.main.async { [weak textView] in
-                    guard let textView,
-                        !textView.wantsFocus,
-                        let currentWindow = textView.window,
-                        currentWindow.firstResponder === textView
-                    else {
-                        return
-                    }
-                    currentWindow.makeFirstResponder(nil)
-                }
+            } else if !isVisible,
+                let window = textView.window,
+                window.firstResponder === textView
+            {
+                window.makeFirstResponder(nil)
             }
         }
     }
@@ -791,6 +923,15 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         textView.font = font
         textView.textColor = textColor
         textView.insertionPointColor = textColor
+        textView.typingAttributes = attributes
+        applyTextStorageAttributesIfNeeded(to: textView, font: font)
+    }
+
+    private func applyTextStorageAttributesIfNeeded(to textView: NSTextView, font: NSFont) {
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font,
+            .foregroundColor: textColor,
+        ]
         textView.typingAttributes = attributes
         if let storage = textView.textStorage, storage.length > 0 {
             storage.addAttributes(attributes, range: NSRange(location: 0, length: storage.length))
@@ -876,7 +1017,6 @@ private struct TerminalCommandEditor: NSViewRepresentable {
             else {
                 return
             }
-            parent.applyStyling(to: textView, font: parent.font)
             let updated = textView.string
             if parent.text != updated {
                 parent.text = updated
@@ -890,7 +1030,7 @@ private struct TerminalCommandEditor: NSViewRepresentable {
             isProgrammaticUpdate = true
             parent.text = entry
             textView.string = entry
-            parent.applyStyling(to: textView, font: parent.font)
+            parent.applyTextStorageAttributesIfNeeded(to: textView, font: parent.font)
             textView.setSelectedRange(NSRange(location: entry.utf16.count, length: 0))
             textView.scrollRangeToVisible(textView.selectedRange())
             isProgrammaticUpdate = false
@@ -936,6 +1076,31 @@ private struct TerminalCommandEditor: NSViewRepresentable {
 }
 
 @MainActor
+private final class NonAnimatingCommandScrollView: NSScrollView {
+    override func setFrameSize(_ newSize: NSSize) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        NSAnimationContext.current.allowsImplicitAnimation = false
+        super.setFrameSize(newSize)
+        NSAnimationContext.endGrouping()
+        CATransaction.commit()
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        NSAnimationContext.current.allowsImplicitAnimation = false
+        super.setFrameOrigin(newOrigin)
+        NSAnimationContext.endGrouping()
+        CATransaction.commit()
+    }
+}
+
+@MainActor
 private final class CommandInputTextView: NSTextView {
     private(set) var wantsFocus = false
     private var focusRequestGeneration: Int = 0
@@ -976,8 +1141,28 @@ private final class CommandInputTextView: NSTextView {
         wantsFocus = value
     }
 
+    override func didAddSubview(_ subview: NSView) {
+        super.didAddSubview(subview)
+        configureInsertionIndicator(subview)
+    }
+
+    func configureInsertionIndicatorIfNeeded() {
+        for subview in subviews {
+            configureInsertionIndicator(subview)
+        }
+    }
+
+    private func configureInsertionIndicator(_ subview: NSView) {
+        if #available(macOS 14.0, *), let indicator = subview as? NSTextInsertionIndicator {
+            if !indicator.automaticModeOptions.isEmpty {
+                indicator.automaticModeOptions = []
+            }
+        }
+    }
+
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
+        configureInsertionIndicatorIfNeeded()
         if wantsFocus {
             focusRequestGeneration &+= 1
             requestFocusIfNeeded()
@@ -987,6 +1172,7 @@ private final class CommandInputTextView: NSTextView {
     override func becomeFirstResponder() -> Bool {
         let accepted = super.becomeFirstResponder()
         if accepted {
+            configureInsertionIndicatorIfNeeded()
             wantsFocus = true
             failedFocusAttemptGeneration = -1
             onFocusChange?(true)
@@ -1005,12 +1191,30 @@ private final class CommandInputTextView: NSTextView {
 
     override func setFrameSize(_ newSize: NSSize) {
         let widthChanged = abs(newSize.width - frame.size.width) > 0.5
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        NSAnimationContext.current.allowsImplicitAnimation = false
         super.setFrameSize(newSize)
+        NSAnimationContext.endGrouping()
+        CATransaction.commit()
         if widthChanged {
             DispatchQueue.main.async { [weak self] in
                 self?.onLayoutChange?()
             }
         }
+    }
+
+    override func setFrameOrigin(_ newOrigin: NSPoint) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        NSAnimationContext.beginGrouping()
+        NSAnimationContext.current.duration = 0
+        NSAnimationContext.current.allowsImplicitAnimation = false
+        super.setFrameOrigin(newOrigin)
+        NSAnimationContext.endGrouping()
+        CATransaction.commit()
     }
 
     override func copy(_ sender: Any?) {

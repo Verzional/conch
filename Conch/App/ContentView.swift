@@ -43,8 +43,7 @@ struct ContentView: View {
         )
         .background(palette.canvas)
         .background(
-            WindowFullScreenReader(
-                isFullScreen: $isFullScreen.animation(ConchTheme.sidebarAnimation))
+            WindowFullScreenReader(isFullScreen: $isFullScreen)
         )
         .background(
             WindowBackgroundSync(
@@ -94,6 +93,10 @@ struct ContentView: View {
             }
             .frame(height: ConchTheme.headerHeight)
             .offset(x: toggleLeadingOffset)
+            .animation(
+                reduceMotion ? nil : ConchTheme.sidebarAnimation,
+                value: toggleLeadingOffset
+            )
         }
     }
 }

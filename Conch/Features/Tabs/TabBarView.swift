@@ -74,6 +74,7 @@ struct TabBarView: View {
     let appState: AppState
     let isFullScreen: Bool
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
 
     private var leadingPadding: CGFloat {
@@ -127,6 +128,7 @@ struct TabBarView: View {
         .padding(.trailing, 10)
         .frame(height: ConchTheme.headerHeight)
         .background(palette.canvas)
+        .animation(reduceMotion ? nil : ConchTheme.sidebarAnimation, value: leadingPadding)
     }
 }
 

@@ -627,4 +627,47 @@ struct TerminalInputBarTests {
             )
         )
     }
+
+    @Test func persistentInputDockLayoutReservesZeroWhenHiddenLocksInactiveHeightAndAvoidsKeystrokeRestyling() {
+        #expect(
+            TerminalInputDockLayout.reservedBottomHeight(
+                shouldShowInputBar: false,
+                isActive: true,
+                activeBarHeight: 96
+            ) == 0
+        )
+        #expect(
+            TerminalInputDockLayout.reservedBottomHeight(
+                shouldShowInputBar: false,
+                isActive: false,
+                activeBarHeight: 96
+            ) == 0
+        )
+        #expect(
+            TerminalInputDockLayout.reservedBottomHeight(
+                shouldShowInputBar: true,
+                isActive: true,
+                activeBarHeight: 96
+            ) == 96
+        )
+        // Inactive idle tabs stay pinned at resting height to avoid PTY SIGWINCH on tab switches.
+        #expect(
+            TerminalInputDockLayout.reservedBottomHeight(
+                shouldShowInputBar: true,
+                isActive: false,
+                activeBarHeight: 96
+            ) == TerminalInputDockLayout.restingReservedHeight
+        )
+        #expect(
+            TerminalInputDockLayout.reservedBottomHeight(
+                shouldShowInputBar: true,
+                isActive: true,
+                activeBarHeight: 12
+            ) == TerminalInputDockLayout.restingReservedHeight
+        )
+
+        #expect(!TerminalInputDockLayout.shouldReapplyStyling(fontChanged: false, colorChanged: false))
+        #expect(TerminalInputDockLayout.shouldReapplyStyling(fontChanged: true, colorChanged: false))
+        #expect(TerminalInputDockLayout.shouldReapplyStyling(fontChanged: false, colorChanged: true))
+    }
 }
