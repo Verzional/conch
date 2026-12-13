@@ -370,4 +370,97 @@ struct SQLiteSessionStoreTests {
         #expect(afterClear.workspaces.first?.tabs[0].restoredScrollback == nil)
         #expect(afterClear.workspaces.first?.tabs[1].restoredScrollback == ansiB)
     }
+
+    @Test func workspaceHistorySpansTabsAndQueuedCommandsReplayAfterSnapshotCommit() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("history.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let wsID = UUID()
+        let tabA = UUID()
+        let tabB = UUID()
+
+        // Command recorded BEFORE the workspace row exists must be queued, not dropped.
+        await store.recordCommand(workspaceID: wsID, tabID: tabA, command: "git status", cwd: nil)
+        #expect(await store.workspaceHistory(workspaceID: wsID).isEmpty)
+
+        let snapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: wsID,
+                    path: "/tmp/history-repo",
+                    sortOrder: 0,
+                    activeTabID: tabA,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tabA, name: "Shell", kind: .shell, initialCommand: nil,
+                            lastWorkingDirectory: nil, sortOrder: 0),
+                        PersistedTabSnapshot(
+                            id: tabB, name: "Shell 2", kind: .shell, initialCommand: nil,
+                            lastWorkingDirectory: nil, sortOrder: 1),
+                    ]
+                )
+            ],
+            activeWorkspaceID: wsID
+        )
+        await store.saveSnapshot(snapshot)
+        await store.recordCommand(workspaceID: wsID, tabID: tabB, command: "ls -la", cwd: nil)
+
+        #expect(await store.workspaceHistory(workspaceID: wsID) == ["git status", "ls -la"])
+        #expect(await store.tabHistory(tabID: tabA) == ["git status"])
+        #expect(await store.workspaceHistory(workspaceID: wsID, limit: 1) == ["ls -la"])
+    }
+
+    @Test func atomicSessionAndScrollbackFlushPreservesUntouchedScrollbacks() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("atomic.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let wsID = UUID()
+        let tabKeep = UUID()
+        let tabClear = UUID()
+        let tabNew = UUID()
+        func snapshot(cwd: String, tabs: [UUID]) -> SessionSnapshot {
+            SessionSnapshot(
+                workspaces: [
+                    PersistedWorkspaceSnapshot(
+                        id: wsID,
+                        path: "/tmp/atomic-repo",
+                        sortOrder: 0,
+                        activeTabID: tabs.first,
+                        tabs: tabs.enumerated().map { index, id in
+                            PersistedTabSnapshot(
+                                id: id, name: "Tab \(index)", kind: .shell, initialCommand: nil,
+                                lastWorkingDirectory: cwd, sortOrder: index)
+                        }
+                    )
+                ],
+                activeWorkspaceID: wsID
+            )
+        }
+
+        await store.saveSnapshot(snapshot(cwd: "/tmp/a", tabs: [tabKeep, tabClear]))
+        await store.saveTabScrollback("keep-me\u{1B}[0m", for: tabKeep)
+        await store.saveTabScrollback("clear-me\u{1B}[0m", for: tabClear)
+
+        // Quit-time flush: `tabKeep` is omitted (untouched/unbooted), `tabClear` is cleared,
+        // `tabNew` gets fresh content, and the session snapshot (new cwd + new tab) commits too.
+        SQLiteSessionStore.saveSessionAndScrollbacksSync(
+            snapshot: snapshot(cwd: "/tmp/b", tabs: [tabKeep, tabClear, tabNew]),
+            scrollbacks: [tabClear: nil, tabNew: "fresh\u{1B}[0m"],
+            to: dbURL
+        )
+
+        let loaded = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        let tabs = try #require(loaded.workspaces.first?.tabs)
+        #expect(tabs.count == 3)
+        #expect(tabs.allSatisfy { $0.lastWorkingDirectory == "/tmp/b" })
+        #expect(tabs[0].restoredScrollback == "keep-me\u{1B}[0m")
+        #expect(tabs[1].restoredScrollback == nil)
+        #expect(tabs[2].restoredScrollback == "fresh\u{1B}[0m")
+    }
 }

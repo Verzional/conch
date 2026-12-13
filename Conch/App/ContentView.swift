@@ -55,6 +55,11 @@ struct ContentView: View {
             guard requestID != nil else { return }
             presentAddWorkspaceFolderPicker()
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)
+        ) { _ in
+            appState.refreshWorkspacesGitStatusIfNeeded()
+        }
         .environment(\.conchPalette, palette)
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 780, minHeight: 500)

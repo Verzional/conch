@@ -379,6 +379,7 @@ struct TerminalLeafView: View {
             return
         }
         commandHistory.append(sanitized)
+        tab.hasUserCommandActivity = true
         handleBootTrigger(bootState.userSubmittedCommand())
 
         // Intercept native `conch spawn [preset]` without forwarding to zsh.
@@ -436,6 +437,9 @@ struct TerminalLeafView: View {
     }
 
     private func handleCommandFinished() {
+        if tab.hasCompletedInitialBoot {
+            tab.hasUserCommandActivity = true
+        }
         interactionController.invalidateBlockCache(clearHover: false)
         hideBarGraceTask?.cancel()
         hideBarGraceTask = nil
@@ -452,6 +456,7 @@ struct TerminalLeafView: View {
     }
 
     private func scheduleScrollbackSnapshotSave() {
+        guard tab.hasCompletedInitialBoot else { return }
         scrollbackSaveTask?.cancel()
         let store = sessionStore
         let tabID = tab.id
@@ -460,6 +465,11 @@ struct TerminalLeafView: View {
             guard !Task.isCancelled else { return }
             guard case .captured(let content) = interactionController.captureScrollbackForPersistence()
             else {
+                return
+            }
+            // Never wipe previously saved scrollback with an empty capture unless the user
+            // actually ran commands in this tab (e.g. `clear`).
+            if (content?.isEmpty ?? true) && !tab.hasUserCommandActivity {
                 return
             }
             await store.saveTabScrollback(content, for: tabID)
@@ -701,8 +711,16 @@ struct TerminalLeafView: View {
         hasLoadedTabHistory = true
         let store = sessionStore
         let tabID = tab.id
+        let wsID = workspaceID
         Task {
-            let persisted = await store.tabHistory(tabID: tabID, limit: commandHistory.capacity)
+            var persisted = await store.tabHistory(tabID: tabID, limit: commandHistory.capacity)
+            if persisted.isEmpty {
+                // New tabs (`⌘T`) and `conch spawn` tabs inherit the workspace's recent commands.
+                persisted = await store.workspaceHistory(
+                    workspaceID: wsID,
+                    limit: commandHistory.capacity
+                )
+            }
             guard !persisted.isEmpty else { return }
             let existing = commandHistory.entries
             var merged = CommandHistoryRing(capacity: commandHistory.capacity)

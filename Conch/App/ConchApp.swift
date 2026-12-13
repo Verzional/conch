@@ -30,6 +30,7 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     var onWillTerminate: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        ProcessLimits.raiseFileDescriptorLimit()
         NSWindow.allowsAutomaticWindowTabbing = false
     }
 
@@ -42,8 +43,13 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct ConchApp: App {
     @NSApplicationDelegateAdaptor(ConchAppDelegate.self) private var appDelegate
-    @State private var appState = AppState()
+    @State private var appState: AppState
     @State private var updater = ConchUpdater()
+
+    init() {
+        ProcessLimits.raiseFileDescriptorLimit()
+        _appState = State(initialValue: AppState())
+    }
 
     var body: some Scene {
         WindowGroup {
@@ -51,7 +57,7 @@ struct ConchApp: App {
                 .onAppear {
                     let state = appState
                     appDelegate.onWillTerminate = { [weak state] in
-                        state?.persistAllTabScrollbacksSync()
+                        state?.persistSessionAndScrollbacksSync()
                         state?.stopWatchingWorkspaces()
                     }
                 }

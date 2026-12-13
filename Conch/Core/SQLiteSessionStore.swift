@@ -111,10 +111,49 @@ actor SQLiteSessionStore {
             }
         }
 
+        Self.writeSnapshot(snapshot, on: handle)
+
+        if Self.exec("COMMIT;", on: handle) {
+            didCommit = true
+            flushPendingCommands(on: handle)
+        }
+    }
+
+    /// Atomically commits the workspace/tab session snapshot together with tab scrollbacks in a
+    /// single WAL transaction (used once during `applicationWillTerminate`).
+    nonisolated static func saveSessionAndScrollbacksSync(
+        snapshot: SessionSnapshot,
+        scrollbacks: [UUID: String?],
+        to databaseURL: URL,
+        updatedAt: TimeInterval = Date().timeIntervalSince1970
+    ) {
+        guard let handle = openDatabase(at: databaseURL) else { return }
+        defer { sqlite3_close_v2(handle) }
+
+        guard exec("BEGIN IMMEDIATE;", on: handle) else { return }
+        var didCommit = false
+        defer {
+            if !didCommit {
+                _ = exec("ROLLBACK;", on: handle)
+            }
+        }
+
+        writeSnapshot(snapshot, on: handle)
+        writeScrollbackRows(scrollbacks, updatedAt: updatedAt, on: handle)
+
+        if exec("COMMIT;", on: handle) {
+            didCommit = true
+        }
+    }
+
+    private nonisolated static func writeSnapshot(
+        _ snapshot: SessionSnapshot,
+        on handle: OpaquePointer
+    ) {
         // Delete only removed workspaces so `command_history` for surviving workspaces is preserved.
         let workspaceIDs = snapshot.workspaces.map { $0.id.uuidString }
         if workspaceIDs.isEmpty {
-            _ = Self.exec("DELETE FROM workspaces;", on: handle)
+            _ = exec("DELETE FROM workspaces;", on: handle)
         } else {
             let placeholders = Array(repeating: "?", count: workspaceIDs.count).joined(separator: ",")
             var stmt: OpaquePointer?
@@ -127,7 +166,7 @@ actor SQLiteSessionStore {
             ) == SQLITE_OK, let stmt {
                 defer { sqlite3_finalize(stmt) }
                 for (index, id) in workspaceIDs.enumerated() {
-                    Self.bindText(id, at: Int32(index + 1), in: stmt)
+                    bindText(id, at: Int32(index + 1), in: stmt)
                 }
                 _ = sqlite3_step(stmt)
             }
@@ -150,10 +189,10 @@ actor SQLiteSessionStore {
             for workspace in snapshot.workspaces {
                 sqlite3_reset(wsStmt)
                 sqlite3_clear_bindings(wsStmt)
-                Self.bindText(workspace.id.uuidString, at: 1, in: wsStmt)
-                Self.bindText(workspace.path, at: 2, in: wsStmt)
+                bindText(workspace.id.uuidString, at: 1, in: wsStmt)
+                bindText(workspace.path, at: 2, in: wsStmt)
                 sqlite3_bind_int(wsStmt, 3, Int32(workspace.sortOrder))
-                Self.bindOptionalText(workspace.activeTabID?.uuidString, at: 4, in: wsStmt)
+                bindOptionalText(workspace.activeTabID?.uuidString, at: 4, in: wsStmt)
                 _ = sqlite3_step(wsStmt)
             }
         }
@@ -188,7 +227,7 @@ actor SQLiteSessionStore {
                         nil
                     ) == SQLITE_OK, let delStmt {
                         defer { sqlite3_finalize(delStmt) }
-                        Self.bindText(workspace.id.uuidString, at: 1, in: delStmt)
+                        bindText(workspace.id.uuidString, at: 1, in: delStmt)
                         _ = sqlite3_step(delStmt)
                     }
                 } else {
@@ -203,9 +242,9 @@ actor SQLiteSessionStore {
                         nil
                     ) == SQLITE_OK, let delStmt {
                         defer { sqlite3_finalize(delStmt) }
-                        Self.bindText(workspace.id.uuidString, at: 1, in: delStmt)
+                        bindText(workspace.id.uuidString, at: 1, in: delStmt)
                         for (index, tabID) in tabIDs.enumerated() {
-                            Self.bindText(tabID, at: Int32(index + 2), in: delStmt)
+                            bindText(tabID, at: Int32(index + 2), in: delStmt)
                         }
                         _ = sqlite3_step(delStmt)
                     }
@@ -214,13 +253,13 @@ actor SQLiteSessionStore {
                 for tab in workspace.tabs {
                     sqlite3_reset(tabUpsertStmt)
                     sqlite3_clear_bindings(tabUpsertStmt)
-                    Self.bindText(tab.id.uuidString, at: 1, in: tabUpsertStmt)
-                    Self.bindText(workspace.id.uuidString, at: 2, in: tabUpsertStmt)
-                    Self.bindText(tab.name, at: 3, in: tabUpsertStmt)
-                    Self.bindText(tab.kind.rawValue, at: 4, in: tabUpsertStmt)
-                    Self.bindOptionalText(tab.initialCommand, at: 5, in: tabUpsertStmt)
-                    Self.bindOptionalText(tab.iconSymbol, at: 6, in: tabUpsertStmt)
-                    Self.bindOptionalText(tab.lastWorkingDirectory, at: 7, in: tabUpsertStmt)
+                    bindText(tab.id.uuidString, at: 1, in: tabUpsertStmt)
+                    bindText(workspace.id.uuidString, at: 2, in: tabUpsertStmt)
+                    bindText(tab.name, at: 3, in: tabUpsertStmt)
+                    bindText(tab.kind.rawValue, at: 4, in: tabUpsertStmt)
+                    bindOptionalText(tab.initialCommand, at: 5, in: tabUpsertStmt)
+                    bindOptionalText(tab.iconSymbol, at: 6, in: tabUpsertStmt)
+                    bindOptionalText(tab.lastWorkingDirectory, at: 7, in: tabUpsertStmt)
                     sqlite3_bind_int(tabUpsertStmt, 8, Int32(tab.sortOrder))
                     _ = sqlite3_step(tabUpsertStmt)
                 }
@@ -237,14 +276,20 @@ actor SQLiteSessionStore {
             nil
         ) == SQLITE_OK, let metaStmt {
             defer { sqlite3_finalize(metaStmt) }
-            Self.bindOptionalText(snapshot.activeWorkspaceID?.uuidString, at: 1, in: metaStmt)
+            bindOptionalText(snapshot.activeWorkspaceID?.uuidString, at: 1, in: metaStmt)
             _ = sqlite3_step(metaStmt)
         }
-
-        if Self.exec("COMMIT;", on: handle) {
-            didCommit = true
-        }
     }
+
+    private nonisolated struct PendingCommand: Sendable {
+        let workspaceID: UUID
+        let tabID: UUID
+        let command: String
+        let cwd: String?
+        let createdAt: TimeInterval
+    }
+
+    private var pendingCommands: [PendingCommand] = []
 
     func recordCommand(
         workspaceID: UUID,
@@ -256,20 +301,81 @@ actor SQLiteSessionStore {
         let trimmed = command.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, let handle = ensureOpen() else { return }
 
+        let pending = PendingCommand(
+            workspaceID: workspaceID,
+            tabID: tabID,
+            command: trimmed,
+            cwd: cwd,
+            createdAt: createdAt
+        )
+        // The parent workspace row may not be persisted yet (brand-new workspace); queue the
+        // command and replay it right after the next successful snapshot commit instead of
+        // silently dropping it on a foreign-key failure.
+        if !Self.insertCommand(pending, on: handle) {
+            pendingCommands.append(pending)
+        }
+    }
+
+    private func flushPendingCommands(on handle: OpaquePointer) {
+        guard !pendingCommands.isEmpty else { return }
+        var remaining: [PendingCommand] = []
+        for pending in pendingCommands where !Self.insertCommand(pending, on: handle) {
+            remaining.append(pending)
+        }
+        // Bound the retry queue so a permanently invalid workspace can never grow it unbounded.
+        pendingCommands = Array(remaining.suffix(200))
+    }
+
+    private nonisolated static func insertCommand(
+        _ pending: PendingCommand,
+        on handle: OpaquePointer
+    ) -> Bool {
         var stmt: OpaquePointer?
         let sql = """
             INSERT INTO command_history (workspace_id, tab_id, command, cwd, created_at)
             VALUES (?, ?, ?, ?, ?);
             """
-        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return }
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            return false
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        bindText(pending.workspaceID.uuidString, at: 1, in: stmt)
+        bindText(pending.tabID.uuidString, at: 2, in: stmt)
+        bindText(pending.command, at: 3, in: stmt)
+        bindOptionalText(pending.cwd, at: 4, in: stmt)
+        sqlite3_bind_double(stmt, 5, pending.createdAt)
+        return sqlite3_step(stmt) == SQLITE_DONE
+    }
+
+    /// Returns chronological (oldest -> newest) command history for a workspace, capped at `limit`.
+    func workspaceHistory(workspaceID: UUID, limit: Int = 200) -> [String] {
+        guard limit > 0, let handle = ensureOpen() else { return [] }
+
+        var stmt: OpaquePointer?
+        let sql = """
+            SELECT command FROM (
+                SELECT id, command FROM command_history
+                WHERE workspace_id = ?
+                ORDER BY id DESC
+                LIMIT ?
+            ) ORDER BY id ASC;
+            """
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            return []
+        }
         defer { sqlite3_finalize(stmt) }
 
         Self.bindText(workspaceID.uuidString, at: 1, in: stmt)
-        Self.bindText(tabID.uuidString, at: 2, in: stmt)
-        Self.bindText(trimmed, at: 3, in: stmt)
-        Self.bindOptionalText(cwd, at: 4, in: stmt)
-        sqlite3_bind_double(stmt, 5, createdAt)
-        _ = sqlite3_step(stmt)
+        sqlite3_bind_int(stmt, 2, Int32(limit))
+
+        var commands: [String] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            if let text = Self.columnText(at: 0, in: stmt) {
+                commands.append(text)
+            }
+        }
+        return commands
     }
 
     /// Returns chronological (oldest -> newest) command history for a tab, capped at `limit`.
@@ -583,6 +689,21 @@ actor SQLiteSessionStore {
             }
         }
 
+        writeScrollbackRows(scrollbacks, updatedAt: updatedAt, on: handle)
+
+        if exec("COMMIT;", on: handle) {
+            didCommit = true
+        }
+    }
+
+    /// Writes scrollback rows without managing a transaction (caller owns `BEGIN`/`COMMIT`).
+    private nonisolated static func writeScrollbackRows(
+        _ scrollbacks: [UUID: String?],
+        updatedAt: TimeInterval,
+        on handle: OpaquePointer
+    ) {
+        guard !scrollbacks.isEmpty else { return }
+
         var upsertStmt: OpaquePointer?
         let upsertSQL = """
             INSERT INTO tab_scrollback (tab_id, content, updated_at)
@@ -619,10 +740,6 @@ actor SQLiteSessionStore {
                 bindText(tabID.uuidString, at: 1, in: deleteStmt)
                 _ = sqlite3_step(deleteStmt)
             }
-        }
-
-        if exec("COMMIT;", on: handle) {
-            didCommit = true
         }
     }
 

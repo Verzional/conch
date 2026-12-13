@@ -475,18 +475,49 @@ final class AppState {
         }
     }
 
-    func persistAllTabScrollbacksSync() {
+    func persistSessionAndScrollbacksSync() {
+        let snapshot = makeSessionSnapshot()
         var scrollbacks: [UUID: String?] = [:]
         for workspace in workspaces {
             for tab in workspace.tabs {
-                guard let capture = tab.captureScrollbackForPersistence else { continue }
-                if case .captured(let content) = capture() {
+                // Never capture tabs that have not finished booting: their screen is empty and
+                // would wipe previously saved scrollback.
+                guard tab.hasCompletedInitialBoot,
+                    let capture = tab.captureScrollbackForPersistence
+                else {
+                    continue
+                }
+                guard case .captured(let content) = capture() else { continue }
+                if let content, !content.isEmpty {
                     scrollbacks[tab.id] = content
+                } else if tab.hasUserCommandActivity {
+                    // Legitimately cleared by the user (e.g. `clear`).
+                    scrollbacks[tab.id] = .some(nil)
                 }
             }
         }
-        guard !scrollbacks.isEmpty else { return }
-        SQLiteSessionStore.saveScrollbacksSync(scrollbacks, to: sessionStore.databaseURL)
+        SQLiteSessionStore.saveSessionAndScrollbacksSync(
+            snapshot: snapshot,
+            scrollbacks: scrollbacks,
+            to: sessionStore.databaseURL
+        )
+    }
+
+    func refreshWorkspacesGitStatusIfNeeded() {
+        guard startWatchingWorkspaces else { return }
+        let targets = workspaces.filter {
+            $0.id == activeWorkspace?.id || $0.gitBranch == nil
+        }
+        guard !targets.isEmpty else { return }
+        let watcher = workspaceWatcher
+        let pendingSync = watcherSyncTask
+        let descriptors = targets.map { (id: $0.id, rootURL: $0.rootURL) }
+        Task.detached(priority: .utility) {
+            await pendingSync?.value
+            for item in descriptors {
+                await watcher.refreshWorkspace(id: item.id, fallbackRootURL: item.rootURL)
+            }
+        }
     }
 
     /// Awaits any in-flight asynchronous SQLite/config saves (used by tests and clean shutdown).
@@ -623,7 +654,7 @@ final class AppState {
         let snapshot = makeSessionSnapshot()
         let store = sessionStore
         let previous = sessionSaveTask
-        sessionSaveTask = Task.detached(priority: .utility) {
+        sessionSaveTask = Task.detached(priority: .userInitiated) {
             await previous?.value
             await store.saveSnapshot(snapshot)
         }

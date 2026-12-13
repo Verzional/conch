@@ -51,6 +51,9 @@ final class TerminalTab: Identifiable {
     var restoredScrollback: String?
 
     @ObservationIgnored
+    var hasUserCommandActivity = false
+
+    @ObservationIgnored
     var captureScrollbackForPersistence: (() -> ScrollbackCaptureResult)?
 
     init(
