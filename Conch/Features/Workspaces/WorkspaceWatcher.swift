@@ -408,27 +408,10 @@ private nonisolated enum GitSubprocessRunner {
                 let stdoutBuffer = OSAllocatedUnfairLock(initialState: Data())
                 let stderrBuffer = OSAllocatedUnfairLock(initialState: Data())
                 let resumedLock = OSAllocatedUnfairLock(initialState: false)
-
-                let stdoutHandle = stdoutPipe.fileHandleForReading
-                let stderrHandle = stderrPipe.fileHandleForReading
-
-                stdoutHandle.readabilityHandler = { handle in
-                    let chunk = handle.availableData
-                    if chunk.isEmpty {
-                        handle.readabilityHandler = nil
-                    } else {
-                        stdoutBuffer.withLock { $0.append(chunk) }
-                    }
-                }
-
-                stderrHandle.readabilityHandler = { handle in
-                    let chunk = handle.availableData
-                    if chunk.isEmpty {
-                        handle.readabilityHandler = nil
-                    } else {
-                        stderrBuffer.withLock { $0.append(chunk) }
-                    }
-                }
+                let readGroup = DispatchGroup()
+                let timeoutTaskLock = OSAllocatedUnfairLock<(task: Task<Void, Never>?, terminated: Bool)>(
+                    initialState: (nil, false)
+                )
 
                 let finish: @Sendable (Int32, Bool) -> Void = { exitCode, timedOut in
                     let shouldResume = resumedLock.withLock { alreadyResumed -> Bool in
@@ -438,65 +421,82 @@ private nonisolated enum GitSubprocessRunner {
                     }
                     guard shouldResume else { return }
 
-                    stdoutHandle.readabilityHandler = nil
-                    stderrHandle.readabilityHandler = nil
-
-                    if !timedOut {
-                        let remainingOut = stdoutHandle.readDataToEndOfFile()
-                        if !remainingOut.isEmpty {
-                            stdoutBuffer.withLock { $0.append(remainingOut) }
-                        }
-                        let remainingErr = stderrHandle.readDataToEndOfFile()
-                        if !remainingErr.isEmpty {
-                            stderrBuffer.withLock { $0.append(remainingErr) }
-                        }
-                    }
-
-                    try? stdoutHandle.close()
-                    try? stderrHandle.close()
-
                     let stdoutData = stdoutBuffer.withLock { $0 }
                     let stderrData = stderrBuffer.withLock { $0 }
-                    let stdoutText = String(decoding: stdoutData, as: UTF8.self)
-                    let stderrText = String(decoding: stderrData, as: UTF8.self)
-
                     continuation.resume(
                         returning: Output(
                             exitCode: exitCode,
-                            stdout: stdoutText,
-                            stderr: stderrText,
+                            stdout: String(decoding: stdoutData, as: UTF8.self),
+                            stderr: String(decoding: stderrData, as: UTF8.self),
                             timedOut: timedOut
                         )
                     )
                 }
 
-                let timeoutTaskLock = OSAllocatedUnfairLock<Task<Void, Never>?>(initialState: nil)
-
                 process.terminationHandler = { terminated in
-                    timeoutTaskLock.withLock { task in
-                        task?.cancel()
-                        task = nil
+                    timeoutTaskLock.withLock { state in
+                        state.terminated = true
+                        state.task?.cancel()
+                        state.task = nil
                     }
-                    finish(terminated.terminationStatus, false)
+                    let status = terminated.terminationStatus
+                    // Resume only after BOTH pipes have reached EOF so stdout is never dropped.
+                    readGroup.notify(queue: runnerQueue) {
+                        finish(status, false)
+                    }
                 }
+
+                // Enter before starting the process so terminationHandler can never observe a 0 count.
+                readGroup.enter()
+                readGroup.enter()
 
                 do {
                     try process.run()
-                    let timeoutTask = Task.detached(priority: .utility) {
-                        try? await Task.sleep(for: .seconds(timeoutSeconds))
-                        guard !Task.isCancelled else { return }
-                        if process.isRunning {
-                            process.terminate()
-                        }
-                        finish(-1, true)
-                    }
-                    timeoutTaskLock.withLock { $0 = timeoutTask }
                 } catch {
-                    timeoutTaskLock.withLock { task in
-                        task?.cancel()
-                        task = nil
-                    }
+                    readGroup.leave()
+                    readGroup.leave()
+                    try? stdoutPipe.fileHandleForWriting.close()
+                    try? stderrPipe.fileHandleForWriting.close()
+                    try? stdoutPipe.fileHandleForReading.close()
+                    try? stderrPipe.fileHandleForReading.close()
                     finish(-1, false)
+                    return
+                }
+
+                // Close the parent's copies of the write ends so readers observe EOF on exit.
+                try? stdoutPipe.fileHandleForWriting.close()
+                try? stderrPipe.fileHandleForWriting.close()
+
+                let stdoutHandle = stdoutPipe.fileHandleForReading
+                let stderrHandle = stderrPipe.fileHandleForReading
+
+                runnerQueue.async {
+                    let data = (try? stdoutHandle.readToEnd()) ?? Data()
+                    stdoutBuffer.withLock { $0 = data }
+                    try? stdoutHandle.close()
+                    readGroup.leave()
+                }
+                runnerQueue.async {
+                    let data = (try? stderrHandle.readToEnd()) ?? Data()
+                    stderrBuffer.withLock { $0 = data }
+                    try? stderrHandle.close()
+                    readGroup.leave()
+                }
+
+                let timeoutTask = Task.detached(priority: .utility) {
+                    try? await Task.sleep(for: .seconds(timeoutSeconds))
+                    guard !Task.isCancelled else { return }
+                    if process.isRunning {
+                        process.terminate()
+                    }
+                    finish(-1, true)
+                }
+                timeoutTaskLock.withLock { state in
+                    if state.terminated {
+                        timeoutTask.cancel()
+                    } else {
+                        state.task = timeoutTask
+                    }
                 }
             }
         }
@@ -652,9 +652,12 @@ actor WorkspaceWatcher {
         var isRefreshing: Bool = false
         var needsFollowUpRefresh: Bool = false
         var lastSnapshot: WorkspaceGitSnapshot?
+        var transientFailureCount: Int = 0
     }
 
     private static let debounceMilliseconds: Int = 250
+    private static let transientRetryDelayMilliseconds: Int = 1000
+    private static let maxTransientRetries: Int = 3
 
     private let eventQueue = DispatchQueue(
         label: "com.conch.workspace-watcher.fsevents",
@@ -748,11 +751,33 @@ actor WorkspaceWatcher {
             guard let current = entries[id] else {
                 return latestSnapshot
             }
-            let snapshot = await Self.computeGitSnapshot(for: current.rootURL)
+            let probed = await Self.probeGitSnapshot(for: current.rootURL)
             guard var refreshed = entries[id] else {
-                return snapshot
+                return probed ?? latestSnapshot
             }
 
+            guard let snapshot = probed else {
+                // Transient probe failure (e.g. EMFILE / timeout): keep the last known snapshot and
+                // schedule a bounded retry instead of marking a Git repository as non-Git.
+                refreshed.needsFollowUpRefresh = false
+                refreshed.isRefreshing = false
+                refreshed.transientFailureCount += 1
+                if refreshed.lastSnapshot == nil,
+                    refreshed.transientFailureCount <= Self.maxTransientRetries
+                {
+                    refreshed.debounceTask?.cancel()
+                    refreshed.debounceTask = Task { [weak self] in
+                        try? await Task.sleep(
+                            for: .milliseconds(Self.transientRetryDelayMilliseconds))
+                        guard !Task.isCancelled else { return }
+                        await self?.refreshWorkspace(id: id, forcePublish: true)
+                    }
+                }
+                entries[id] = refreshed
+                return latestSnapshot
+            }
+
+            refreshed.transientFailureCount = 0
             latestSnapshot = snapshot
             if snapshot.branch != nil {
                 if refreshed.streamHandle == nil {
@@ -861,13 +886,23 @@ actor WorkspaceWatcher {
     }
 
     /// Computes a complete `WorkspaceGitSnapshot` off `@MainActor` for `rootURL`.
+    /// Transient subprocess failures are reported as `.nonGit` here; use `probeGitSnapshot` to
+    /// distinguish a genuine non-Git folder from a failed / timed-out probe.
     static func computeGitSnapshot(for rootURL: URL) async -> WorkspaceGitSnapshot {
+        await probeGitSnapshot(for: rootURL) ?? .nonGit
+    }
+
+    /// Returns `nil` when the probe failed transiently (spawn failure such as `EMFILE`, or a
+    /// timeout) so callers never mistake a Git repository for a non-Git folder.
+    static func probeGitSnapshot(for rootURL: URL) async -> WorkspaceGitSnapshot? {
         let workTreeCheck = await GitSubprocessRunner.run(
             arguments: ["rev-parse", "--is-inside-work-tree"],
             in: rootURL
         )
-        guard !workTreeCheck.timedOut,
-            workTreeCheck.exitCode == 0,
+        if workTreeCheck.timedOut || workTreeCheck.exitCode == -1 {
+            return nil
+        }
+        guard workTreeCheck.exitCode == 0,
             workTreeCheck.stdout.trimmingCharacters(in: .whitespacesAndNewlines) == "true"
         else {
             return .nonGit
@@ -886,6 +921,11 @@ actor WorkspaceWatcher {
                 arguments: ["symbolic-ref", "--short", "HEAD"],
                 in: rootURL
             )
+            if (branchOutput.timedOut || branchOutput.exitCode == -1)
+                && (symbolic.timedOut || symbolic.exitCode == -1)
+            {
+                return nil
+            }
             rawBranch = symbolic.exitCode == 0 ? symbolic.stdout : ""
         }
 

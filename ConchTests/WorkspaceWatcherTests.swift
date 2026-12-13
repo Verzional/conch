@@ -476,4 +476,59 @@ struct WorkspaceWatcherTests {
 
         await watcher.stopAll()
     }
+
+    @Test func probeReportsNonGitForPlainAndMissingDirectories() async throws {
+        let plainDir = try makeTempDirectory(prefix: "conch-probe-plain")
+        defer { try? FileManager.default.removeItem(at: plainDir) }
+
+        #expect(await WorkspaceWatcher.probeGitSnapshot(for: plainDir) == .nonGit)
+
+        // A working directory that does not exist makes `git -C` exit with a non-zero status (not a
+        // spawn failure), which is a definitive non-Git answer rather than a transient one.
+        let missing = plainDir.appendingPathComponent("missing", isDirectory: true)
+        #expect(await WorkspaceWatcher.probeGitSnapshot(for: missing) == .nonGit)
+    }
+
+    @Test func fileDescriptorLimitIsRaisedAboveGUIDefault() {
+        let raised = ProcessLimits.raiseFileDescriptorLimit()
+        #expect(raised >= 1024)
+
+        var limit = rlimit()
+        #expect(getrlimit(RLIMIT_NOFILE, &limit) == 0)
+        #expect(limit.rlim_cur >= 1024)
+    }
+
+    @Test @MainActor func appStatePopulatesGitBranchFromWatcherAutomatically() async throws {
+        let root = try makeTempDirectory(prefix: "conch-appstate-git")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let repo = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: repo, withIntermediateDirectories: true)
+        try runGit(["init", "-b", "main"], in: repo)
+        try "hello\n".write(
+            to: repo.appendingPathComponent("README.md"), atomically: true, encoding: .utf8)
+        try runGit(["add", "README.md"], in: repo)
+        try runGit(["commit", "-m", "initial"], in: repo)
+
+        let suiteName = "conch.git.branch.tests.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let appState = AppState(
+            userDefaults: defaults,
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: true
+        )
+        let workspace = appState.addWorkspace(url: repo)
+
+        var attempts = 0
+        while workspace.gitBranch == nil, attempts < 100 {
+            try await Task.sleep(for: .milliseconds(50))
+            attempts += 1
+        }
+        #expect(workspace.gitBranch == "main")
+        appState.stopWatchingWorkspaces()
+    }
 }
