@@ -565,4 +565,66 @@ struct TerminalInputBarTests {
         )
         #expect(tinyPaneBar == TerminalInputBarLayout.minBarHeight)
     }
+
+    @Test func focusAttemptGuardBlocksModalsSheetsAndInactiveWindows() {
+        #expect(
+            TerminalInputBarPolicy.canAttemptFocus(
+                isWindowVisible: true,
+                isWindowKey: true,
+                hasAttachedSheet: false,
+                hasModalWindow: false,
+                isHiddenOrHasHiddenAncestor: false
+            )
+        )
+
+        #expect(
+            !TerminalInputBarPolicy.canAttemptFocus(
+                isWindowVisible: false,
+                isWindowKey: true,
+                hasAttachedSheet: false,
+                hasModalWindow: false,
+                isHiddenOrHasHiddenAncestor: false
+            )
+        )
+
+        #expect(
+            !TerminalInputBarPolicy.canAttemptFocus(
+                isWindowVisible: true,
+                isWindowKey: false,
+                hasAttachedSheet: false,
+                hasModalWindow: false,
+                isHiddenOrHasHiddenAncestor: false
+            )
+        )
+
+        #expect(
+            !TerminalInputBarPolicy.canAttemptFocus(
+                isWindowVisible: true,
+                isWindowKey: true,
+                hasAttachedSheet: true,
+                hasModalWindow: false,
+                isHiddenOrHasHiddenAncestor: false
+            )
+        )
+
+        #expect(
+            !TerminalInputBarPolicy.canAttemptFocus(
+                isWindowVisible: true,
+                isWindowKey: true,
+                hasAttachedSheet: false,
+                hasModalWindow: true,
+                isHiddenOrHasHiddenAncestor: false
+            )
+        )
+
+        #expect(
+            !TerminalInputBarPolicy.canAttemptFocus(
+                isWindowVisible: true,
+                isWindowKey: true,
+                hasAttachedSheet: false,
+                hasModalWindow: false,
+                isHiddenOrHasHiddenAncestor: true
+            )
+        )
+    }
 }

@@ -21,6 +21,7 @@ struct WorkspaceSidebar: View {
     @State private var dragStartIndex: Int?
     @State private var dragTranslationY: CGFloat = 0
     @State private var isDraggingCursorPushed = false
+    @State private var isPresentingFolderPicker = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
 
@@ -183,15 +184,30 @@ struct WorkspaceSidebar: View {
     }
 
     private func pickWorkspaceFolder() {
-        let panel = NSOpenPanel()
-        panel.canChooseFiles = false
-        panel.canChooseDirectories = true
-        panel.allowsMultipleSelection = false
-        panel.canCreateDirectories = true
-        panel.prompt = "Add Workspace"
+        guard !isPresentingFolderPicker else { return }
+        isPresentingFolderPicker = true
 
-        if panel.runModal() == .OK, let url = panel.url {
-            appState.addWorkspace(url: url)
+        DispatchQueue.main.async {
+            let panel = NSOpenPanel()
+            panel.canChooseFiles = false
+            panel.canChooseDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.canCreateDirectories = true
+            panel.prompt = "Add Workspace"
+
+            let handleCompletion: (NSApplication.ModalResponse) -> Void = { response in
+                isPresentingFolderPicker = false
+                guard response == .OK, let url = panel.url else { return }
+                DispatchQueue.main.async {
+                    appState.addWorkspace(url: url)
+                }
+            }
+
+            if let targetWindow = NSApp.keyWindow ?? NSApp.mainWindow {
+                panel.beginSheetModal(for: targetWindow, completionHandler: handleCompletion)
+            } else {
+                panel.begin(completionHandler: handleCompletion)
+            }
         }
     }
 }

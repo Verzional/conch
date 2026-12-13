@@ -356,6 +356,20 @@ nonisolated enum TerminalInputBarPolicy {
         isActive && !isOverlayActive && isBarVisible
     }
 
+    static func canAttemptFocus(
+        isWindowVisible: Bool,
+        isWindowKey: Bool,
+        hasAttachedSheet: Bool,
+        hasModalWindow: Bool,
+        isHiddenOrHasHiddenAncestor: Bool
+    ) -> Bool {
+        isWindowVisible
+            && isWindowKey
+            && !hasAttachedSheet
+            && !hasModalWindow
+            && !isHiddenOrHasHiddenAncestor
+    }
+
     static func shouldAllowPassiveBlockHover(
         isCommandHidden: Bool,
         isMouseCaptured: Bool
@@ -945,13 +959,14 @@ private final class CommandInputTextView: NSTextView {
     var onFocusChange: ((Bool) -> Void)?
 
     var canAttemptFocus: Bool {
-        guard let window,
-            window.isVisible,
-            !isHiddenOrHasHiddenAncestor
-        else {
-            return false
-        }
-        return true
+        guard let window else { return false }
+        return TerminalInputBarPolicy.canAttemptFocus(
+            isWindowVisible: window.isVisible,
+            isWindowKey: window.isKeyWindow,
+            hasAttachedSheet: window.attachedSheet != nil,
+            hasModalWindow: NSApp.modalWindow != nil,
+            isHiddenOrHasHiddenAncestor: isHiddenOrHasHiddenAncestor
+        )
     }
 
     func setWantsFocus(_ value: Bool) {
