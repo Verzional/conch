@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.5] - 2026-12-13
+
+### Added
+
+- **settings:** open config directly in configured external editor
+- **navigation:** unify workspace and tab shortcuts and add workspace picker chord
+- **terminal:** separate command blocks with blank line and bold header
+
+### Fixed
+
+- **terminal:** keep autocomplete suppressed while scrolling command history
+
 ## [1.0.4] - 2026-12-13
 
 ### Fixed
