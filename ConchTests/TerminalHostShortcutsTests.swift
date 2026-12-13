@@ -12,12 +12,20 @@ struct TerminalHostShortcutsTests {
     }
 
     @Test func commandChordsAreHostShortcuts() {
-        for key in ["t", "w", "k", "b", "o", ","] {
+        for key in ["t", "w", "k", "b", "o", "q", "h", "m", ","] {
             #expect(isHost(key, [.command]), "⌘\(key)")
         }
         for digit in 1...9 {
             #expect(isHost("\(digit)", [.command]), "⌘\(digit)")
         }
+    }
+
+    @Test func standardAppChordsNeverReachTerminal() {
+        #expect(isHost("h", [.command, .option]))
+        #expect(isHost("f", [.command, .control]))
+        #expect(isHost("Q", [.command, .capsLock]))
+        #expect(!isHost("q", [.control]))
+        #expect(!isHost("h", [.option]))
     }
 
     @Test func diffDrawerAndBlockCopyShortcutsIgnoreCase() {

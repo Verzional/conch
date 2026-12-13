@@ -6,7 +6,7 @@ import QuartzCore
 /// Pure classification of key chords that Conch's menu bar owns and the terminal must not swallow.
 nonisolated enum TerminalHostShortcuts {
     private static let commandCharacters: Set<String> = [
-        "t", "w", "k", "b", "o", ",", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+        "t", "w", "k", "b", "o", "q", "h", "m", ",", "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
     private static let digitCharacters: Set<String> = [
         "1", "2", "3", "4", "5", "6", "7", "8", "9",
@@ -30,6 +30,10 @@ nonisolated enum TerminalHostShortcuts {
             return commandCharacters.contains(chars)
         case [.command, .shift]:
             return chars == "d" || chars == "c"
+        case [.command, .option]:
+            return chars == "h"
+        case [.command, .control]:
+            return chars == "f"
         case [.control, .shift]:
             return digitCharacters.contains(chars)
                 || digitKeyCodes.contains(keyCode)
