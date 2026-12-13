@@ -51,6 +51,7 @@ struct ConchApp: App {
                 .onAppear {
                     let state = appState
                     appDelegate.onWillTerminate = { [weak state] in
+                        state?.persistAllTabScrollbacksSync()
                         state?.stopWatchingWorkspaces()
                     }
                 }

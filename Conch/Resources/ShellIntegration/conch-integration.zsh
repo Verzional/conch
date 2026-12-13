@@ -159,6 +159,21 @@ _conch_preexec() {
 add-zsh-hook precmd _conch_precmd
 add-zsh-hook preexec _conch_preexec
 
+# Restore persisted ANSI scrollback BEFORE the first precmd / OSC 133;A fires so Ghostty
+# classifies restored lines as normal output rather than a semantic prompt region that
+# gets erased on launch-time window resize.
+if (( ! ${+CONCH_INITIAL_COMMAND} || ${#CONCH_INITIAL_COMMAND} == 0 )) \
+  && (( ${+CONCH_RESTORE_SCROLLBACK_FILE} )) \
+  && [[ -r "$CONCH_RESTORE_SCROLLBACK_FILE" ]]; then
+  _conch_did_initial_anchor=1
+  _CONCH_AT_INITIAL_ANCHOR=0
+  builtin printf '\e[2J\e[3J\e[999;1H'
+  command cat -- "$CONCH_RESTORE_SCROLLBACK_FILE"
+  builtin printf '\e[0m\n\e[?25l'
+  command rm -f -- "$CONCH_RESTORE_SCROLLBACK_FILE" 2>/dev/null
+  unset CONCH_RESTORE_SCROLLBACK_FILE
+fi
+
 # Run one-shot preset command (e.g., `conch spawn`) once after user `.zshrc` and Ghostty
 # integration have loaded, then hand straight back into Conch's docked shell prompt.
 if (( ${+CONCH_INITIAL_COMMAND} )) && [[ -n "$CONCH_INITIAL_COMMAND" ]]; then

@@ -34,6 +34,7 @@ struct TerminalLeafView: View {
     @State private var bootSafetyTask: Task<Void, Never>?
     @State private var autocompleteState = AutocompletePopoverState()
     @State private var autocompleteTask: Task<Void, Never>?
+    @State private var scrollbackSaveTask: Task<Void, Never>?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
@@ -186,6 +187,10 @@ struct TerminalLeafView: View {
                 isActive: isActive
             )
             configureInteractionController()
+            let controller = interactionController
+            tab.captureScrollbackForPersistence = { [weak controller] in
+                controller?.captureScrollbackForPersistence() ?? .skipped
+            }
             if !hasReconciledInitialCommand {
                 hasReconciledInitialCommand = true
                 if executionVisibility.isBarHidden,
@@ -307,11 +312,13 @@ struct TerminalLeafView: View {
         }
         .onDisappear {
             inputBridge.clearActiveOwnerIfNeeded(tabID: tab.id)
+            tab.captureScrollbackForPersistence = nil
             clearBlockHoverTask?.cancel()
             hideBarGraceTask?.cancel()
             bootRevealTask?.cancel()
             bootSafetyTask?.cancel()
             autocompleteTask?.cancel()
+            scrollbackSaveTask?.cancel()
         }
     }
 
@@ -440,6 +447,22 @@ struct TerminalLeafView: View {
         }
         if didRestoreBar {
             syncFocus()
+        }
+        scheduleScrollbackSnapshotSave()
+    }
+
+    private func scheduleScrollbackSnapshotSave() {
+        scrollbackSaveTask?.cancel()
+        let store = sessionStore
+        let tabID = tab.id
+        scrollbackSaveTask = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            guard case .captured(let content) = interactionController.captureScrollbackForPersistence()
+            else {
+                return
+            }
+            await store.saveTabScrollback(content, for: tabID)
         }
     }
 

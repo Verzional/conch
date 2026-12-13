@@ -96,11 +96,22 @@ enum TerminalSurfaceBootstrapper {
         state.controller.setTerminalConfiguration(
             TerminalConfigAdapter.terminalConfiguration(for: config)
         )
+        var restoredScrollbackPath: String?
+        if tab.initialCommand == nil,
+            let restored = tab.restoredScrollback,
+            !restored.isEmpty,
+            let stagedURL = ConchShellIntegration.stageRestoredScrollback(restored, for: tab.id)
+        {
+            restoredScrollbackPath = stagedURL.path
+            tab.restoredScrollback = nil
+        }
+
         let shellIntegrationEnv = ConchShellIntegration.environmentVariables(
             tabKind: tab.kind,
             initialCommand: tab.initialCommand,
             defaultShell: config.normalizedDefaultShell,
-            ghosttyResourcesPath: GhosttyRuntimeResources.directoryURL?.path
+            ghosttyResourcesPath: GhosttyRuntimeResources.directoryURL?.path,
+            restoredScrollbackFilePath: restoredScrollbackPath
         )
         let launchCommand = ConchShellIntegration.launchCommand(
             tabKind: tab.kind,

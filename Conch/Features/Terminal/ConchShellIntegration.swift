@@ -26,6 +26,7 @@ enum ConchShellIntegration {
         initialCommand: String?,
         defaultShell: String?,
         ghosttyResourcesPath: String? = nil,
+        restoredScrollbackFilePath: String? = nil,
         userEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) -> [String: String] {
         guard isZshShell(defaultShell: defaultShell, userEnvironment: userEnvironment) else {
@@ -41,6 +42,7 @@ enum ConchShellIntegration {
             initialCommand: initialCommand,
             defaultShell: defaultShell,
             ghosttyResourcesPath: ghosttyResourcesPath,
+            restoredScrollbackFilePath: restoredScrollbackFilePath,
             userEnvironment: userEnvironment,
             stagedDirectoryURL: stagedDirectory
         )
@@ -52,6 +54,7 @@ enum ConchShellIntegration {
         initialCommand: String?,
         defaultShell: String?,
         ghosttyResourcesPath: String? = nil,
+        restoredScrollbackFilePath: String? = nil,
         userEnvironment: [String: String],
         stagedDirectoryURL: URL?
     ) -> [String: String] {
@@ -88,7 +91,38 @@ enum ConchShellIntegration {
             env["CONCH_INITIAL_COMMAND"] = rawInitial
         }
 
+        if let scrollbackPath = restoredScrollbackFilePath?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !scrollbackPath.isEmpty
+        {
+            env["CONCH_RESTORE_SCROLLBACK_FILE"] = scrollbackPath
+        }
+
         return env
+    }
+
+    /// Stages a tab's persisted ANSI scrollback into a one-shot temp file consumed and deleted
+    /// by `conch-integration.zsh` during initial shell boot.
+    nonisolated static func stageRestoredScrollback(
+        _ content: String,
+        for tabID: UUID,
+        stagingDirectory: URL? = nil,
+        fileManager: FileManager = .default
+    ) -> URL? {
+        guard !content.isEmpty else { return nil }
+        let directory =
+            stagingDirectory
+            ?? fileManager.temporaryDirectory
+                .appendingPathComponent("com.Verzional.Conch", isDirectory: true)
+                .appendingPathComponent("scrollback-restore", isDirectory: true)
+        do {
+            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            let fileURL = directory.appendingPathComponent("\(tabID.uuidString).ansi", isDirectory: false)
+            try content.write(to: fileURL, atomically: true, encoding: .utf8)
+            return fileURL
+        } catch {
+            return nil
+        }
     }
 
     /// Returns the launch command for `TerminalSurfaceOptions.command`.

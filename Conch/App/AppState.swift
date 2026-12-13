@@ -475,6 +475,20 @@ final class AppState {
         }
     }
 
+    func persistAllTabScrollbacksSync() {
+        var scrollbacks: [UUID: String?] = [:]
+        for workspace in workspaces {
+            for tab in workspace.tabs {
+                guard let capture = tab.captureScrollbackForPersistence else { continue }
+                if case .captured(let content) = capture() {
+                    scrollbacks[tab.id] = content
+                }
+            }
+        }
+        guard !scrollbacks.isEmpty else { return }
+        SQLiteSessionStore.saveScrollbacksSync(scrollbacks, to: sessionStore.databaseURL)
+    }
+
     /// Awaits any in-flight asynchronous SQLite/config saves (used by tests and clean shutdown).
     func flushPersistence() async {
         await configSaveTask?.value
@@ -556,7 +570,8 @@ final class AppState {
                             kind: tabSnap.kind,
                             initialCommand: nil,
                             iconSymbol: tabSnap.iconSymbol,
-                            lastWorkingDirectory: lastCWD
+                            lastWorkingDirectory: lastCWD,
+                            restoredScrollback: tabSnap.restoredScrollback
                         )
                     }
                 let workspace = Workspace(

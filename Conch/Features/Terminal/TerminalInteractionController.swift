@@ -189,6 +189,42 @@ final class TerminalInteractionController {
         return writeToPasteboard(resolved.formattedText(for: mode))
     }
 
+    /// Captures the tab's full ANSI scrollback + visible screen (falling back to plain text
+    /// if VT export is unavailable) and sanitizes/caps it for SQLite persistence.
+    func captureScrollbackForPersistence() -> ScrollbackCaptureResult {
+        guard let state,
+            let surface = state.surface,
+            !surface.isMouseCaptured
+        else {
+            return .skipped
+        }
+
+        let scrollback =
+            captureText(action: "write_scrollback_file:open,vt")
+            ?? captureText(action: "write_scrollback_file:open")
+        let screen =
+            captureText(action: "write_screen_file:open,vt")
+            ?? captureText(action: "write_screen_file:open")
+
+        guard scrollback != nil || screen != nil else {
+            return .skipped
+        }
+
+        let combined: String
+        switch (scrollback, screen) {
+        case (let sb?, let sc?) where !sb.isEmpty && !sc.isEmpty:
+            combined = sb.hasSuffix("\n") ? (sb + sc) : (sb + "\n" + sc)
+        case (let sb?, _) where !sb.isEmpty:
+            combined = sb
+        case (_, let sc?) where !sc.isEmpty:
+            combined = sc
+        default:
+            combined = ""
+        }
+
+        return .captured(TerminalScrollbackCodec.sanitizeForPersistence(combined))
+    }
+
     // MARK: - Passive Per-Block Hover
 
     private func handlePassiveHoverRow(_ row: Int, viewHeight: CGFloat, scale: CGFloat) {
