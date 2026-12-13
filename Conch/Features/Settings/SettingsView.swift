@@ -105,7 +105,7 @@ struct SettingsView: View {
 
             Spacer()
 
-            Button("Reveal", action: revealConfig)
+            Button("Open", action: openConfig)
             Button("Reset Defaults", action: resetDefaults)
         }
     }
@@ -165,12 +165,16 @@ struct SettingsView: View {
         loadDrafts()
     }
 
-    private func revealConfig() {
+    private func openConfig() {
+        commitDrafts()
         let url = ConchConfig.defaultURL
         if !FileManager.default.fileExists(atPath: url.path) {
             try? appState.config.save(to: url)
         }
-        NSWorkspace.shared.activateFileViewerSelecting([url])
+        ExternalEditorLauncher.open(
+            FileLocation(url: url, line: nil, column: nil),
+            editor: appState.config.externalEditor
+        )
     }
 }
 
