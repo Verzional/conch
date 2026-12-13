@@ -58,10 +58,10 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 ### 3.4 Horizontal Tab Bar (Top, 32pt, Scoped to Active Workspace)
 
 - Switching workspaces swaps the visible tab bar while keeping all background tabs and PTYs alive.
-- **Collapsed Sidebar Clearance:** Shifts cleanly right of the traffic lights + `[|` button (`120pt` windowed, `50pt` full screen).
+- **Collapsed Sidebar Clearance:** Shifts cleanly right of the traffic lights + `[|` button (`119pt` windowed, `51pt` full screen).
 - **Shrinking Tabs:**
   - Tabs expand up to `max-width: 170pt` and shrink down to `min-width: 84pt` as space tightens, with icon + title on the left, `⌘1–9` / hover `×` flush on the right, and the `+` button tucked immediately after the last tab.
-  - **Reordering & Renaming:** Drag-to-reorder directly on tab pills (leaving empty header space free for window dragging), nudge active tab with `⌘⇧←` / `⌘⇧→`, and rename any tab inline via double-click or the _Rename Tab_ context menu item.
+  - **Reordering & Renaming:** Drag-to-reorder directly on tab pills (leaving empty header space free for window dragging), switch tabs with `⌃⇧←` / `⌃⇧→` or `⌘1–9`, and rename any tab inline via double-click or the _Rename Tab_ context menu item.
   - **Zero visible scrollbar.** When space gets tight, hide `⌘1–9` hint labels first to preserve tab names (shortcuts remain active). Only if tabs overflow `min-width`, allow silent horizontal scrolling with a subtle right-edge fade mask.
   - Monochrome tab icons (`sparkles` for Agent, `server.rack` for Server, `terminal` for Shell); tint muted rose **only** on error.
 - **Far Right Diff Pill:**
@@ -136,10 +136,12 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 | Shortcut      | Action                                             |
 | :------------ | :------------------------------------------------- |
+| `⌘O`          | Add workspace folder                               |
 | `⌘T` / `⌘W`   | New tab / Close active tab                         |
 | `⌘1` – `⌘9`   | Switch to tab 1–9 in active workspace              |
-| `⌘⇧←` / `⌘⇧→` | Move active tab left / right                       |
-| `⌘⌥1` – `⌘⌥9` | Switch to workspace 1–9                            |
+| `⌃⇧←` / `⌃⇧→` | Previous / Next tab (wraps)                        |
+| `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace (wraps)                  |
+| `⌃⇧1` – `⌃⇧9` | Switch to workspace 1–9                            |
 | `⌘K`          | Workspace Quick Switcher                           |
 | `⌘B`          | Toggle Workspace Sidebar                           |
 | `⌘⇧D`         | Toggle Mini Editor Diff Drawer / Unstaged popover  |
