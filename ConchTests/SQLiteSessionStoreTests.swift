@@ -311,4 +311,63 @@ struct SQLiteSessionStoreTests {
         #expect(reloaded == updated)
         #expect(reloaded.workspaces[0].tabs[0].iconSymbol == "sparkles")
     }
+
+    @Test func persistsScrollbackAcrossSnapshotUpdatesAndClearsWhenRemoved() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("scrollback.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let wsID = UUID()
+        let tabA = UUID()
+        let tabB = UUID()
+        let initialSnapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: wsID,
+                    path: "/tmp/scrollback-repo",
+                    sortOrder: 0,
+                    activeTabID: tabA,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tabA,
+                            name: "Shell",
+                            kind: .shell,
+                            initialCommand: nil,
+                            lastWorkingDirectory: "/tmp/scrollback-repo",
+                            sortOrder: 0
+                        ),
+                        PersistedTabSnapshot(
+                            id: tabB,
+                            name: "Server",
+                            kind: .server,
+                            initialCommand: nil,
+                            lastWorkingDirectory: "/tmp/scrollback-repo",
+                            sortOrder: 1
+                        ),
+                    ]
+                )
+            ],
+            activeWorkspaceID: wsID
+        )
+        await store.saveSnapshot(initialSnapshot)
+
+        let ansiA = "\u{1B}[2m❯\u{1B}[0m \u{1B}[1mls\u{1B}[0m\nREADME.md\u{1B}[0m"
+        let ansiB = "Server ready on :3000\u{1B}[0m"
+        await store.saveTabScrollback(ansiA, for: tabA)
+        SQLiteSessionStore.saveScrollbacksSync([tabB: ansiB], to: dbURL)
+
+        // Subsequent metadata snapshot saves must preserve persisted scrollbacks.
+        await store.saveSnapshot(initialSnapshot)
+        let loaded = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(loaded.workspaces.first?.tabs[0].restoredScrollback == ansiA)
+        #expect(loaded.workspaces.first?.tabs[1].restoredScrollback == ansiB)
+
+        // Saving `nil` clears scrollback (e.g., after `clear`).
+        await store.saveTabScrollback(nil, for: tabA)
+        let afterClear = await store.loadSnapshot()
+        #expect(afterClear.workspaces.first?.tabs[0].restoredScrollback == nil)
+        #expect(afterClear.workspaces.first?.tabs[1].restoredScrollback == ansiB)
+    }
 }

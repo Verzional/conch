@@ -2,6 +2,11 @@ import Foundation
 import GhosttyTerminal
 import Observation
 
+nonisolated enum ScrollbackCaptureResult: Equatable, Sendable {
+    case captured(String?)
+    case skipped
+}
+
 @Observable
 @MainActor
 final class TerminalTab: Identifiable {
@@ -42,13 +47,20 @@ final class TerminalTab: Identifiable {
     @ObservationIgnored
     var lastWorkingDirectory: URL?
 
+    @ObservationIgnored
+    var restoredScrollback: String?
+
+    @ObservationIgnored
+    var captureScrollbackForPersistence: (() -> ScrollbackCaptureResult)?
+
     init(
         id: UUID = UUID(),
         name: String,
         kind: Kind = .shell,
         initialCommand: String? = nil,
         iconSymbol: String? = nil,
-        lastWorkingDirectory: URL? = nil
+        lastWorkingDirectory: URL? = nil,
+        restoredScrollback: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -56,5 +68,6 @@ final class TerminalTab: Identifiable {
         self.initialCommand = initialCommand
         self.iconSymbol = iconSymbol
         self.lastWorkingDirectory = lastWorkingDirectory
+        self.restoredScrollback = restoredScrollback
     }
 }

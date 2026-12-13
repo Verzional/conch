@@ -9,6 +9,7 @@ nonisolated struct PersistedTabSnapshot: Equatable, Sendable {
     let iconSymbol: String?
     let lastWorkingDirectory: String?
     let sortOrder: Int
+    let restoredScrollback: String?
 
     init(
         id: UUID,
@@ -17,7 +18,8 @@ nonisolated struct PersistedTabSnapshot: Equatable, Sendable {
         initialCommand: String?,
         iconSymbol: String? = nil,
         lastWorkingDirectory: String?,
-        sortOrder: Int
+        sortOrder: Int,
+        restoredScrollback: String? = nil
     ) {
         self.id = id
         self.name = name
@@ -26,6 +28,7 @@ nonisolated struct PersistedTabSnapshot: Equatable, Sendable {
         self.iconSymbol = iconSymbol
         self.lastWorkingDirectory = lastWorkingDirectory
         self.sortOrder = sortOrder
+        self.restoredScrollback = restoredScrollback
     }
 }
 
@@ -64,7 +67,7 @@ actor SQLiteSessionStore {
     }
 
     private static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
-    private static let currentSchemaVersion = "2"
+    private static let currentSchemaVersion = "3"
 
     let databaseURL: URL
     private nonisolated(unsafe) var db: OpaquePointer?
@@ -334,6 +337,28 @@ actor SQLiteSessionStore {
         return frequencies
     }
 
+    func saveTabScrollback(
+        _ content: String?,
+        for tabID: UUID,
+        updatedAt: TimeInterval = Date().timeIntervalSince1970
+    ) {
+        guard let handle = ensureOpen() else { return }
+        Self.writeScrollbacks([tabID: content], updatedAt: updatedAt, on: handle)
+    }
+
+    /// Synchronous batch scrollback flush used once during `applicationWillTerminate`
+    /// so every live tab's latest output is committed before the process exits.
+    nonisolated static func saveScrollbacksSync(
+        _ scrollbacks: [UUID: String?],
+        to databaseURL: URL,
+        updatedAt: TimeInterval = Date().timeIntervalSince1970
+    ) {
+        guard !scrollbacks.isEmpty else { return }
+        guard let handle = openDatabase(at: databaseURL) else { return }
+        defer { sqlite3_close_v2(handle) }
+        writeScrollbacks(scrollbacks, updatedAt: updatedAt, on: handle)
+    }
+
     // MARK: - Connection & Schema Helpers
 
     private func ensureOpen() -> OpaquePointer? {
@@ -393,6 +418,11 @@ actor SQLiteSessionStore {
                 command TEXT NOT NULL,
                 cwd TEXT,
                 created_at REAL NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS tab_scrollback (
+                tab_id TEXT PRIMARY KEY REFERENCES tabs(id) ON DELETE CASCADE,
+                content TEXT NOT NULL,
+                updated_at REAL NOT NULL
             );
             CREATE INDEX IF NOT EXISTS idx_tabs_workspace_order
                 ON tabs (workspace_id, sort_order);
@@ -459,9 +489,19 @@ actor SQLiteSessionStore {
         var tabsByWorkspace: [UUID: [PersistedTabSnapshot]] = [:]
         var tabStmt: OpaquePointer?
         let tabSQL = """
-            SELECT id, workspace_id, name, kind, initial_command, icon_symbol, last_cwd, sort_order
-            FROM tabs
-            ORDER BY sort_order ASC;
+            SELECT
+                t.id,
+                t.workspace_id,
+                t.name,
+                t.kind,
+                t.initial_command,
+                t.icon_symbol,
+                t.last_cwd,
+                t.sort_order,
+                s.content
+            FROM tabs t
+            LEFT JOIN tab_scrollback s ON s.tab_id = t.id
+            ORDER BY t.sort_order ASC;
             """
         if sqlite3_prepare_v2(handle, tabSQL, -1, &tabStmt, nil) == SQLITE_OK, let tabStmt {
             defer { sqlite3_finalize(tabStmt) }
@@ -480,6 +520,7 @@ actor SQLiteSessionStore {
                 let iconSymbol = columnText(at: 5, in: tabStmt)
                 let lastCWD = columnText(at: 6, in: tabStmt)
                 let sortOrder = Int(sqlite3_column_int(tabStmt, 7))
+                let restoredScrollback = columnText(at: 8, in: tabStmt)
                 let tab = PersistedTabSnapshot(
                     id: id,
                     name: name,
@@ -487,7 +528,8 @@ actor SQLiteSessionStore {
                     initialCommand: initialCommand,
                     iconSymbol: iconSymbol,
                     lastWorkingDirectory: lastCWD,
-                    sortOrder: sortOrder
+                    sortOrder: sortOrder,
+                    restoredScrollback: restoredScrollback
                 )
                 tabsByWorkspace[wsID, default: []].append(tab)
             }
@@ -526,6 +568,62 @@ actor SQLiteSessionStore {
         }
 
         return SessionSnapshot(workspaces: workspaces, activeWorkspaceID: activeWorkspaceID)
+    }
+
+    private nonisolated static func writeScrollbacks(
+        _ scrollbacks: [UUID: String?],
+        updatedAt: TimeInterval,
+        on handle: OpaquePointer
+    ) {
+        guard !scrollbacks.isEmpty, exec("BEGIN IMMEDIATE;", on: handle) else { return }
+        var didCommit = false
+        defer {
+            if !didCommit {
+                _ = exec("ROLLBACK;", on: handle)
+            }
+        }
+
+        var upsertStmt: OpaquePointer?
+        let upsertSQL = """
+            INSERT INTO tab_scrollback (tab_id, content, updated_at)
+            SELECT id, ?, ? FROM tabs WHERE id = ?
+            ON CONFLICT(tab_id) DO UPDATE SET
+                content = excluded.content,
+                updated_at = excluded.updated_at;
+            """
+        var deleteStmt: OpaquePointer?
+        let deleteSQL = "DELETE FROM tab_scrollback WHERE tab_id = ?;"
+
+        let hasUpsert =
+            sqlite3_prepare_v2(handle, upsertSQL, -1, &upsertStmt, nil) == SQLITE_OK
+        let hasDelete =
+            sqlite3_prepare_v2(handle, deleteSQL, -1, &deleteStmt, nil) == SQLITE_OK
+        defer {
+            if let upsertStmt { sqlite3_finalize(upsertStmt) }
+            if let deleteStmt { sqlite3_finalize(deleteStmt) }
+        }
+
+        for (tabID, content) in scrollbacks {
+            if let content, !content.isEmpty {
+                guard hasUpsert, let upsertStmt else { continue }
+                sqlite3_reset(upsertStmt)
+                sqlite3_clear_bindings(upsertStmt)
+                bindText(content, at: 1, in: upsertStmt)
+                sqlite3_bind_double(upsertStmt, 2, updatedAt)
+                bindText(tabID.uuidString, at: 3, in: upsertStmt)
+                _ = sqlite3_step(upsertStmt)
+            } else {
+                guard hasDelete, let deleteStmt else { continue }
+                sqlite3_reset(deleteStmt)
+                sqlite3_clear_bindings(deleteStmt)
+                bindText(tabID.uuidString, at: 1, in: deleteStmt)
+                _ = sqlite3_step(deleteStmt)
+            }
+        }
+
+        if exec("COMMIT;", on: handle) {
+            didCommit = true
+        }
     }
 
     private nonisolated static func exec(_ sql: String, on handle: OpaquePointer) -> Bool {
