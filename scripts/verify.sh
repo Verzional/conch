@@ -34,7 +34,7 @@ run_xcodebuild() {
   else
     xcodebuild "$@" 2>&1 | tee "$LOG_FILE" \
       | grep -vE '^[[:space:]]+/' \
-      | grep -E 'error:|warning:|^Test (Case|Suite)|^\*\* |BUILD (SUCCEEDED|FAILED)|Test run|Suite .* (started|passed|failed)|Test .* (started|passed|failed)' || true
+      | grep -E 'error:|warning:|^Test (Case|Suite)|^\*\* |BUILD (SUCCEEDED|FAILED)|Test run|Suite .* (started|passed|failed)|Test .* (started|passed|failed)'
   fi
   status=${PIPESTATUS[0]}
   set -e
