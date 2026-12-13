@@ -235,6 +235,10 @@ nonisolated struct CommandHistoryRing: Equatable, Sendable {
     private(set) var cursor: Int?
     private var stashedDraft: String = ""
 
+    var isNavigating: Bool {
+        cursor != nil
+    }
+
     init(capacity: Int = 200) {
         self.capacity = max(1, capacity)
     }

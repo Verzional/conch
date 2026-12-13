@@ -478,8 +478,14 @@ struct TerminalLeafView: View {
         inputBridge.onAutocompleteEnter = handleAutocompleteEnter
         inputBridge.onAutocompleteEscape = handleAutocompleteEscape
         inputBridge.onDismissAutocomplete = { dismissAutocomplete(reset: true) }
-        inputBridge.onHistoryUp = { commandHistory.navigateUp(currentDraft: inputDraft) }
-        inputBridge.onHistoryDown = { commandHistory.navigateDown() }
+        inputBridge.onHistoryUp = {
+            dismissAutocomplete(reset: true)
+            return commandHistory.navigateUp(currentDraft: inputDraft)
+        }
+        inputBridge.onHistoryDown = {
+            dismissAutocomplete(reset: true)
+            return commandHistory.navigateDown()
+        }
         inputBridge.onResetHistoryNavigation = { commandHistory.resetNavigation() }
     }
 
@@ -533,6 +539,10 @@ struct TerminalLeafView: View {
             dismissAutocomplete(reset: true)
             return
         }
+        if commandHistory.isNavigating {
+            dismissAutocomplete(reset: true)
+            return
+        }
         if autocompleteState.dismissedForDraft == newDraft {
             return
         }
@@ -552,6 +562,7 @@ struct TerminalLeafView: View {
             shouldShowInputBar,
             !isOverlayActive,
             !state.isMouseCaptured,
+            !commandHistory.isNavigating,
             !draft.contains("\n"),
             !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         else {
@@ -612,6 +623,7 @@ struct TerminalLeafView: View {
         else {
             return
         }
+        commandHistory.resetNavigation()
         autocompleteState.clearDismissal()
         scheduleAutocompleteQuery(for: inputDraft, debounceMilliseconds: 0, autoAcceptSingle: true)
     }
