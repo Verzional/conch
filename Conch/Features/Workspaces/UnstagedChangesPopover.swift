@@ -281,9 +281,7 @@ struct UnstagedChangesPopover: View {
         guard !paths.isEmpty else { return }
         isStagingAll = true
         Task {
-            for path in paths {
-                await appState.stageFile(path: path, in: workspace)
-            }
+            await appState.stageFiles(paths, in: workspace)
             isStagingAll = false
         }
     }

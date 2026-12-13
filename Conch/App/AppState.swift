@@ -437,8 +437,13 @@ final class AppState {
     }
 
     func stageFile(path: String, in workspace: Workspace) async {
-        if let snapshot = try? await workspaceWatcher.stageFile(
-            relativePath: path,
+        await stageFiles([path], in: workspace)
+    }
+
+    func stageFiles(_ paths: [String], in workspace: Workspace) async {
+        guard !paths.isEmpty else { return }
+        if let snapshot = try? await workspaceWatcher.stageFiles(
+            relativePaths: paths,
             in: workspace.id,
             fallbackRootURL: workspace.rootURL
         ) {
@@ -467,15 +472,15 @@ final class AppState {
     }
 
     func stopWatchingWorkspaces() {
-        let watcher = workspaceWatcher
-        let previous = watcherSyncTask
-        watcherSyncTask = Task.detached(priority: .utility) {
-            await previous?.value
-            await watcher.stopAll()
-        }
+        watcherSyncTask?.cancel()
+        watcherSyncTask = nil
+        workspaceWatcher.stopAllSync()
     }
 
     func persistSessionAndScrollbacksSync() {
+        sessionSaveTask?.cancel()
+        sessionSaveTask = nil
+
         let snapshot = makeSessionSnapshot()
         var scrollbacks: [UUID: String?] = [:]
         for workspace in workspaces {
@@ -496,10 +501,9 @@ final class AppState {
                 }
             }
         }
-        SQLiteSessionStore.saveSessionAndScrollbacksSync(
+        sessionStore.saveSessionAndScrollbacksSync(
             snapshot: snapshot,
-            scrollbacks: scrollbacks,
-            to: sessionStore.databaseURL
+            scrollbacks: scrollbacks
         )
     }
 
@@ -656,6 +660,7 @@ final class AppState {
         let previous = sessionSaveTask
         sessionSaveTask = Task.detached(priority: .userInitiated) {
             await previous?.value
+            guard !Task.isCancelled else { return }
             await store.saveSnapshot(snapshot)
         }
     }

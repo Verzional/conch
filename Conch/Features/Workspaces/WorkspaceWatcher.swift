@@ -1,4 +1,5 @@
 import CoreServices
+import Darwin
 import Dispatch
 import Foundation
 import os
@@ -486,10 +487,20 @@ private nonisolated enum GitSubprocessRunner {
                 let timeoutTask = Task.detached(priority: .utility) {
                     try? await Task.sleep(for: .seconds(timeoutSeconds))
                     guard !Task.isCancelled else { return }
+                    let shouldTerminate = timeoutTaskLock.withLock { !$0.terminated }
+                    guard shouldTerminate else { return }
+                    finish(-1, true)
                     if process.isRunning {
                         process.terminate()
                     }
-                    finish(-1, true)
+                    try? await Task.sleep(for: .milliseconds(250))
+                    let shouldKill = timeoutTaskLock.withLock { !$0.terminated }
+                    if shouldKill, process.isRunning {
+                        let pid = process.processIdentifier
+                        if pid > 0 {
+                            _ = Darwin.kill(pid, SIGKILL)
+                        }
+                    }
                 }
                 timeoutTaskLock.withLock { state in
                     if state.terminated {
@@ -523,11 +534,16 @@ private nonisolated final class FSEventContextBox: Sendable {
 /// Owns one `CoreServices` `FSEventStreamRef` for a watched workspace directory.
 ///
 /// Synchronization invariant for `@unchecked Sendable`:
-/// All lifecycle mutations (`start` / `stop`) occur exclusively inside `WorkspaceWatcher` actor
-/// isolation; the C callback executes strictly on `eventQueue` and only reads the immutable
-/// `Sendable` `FSEventContextBox`.
+/// The underlying `FSEventStreamRef` pointer is guarded by `streamLock`, making `stop()`
+/// idempotent and thread-safe across both `WorkspaceWatcher` actor isolation and synchronous
+/// app-termination teardown (`stopAllSync()`). The C callback executes strictly on `eventQueue`
+/// and only reads the immutable `Sendable` `FSEventContextBox`.
 private nonisolated final class FSEventStreamHandle: @unchecked Sendable {
-    private var stream: FSEventStreamRef?
+    private struct StreamBox: @unchecked Sendable {
+        var ref: FSEventStreamRef?
+    }
+
+    private let streamLock = OSAllocatedUnfairLock<StreamBox>(initialState: StreamBox(ref: nil))
 
     init?(
         workspaceID: UUID,
@@ -625,15 +641,20 @@ private nonisolated final class FSEventStreamHandle: @unchecked Sendable {
             return nil
         }
 
-        self.stream = createdStream
+        let streamBox = StreamBox(ref: createdStream)
+        streamLock.withLock { $0 = streamBox }
     }
 
     func stop() {
-        guard let stream else { return }
-        self.stream = nil
-        FSEventStreamStop(stream)
-        FSEventStreamInvalidate(stream)
-        FSEventStreamRelease(stream)
+        let taken: StreamBox = streamLock.withLock { box in
+            let current = box
+            box = StreamBox(ref: nil)
+            return current
+        }
+        guard let activeStream = taken.ref else { return }
+        FSEventStreamStop(activeStream)
+        FSEventStreamInvalidate(activeStream)
+        FSEventStreamRelease(activeStream)
     }
 
     deinit {
@@ -651,8 +672,15 @@ actor WorkspaceWatcher {
         var debounceTask: Task<Void, Never>?
         var isRefreshing: Bool = false
         var needsFollowUpRefresh: Bool = false
+        var pendingForcePublish: Bool = false
+        var refreshWaiters: [CheckedContinuation<WorkspaceGitSnapshot, Never>] = []
         var lastSnapshot: WorkspaceGitSnapshot?
         var transientFailureCount: Int = 0
+    }
+
+    private struct ActiveStreamsState: Sendable {
+        var isTerminating: Bool = false
+        var handles: [UUID: FSEventStreamHandle] = [:]
     }
 
     private static let debounceMilliseconds: Int = 250
@@ -662,6 +690,9 @@ actor WorkspaceWatcher {
     private let eventQueue = DispatchQueue(
         label: "com.conch.workspace-watcher.fsevents",
         qos: .utility
+    )
+    private let activeStreamsLock = OSAllocatedUnfairLock<ActiveStreamsState>(
+        initialState: ActiveStreamsState()
     )
     private var entries: [UUID: WatchedEntry] = [:]
     private var onSnapshot: (@Sendable (UUID, WorkspaceGitSnapshot) -> Void)?
@@ -706,13 +737,35 @@ actor WorkspaceWatcher {
     }
 
     func hasActiveStream(for id: UUID) -> Bool {
-        entries[id]?.streamHandle != nil
+        activeStreamsLock.withLock { $0.handles[id] != nil }
     }
 
     /// Immediately stops and releases all `FSEvents` streams and pending debounce tasks.
     func stopAll() {
         for id in Array(entries.keys) {
             removeEntry(id: id)
+        }
+        let leftover = activeStreamsLock.withLock { state -> [FSEventStreamHandle] in
+            let handles = Array(state.handles.values)
+            state.handles.removeAll()
+            return handles
+        }
+        for handle in leftover {
+            handle.stop()
+        }
+    }
+
+    /// Synchronously stops and invalidates all active `FSEventStream`s (safe to invoke directly
+    /// from `applicationWillTerminate` without hopping onto the actor or spawning a detached Task).
+    nonisolated func stopAllSync() {
+        let handles = activeStreamsLock.withLock { state -> [FSEventStreamHandle] in
+            state.isTerminating = true
+            let active = Array(state.handles.values)
+            state.handles.removeAll()
+            return active
+        }
+        for handle in handles {
+            handle.stop()
         }
     }
 
@@ -734,14 +787,25 @@ actor WorkspaceWatcher {
         guard var entry = entries[id] else { return .nonGit }
         if entry.isRefreshing {
             entry.needsFollowUpRefresh = true
+            if forcePublish {
+                entry.pendingForcePublish = true
+            }
             entries[id] = entry
-            return entry.lastSnapshot ?? .nonGit
+            return await withCheckedContinuation { continuation in
+                if var current = entries[id], current.isRefreshing {
+                    current.refreshWaiters.append(continuation)
+                    entries[id] = current
+                } else {
+                    continuation.resume(returning: entries[id]?.lastSnapshot ?? .nonGit)
+                }
+            }
         }
 
         entry.debounceTask?.cancel()
         entry.debounceTask = nil
         entry.isRefreshing = true
         entry.needsFollowUpRefresh = false
+        entry.pendingForcePublish = false
         entries[id] = entry
 
         var latestSnapshot = entry.lastSnapshot ?? .nonGit
@@ -751,18 +815,24 @@ actor WorkspaceWatcher {
             guard let current = entries[id] else {
                 return latestSnapshot
             }
-            let probed = await Self.probeGitSnapshot(for: current.rootURL)
-            guard var refreshed = entries[id] else {
+            let probedRootURL = current.rootURL
+            let probed = await Self.probeGitSnapshot(for: probedRootURL)
+            guard var refreshed = entries[id], refreshed.rootURL == probedRootURL else {
                 return probed ?? latestSnapshot
             }
 
             guard let snapshot = probed else {
                 // Transient probe failure (e.g. EMFILE / timeout): keep the last known snapshot and
                 // schedule a bounded retry instead of marking a Git repository as non-Git.
+                let hadPendingFollowUp =
+                    refreshed.needsFollowUpRefresh || refreshed.pendingForcePublish
+                let waiters = refreshed.refreshWaiters
+                refreshed.refreshWaiters.removeAll()
                 refreshed.needsFollowUpRefresh = false
+                refreshed.pendingForcePublish = false
                 refreshed.isRefreshing = false
                 refreshed.transientFailureCount += 1
-                if refreshed.lastSnapshot == nil,
+                if (refreshed.lastSnapshot == nil || hadPendingFollowUp || shouldForcePublish),
                     refreshed.transientFailureCount <= Self.maxTransientRetries
                 {
                     refreshed.debounceTask?.cancel()
@@ -774,6 +844,9 @@ actor WorkspaceWatcher {
                     }
                 }
                 entries[id] = refreshed
+                for waiter in waiters {
+                    waiter.resume(returning: latestSnapshot)
+                }
                 return latestSnapshot
             }
 
@@ -782,18 +855,30 @@ actor WorkspaceWatcher {
             if snapshot.branch != nil {
                 if refreshed.streamHandle == nil {
                     let workspaceID = refreshed.id
-                    refreshed.streamHandle = FSEventStreamHandle(
+                    if let created = FSEventStreamHandle(
                         workspaceID: workspaceID,
                         rootURL: refreshed.rootURL,
-                        eventQueue: eventQueue
-                    ) { [weak self] changedID in
-                        Task {
-                            await self?.handleFSEvent(workspaceID: changedID)
+                        eventQueue: eventQueue,
+                        onRelevantEvent: { [weak self] changedID in
+                            Task {
+                                await self?.handleFSEvent(workspaceID: changedID)
+                            }
+                        }
+                    ) {
+                        let registered = activeStreamsLock.withLock { state -> Bool in
+                            guard !state.isTerminating else { return false }
+                            state.handles[workspaceID] = created
+                            return true
+                        }
+                        if registered {
+                            refreshed.streamHandle = created
+                        } else {
+                            created.stop()
                         }
                     }
                 }
             } else if let stream = refreshed.streamHandle {
-                stream.stop()
+                unregisterAndStopStream(for: refreshed.id, handle: stream)
                 refreshed.streamHandle = nil
             }
             if shouldForcePublish || refreshed.lastSnapshot != snapshot {
@@ -803,13 +888,21 @@ actor WorkspaceWatcher {
             shouldForcePublish = false
 
             if refreshed.needsFollowUpRefresh {
+                let pendingForce = refreshed.pendingForcePublish
                 refreshed.needsFollowUpRefresh = false
+                refreshed.pendingForcePublish = false
                 entries[id] = refreshed
+                shouldForcePublish = pendingForce
                 continue
             }
 
+            let waiters = refreshed.refreshWaiters
+            refreshed.refreshWaiters.removeAll()
             refreshed.isRefreshing = false
             entries[id] = refreshed
+            for waiter in waiters {
+                waiter.resume(returning: latestSnapshot)
+            }
             return latestSnapshot
         }
     }
@@ -821,11 +914,43 @@ actor WorkspaceWatcher {
         in workspaceID: UUID,
         fallbackRootURL: URL? = nil
     ) async throws -> WorkspaceGitSnapshot {
+        try await stageFiles(
+            relativePaths: [relativePath],
+            in: workspaceID,
+            fallbackRootURL: fallbackRootURL
+        )
+    }
+
+    /// Stages one or more repo-relative files in a single `git add -- <paths...>` call and
+    /// performs one coalesced status refresh.
+    @discardableResult
+    func stageFiles(
+        relativePaths: [String],
+        in workspaceID: UUID,
+        fallbackRootURL: URL? = nil
+    ) async throws -> WorkspaceGitSnapshot {
         let rootURL = try resolveWorkspaceRoot(for: workspaceID, fallbackRootURL: fallbackRootURL)
-        _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: relativePath, in: rootURL)
+
+        var seen: Set<String> = []
+        var uniquePaths: [String] = []
+        uniquePaths.reserveCapacity(relativePaths.count)
+        for path in relativePaths {
+            _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: path, in: rootURL)
+            if seen.insert(path).inserted {
+                uniquePaths.append(path)
+            }
+        }
+
+        guard !uniquePaths.isEmpty else {
+            return await refreshWorkspace(
+                id: workspaceID,
+                fallbackRootURL: fallbackRootURL,
+                forcePublish: true
+            )
+        }
 
         let result = await GitSubprocessRunner.run(
-            arguments: ["add", "--", relativePath],
+            arguments: ["add", "--"] + uniquePaths,
             in: rootURL
         )
         if result.timedOut {
@@ -997,7 +1122,24 @@ actor WorkspaceWatcher {
     private func removeEntry(id: UUID) {
         guard let existing = entries.removeValue(forKey: id) else { return }
         existing.debounceTask?.cancel()
-        existing.streamHandle?.stop()
+        if let stream = existing.streamHandle {
+            unregisterAndStopStream(for: id, handle: stream)
+        } else {
+            _ = activeStreamsLock.withLock { $0.handles.removeValue(forKey: id) }
+        }
+        let fallback = existing.lastSnapshot ?? .nonGit
+        for waiter in existing.refreshWaiters {
+            waiter.resume(returning: fallback)
+        }
+    }
+
+    private func unregisterAndStopStream(for id: UUID, handle: FSEventStreamHandle) {
+        activeStreamsLock.withLock { state in
+            if state.handles[id] === handle {
+                state.handles.removeValue(forKey: id)
+            }
+        }
+        handle.stop()
     }
 
     private func resolveWorkspaceRoot(for workspaceID: UUID, fallbackRootURL: URL?) throws -> URL {

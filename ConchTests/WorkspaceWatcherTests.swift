@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 
 @testable import Conch
@@ -28,12 +29,35 @@ struct WorkspaceWatcherTests {
         process.standardOutput = stdoutPipe
         process.standardError = stderrPipe
         try process.run()
-        let outData = stdoutPipe.fileHandleForReading.readDataToEndOfFile()
-        let errData = stderrPipe.fileHandleForReading.readDataToEndOfFile()
-        process.waitUntilExit()
+        try? stdoutPipe.fileHandleForWriting.close()
+        try? stderrPipe.fileHandleForWriting.close()
 
-        let outText = String(decoding: outData, as: UTF8.self)
-        let errText = String(decoding: errData, as: UTF8.self)
+        let outBox = OSAllocatedUnfairLock(initialState: Data())
+        let errBox = OSAllocatedUnfairLock(initialState: Data())
+        let group = DispatchGroup()
+        let outHandle = stdoutPipe.fileHandleForReading
+        let errHandle = stderrPipe.fileHandleForReading
+
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = (try? outHandle.readToEnd()) ?? Data()
+            outBox.withLock { $0 = data }
+            try? outHandle.close()
+            group.leave()
+        }
+        group.enter()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let data = (try? errHandle.readToEnd()) ?? Data()
+            errBox.withLock { $0 = data }
+            try? errHandle.close()
+            group.leave()
+        }
+
+        process.waitUntilExit()
+        group.wait()
+
+        let outText = String(decoding: outBox.withLock { $0 }, as: UTF8.self)
+        let errText = String(decoding: errBox.withLock { $0 }, as: UTF8.self)
         #expect(
             process.terminationStatus == 0,
             "git \(arguments.joined(separator: " ")) failed: \(errText)"
@@ -530,5 +554,77 @@ struct WorkspaceWatcherTests {
         }
         #expect(workspace.gitBranch == "main")
         appState.stopWatchingWorkspaces()
+    }
+
+    @Test func batchStageFilesStagesAllInOneCallAndRejectsTraversalAtomically() async throws {
+        let repo = try makeTempDirectory(prefix: "conch-batch-stage")
+        defer { try? FileManager.default.removeItem(at: repo) }
+
+        try runGit(["init", "-b", "main"], in: repo)
+        let tracked = repo.appendingPathComponent("a.txt")
+        try "v1\n".write(to: tracked, atomically: true, encoding: .utf8)
+        try runGit(["add", "a.txt"], in: repo)
+        try runGit(["commit", "-m", "initial"], in: repo)
+
+        // Create two unstaged changes: one modified tracked file + one untracked file.
+        try "v2\n".write(to: tracked, atomically: true, encoding: .utf8)
+        try "new\n".write(
+            to: repo.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
+
+        let workspaceID = UUID()
+        let watcher = WorkspaceWatcher()
+        await watcher.syncWorkspaces([(id: workspaceID, rootURL: repo)])
+        let initial = await watcher.refreshWorkspace(id: workspaceID, forcePublish: true)
+        #expect(initial.unstagedFiles.map(\.path) == ["a.txt", "b.txt"])
+
+        // A batch containing a traversal path must fail validation BEFORE staging any sibling file.
+        await #expect(throws: WorkspaceGitError.self) {
+            _ = try await watcher.stageFiles(
+                relativePaths: ["a.txt", "../outside.txt"],
+                in: workspaceID
+            )
+        }
+        let stillUnstaged = await watcher.refreshWorkspace(id: workspaceID, forcePublish: true)
+        #expect(stillUnstaged.unstagedFiles.map(\.path) == ["a.txt", "b.txt"])
+
+        // Staging both valid paths succeeds in one call and clears unstagedFiles.
+        let staged = try await watcher.stageFiles(
+            relativePaths: ["a.txt", "b.txt", "a.txt"],
+            in: workspaceID
+        )
+        #expect(staged.unstagedFiles.isEmpty)
+
+        // Synchronous stop tears down the active FSEventStream immediately.
+        #expect(await watcher.hasActiveStream(for: workspaceID))
+        watcher.stopAllSync()
+        #expect(!(await watcher.hasActiveStream(for: workspaceID)))
+    }
+
+    @Test func concurrentRefreshWaiterReceivesFreshPostMutationSnapshot() async throws {
+        let repo = try makeTempDirectory(prefix: "conch-reentrant-refresh")
+        defer { try? FileManager.default.removeItem(at: repo) }
+
+        try runGit(["init", "-b", "main"], in: repo)
+        let file = repo.appendingPathComponent("notes.txt")
+        try "line 1\n".write(to: file, atomically: true, encoding: .utf8)
+        try runGit(["add", "notes.txt"], in: repo)
+        try runGit(["commit", "-m", "initial"], in: repo)
+
+        try "line 1\nline 2\n".write(to: file, atomically: true, encoding: .utf8)
+
+        let workspaceID = UUID()
+        let watcher = WorkspaceWatcher()
+        await watcher.syncWorkspaces([(id: workspaceID, rootURL: repo)])
+        let baseline = await watcher.refreshWorkspace(id: workspaceID, forcePublish: true)
+        #expect(baseline.unstagedFiles.map(\.path) == ["notes.txt"])
+
+        // Kick off a background refresh and concurrently stage the file; the stageFile call
+        // (and any waiter queued behind the in-flight refresh) must observe the post-stage state.
+        async let overlappingRefresh = watcher.refreshWorkspace(id: workspaceID)
+        let afterStage = try await watcher.stageFile(relativePath: "notes.txt", in: workspaceID)
+        _ = await overlappingRefresh
+
+        #expect(afterStage.unstagedFiles.isEmpty)
+        watcher.stopAllSync()
     }
 }
