@@ -463,4 +463,111 @@ struct SQLiteSessionStoreTests {
         #expect(tabs[1].restoredScrollback == nil)
         #expect(tabs[2].restoredScrollback == "fresh\u{1B}[0m")
     }
+
+    @Test func failedMidTransactionWriteRollsBackWithoutWipingExistingSession() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("rollback.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let existingWS = UUID()
+        let existingTab = UUID()
+        let validSnapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: existingWS,
+                    path: "/tmp/valid-repo",
+                    sortOrder: 0,
+                    activeTabID: existingTab,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: existingTab, name: "Shell", kind: .shell, initialCommand: nil,
+                            lastWorkingDirectory: "/tmp/valid-repo", sortOrder: 0)
+                    ]
+                )
+            ],
+            activeWorkspaceID: existingWS
+        )
+        await store.saveSnapshot(validSnapshot)
+        await store.saveTabScrollback("saved-output\u{1B}[0m", for: existingTab)
+
+        // Two distinct workspace IDs sharing the same UNIQUE `path` cause `INSERT INTO workspaces`
+        // to fail with SQLITE_CONSTRAINT_UNIQUE *after* `DELETE FROM workspaces WHERE id NOT IN`
+        // has already removed `existingWS`. Checked writes must roll back cleanly.
+        let badWS1 = UUID()
+        let badWS2 = UUID()
+        let invalidSnapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: badWS1, path: "/tmp/duplicate-path", sortOrder: 0, activeTabID: nil, tabs: []
+                ),
+                PersistedWorkspaceSnapshot(
+                    id: badWS2, path: "/tmp/duplicate-path", sortOrder: 1, activeTabID: nil, tabs: []
+                ),
+            ],
+            activeWorkspaceID: badWS1
+        )
+
+        await store.saveSnapshot(invalidSnapshot)
+        let afterAsyncFailure = await store.loadSnapshot()
+        #expect(afterAsyncFailure.workspaces.map(\.id) == [existingWS])
+        #expect(afterAsyncFailure.workspaces.first?.tabs.first?.restoredScrollback == "saved-output\u{1B}[0m")
+
+        store.saveSessionAndScrollbacksSync(
+            snapshot: invalidSnapshot,
+            scrollbacks: [existingTab: nil]
+        )
+        let afterSyncFailure = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(afterSyncFailure.workspaces.map(\.id) == [existingWS])
+        #expect(afterSyncFailure.workspaces.first?.tabs.first?.restoredScrollback == "saved-output\u{1B}[0m")
+    }
+
+    @Test func quitSyncFlushPersistsQueuedPendingCommandsAtomically() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("quit-pending.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let wsID = UUID()
+        let tabID = UUID()
+
+        // Record commands before the brand-new workspace row exists so they enter `pendingCommands`.
+        await store.recordCommand(
+            workspaceID: wsID, tabID: tabID, command: "git status", cwd: "/tmp/new-ws", createdAt: 10
+        )
+        await store.recordCommand(
+            workspaceID: wsID, tabID: tabID, command: "swift test", cwd: "/tmp/new-ws", createdAt: 11
+        )
+        #expect(await store.workspaceHistory(workspaceID: wsID).isEmpty)
+
+        let quitSnapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: wsID,
+                    path: "/tmp/new-ws",
+                    sortOrder: 0,
+                    activeTabID: tabID,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tabID, name: "Shell", kind: .shell, initialCommand: nil,
+                            lastWorkingDirectory: "/tmp/new-ws", sortOrder: 0)
+                    ]
+                )
+            ],
+            activeWorkspaceID: wsID
+        )
+
+        // Quit-time synchronous flush commits workspaces, queued pending commands, and scrollback together.
+        store.saveSessionAndScrollbacksSync(
+            snapshot: quitSnapshot,
+            scrollbacks: [tabID: "❯ git status\u{1B}[0m"]
+        )
+
+        let loaded = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(loaded.workspaces.first?.tabs.first?.restoredScrollback == "❯ git status\u{1B}[0m")
+        #expect(await store.workspaceHistory(workspaceID: wsID) == ["git status", "swift test"])
+        #expect(await store.tabHistory(tabID: tabID) == ["git status", "swift test"])
+    }
 }

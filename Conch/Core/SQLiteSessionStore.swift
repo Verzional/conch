@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SQLite3
 
 nonisolated struct PersistedTabSnapshot: Equatable, Sendable {
@@ -68,9 +69,11 @@ actor SQLiteSessionStore {
 
     private static let sqliteTransient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     private static let currentSchemaVersion = "3"
+    private static let maxPendingCommands = 200
 
     let databaseURL: URL
     private nonisolated(unsafe) var db: OpaquePointer?
+    private let pendingCommandsLock = OSAllocatedUnfairLock<[PendingCommand]>(initialState: [])
 
     init(databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL) {
         self.databaseURL = databaseURL
@@ -105,71 +108,130 @@ actor SQLiteSessionStore {
 
         guard Self.exec("BEGIN IMMEDIATE;", on: handle) else { return }
         var didCommit = false
+        var drainedPending: [PendingCommand] = []
+        var remainingPending: [PendingCommand] = []
         defer {
             if !didCommit {
                 _ = Self.exec("ROLLBACK;", on: handle)
+                if !drainedPending.isEmpty {
+                    restorePendingCommands(drainedPending)
+                }
+            } else if !remainingPending.isEmpty {
+                restorePendingCommands(remainingPending)
             }
         }
 
-        Self.writeSnapshot(snapshot, on: handle)
+        guard Self.writeSnapshot(snapshot, on: handle) else { return }
+
+        drainedPending = drainPendingCommands()
+        remainingPending = Self.insertPendingCommands(drainedPending, on: handle)
 
         if Self.exec("COMMIT;", on: handle) {
             didCommit = true
-            flushPendingCommands(on: handle)
         }
     }
 
+    /// Atomically commits the workspace/tab session snapshot, any queued `pendingCommands`, and
+    /// tab scrollbacks in a single WAL transaction (used once during `applicationWillTerminate`).
+    nonisolated func saveSessionAndScrollbacksSync(
+        snapshot: SessionSnapshot,
+        scrollbacks: [UUID: String?],
+        updatedAt: TimeInterval = Date().timeIntervalSince1970
+    ) {
+        Self.saveSessionAndScrollbacksSync(
+            snapshot: snapshot,
+            scrollbacks: scrollbacks,
+            pendingCommandsLock: pendingCommandsLock,
+            to: databaseURL,
+            updatedAt: updatedAt
+        )
+    }
+
     /// Atomically commits the workspace/tab session snapshot together with tab scrollbacks in a
-    /// single WAL transaction (used once during `applicationWillTerminate`).
+    /// single WAL transaction.
     nonisolated static func saveSessionAndScrollbacksSync(
         snapshot: SessionSnapshot,
         scrollbacks: [UUID: String?],
         to databaseURL: URL,
         updatedAt: TimeInterval = Date().timeIntervalSince1970
     ) {
+        saveSessionAndScrollbacksSync(
+            snapshot: snapshot,
+            scrollbacks: scrollbacks,
+            pendingCommandsLock: nil,
+            to: databaseURL,
+            updatedAt: updatedAt
+        )
+    }
+
+    private nonisolated static func saveSessionAndScrollbacksSync(
+        snapshot: SessionSnapshot,
+        scrollbacks: [UUID: String?],
+        pendingCommandsLock: OSAllocatedUnfairLock<[PendingCommand]>?,
+        to databaseURL: URL,
+        updatedAt: TimeInterval
+    ) {
         guard let handle = openDatabase(at: databaseURL) else { return }
         defer { sqlite3_close_v2(handle) }
 
         guard exec("BEGIN IMMEDIATE;", on: handle) else { return }
         var didCommit = false
+        var drainedPending: [PendingCommand] = []
+        var remainingPending: [PendingCommand] = []
         defer {
             if !didCommit {
                 _ = exec("ROLLBACK;", on: handle)
+                if let pendingCommandsLock, !drainedPending.isEmpty {
+                    restorePendingCommands(drainedPending, into: pendingCommandsLock)
+                }
+            } else if let pendingCommandsLock, !remainingPending.isEmpty {
+                restorePendingCommands(remainingPending, into: pendingCommandsLock)
             }
         }
 
-        writeSnapshot(snapshot, on: handle)
-        writeScrollbackRows(scrollbacks, updatedAt: updatedAt, on: handle)
+        guard writeSnapshot(snapshot, on: handle) else { return }
+
+        if let pendingCommandsLock {
+            drainedPending = drainPendingCommands(from: pendingCommandsLock)
+            remainingPending = insertPendingCommands(drainedPending, on: handle)
+        }
+
+        guard writeScrollbackRows(scrollbacks, updatedAt: updatedAt, on: handle) else { return }
 
         if exec("COMMIT;", on: handle) {
             didCommit = true
         }
     }
 
+    @discardableResult
     private nonisolated static func writeSnapshot(
         _ snapshot: SessionSnapshot,
         on handle: OpaquePointer
-    ) {
+    ) -> Bool {
         // Delete only removed workspaces so `command_history` for surviving workspaces is preserved.
         let workspaceIDs = snapshot.workspaces.map { $0.id.uuidString }
         if workspaceIDs.isEmpty {
-            _ = exec("DELETE FROM workspaces;", on: handle)
+            guard exec("DELETE FROM workspaces;", on: handle) else { return false }
         } else {
             let placeholders = Array(repeating: "?", count: workspaceIDs.count).joined(separator: ",")
             var stmt: OpaquePointer?
-            if sqlite3_prepare_v2(
-                handle,
-                "DELETE FROM workspaces WHERE id NOT IN (\(placeholders));",
-                -1,
-                &stmt,
-                nil
-            ) == SQLITE_OK, let stmt {
-                defer { sqlite3_finalize(stmt) }
-                for (index, id) in workspaceIDs.enumerated() {
-                    bindText(id, at: Int32(index + 1), in: stmt)
-                }
-                _ = sqlite3_step(stmt)
+            guard
+                sqlite3_prepare_v2(
+                    handle,
+                    "DELETE FROM workspaces WHERE id NOT IN (\(placeholders));",
+                    -1,
+                    &stmt,
+                    nil
+                ) == SQLITE_OK,
+                let stmt
+            else {
+                return false
             }
+            defer { sqlite3_finalize(stmt) }
+            for (index, id) in workspaceIDs.enumerated() {
+                bindText(id, at: Int32(index + 1), in: stmt)
+            }
+            guard sqlite3_step(stmt) == SQLITE_DONE else { return false }
         }
 
         // Upsert workspaces.
@@ -182,19 +244,20 @@ actor SQLiteSessionStore {
                 sort_order = excluded.sort_order,
                 active_tab_id = excluded.active_tab_id;
             """
-        if sqlite3_prepare_v2(handle, upsertWorkspaceSQL, -1, &wsStmt, nil) == SQLITE_OK,
+        guard sqlite3_prepare_v2(handle, upsertWorkspaceSQL, -1, &wsStmt, nil) == SQLITE_OK,
             let wsStmt
-        {
-            defer { sqlite3_finalize(wsStmt) }
-            for workspace in snapshot.workspaces {
-                sqlite3_reset(wsStmt)
-                sqlite3_clear_bindings(wsStmt)
-                bindText(workspace.id.uuidString, at: 1, in: wsStmt)
-                bindText(workspace.path, at: 2, in: wsStmt)
-                sqlite3_bind_int(wsStmt, 3, Int32(workspace.sortOrder))
-                bindOptionalText(workspace.activeTabID?.uuidString, at: 4, in: wsStmt)
-                _ = sqlite3_step(wsStmt)
-            }
+        else {
+            return false
+        }
+        defer { sqlite3_finalize(wsStmt) }
+        for workspace in snapshot.workspaces {
+            sqlite3_reset(wsStmt)
+            sqlite3_clear_bindings(wsStmt)
+            bindText(workspace.id.uuidString, at: 1, in: wsStmt)
+            bindText(workspace.path, at: 2, in: wsStmt)
+            sqlite3_bind_int(wsStmt, 3, Int32(workspace.sortOrder))
+            bindOptionalText(workspace.activeTabID?.uuidString, at: 4, in: wsStmt)
+            guard sqlite3_step(wsStmt) == SQLITE_DONE else { return false }
         }
 
         // Sync tabs per workspace.
@@ -211,74 +274,89 @@ actor SQLiteSessionStore {
                 last_cwd = excluded.last_cwd,
                 sort_order = excluded.sort_order;
             """
-        if sqlite3_prepare_v2(handle, upsertTabSQL, -1, &tabUpsertStmt, nil) == SQLITE_OK,
+        guard sqlite3_prepare_v2(handle, upsertTabSQL, -1, &tabUpsertStmt, nil) == SQLITE_OK,
             let tabUpsertStmt
-        {
-            defer { sqlite3_finalize(tabUpsertStmt) }
-            for workspace in snapshot.workspaces {
-                let tabIDs = workspace.tabs.map { $0.id.uuidString }
-                if tabIDs.isEmpty {
-                    var delStmt: OpaquePointer?
-                    if sqlite3_prepare_v2(
+        else {
+            return false
+        }
+        defer { sqlite3_finalize(tabUpsertStmt) }
+        for workspace in snapshot.workspaces {
+            let tabIDs = workspace.tabs.map { $0.id.uuidString }
+            if tabIDs.isEmpty {
+                var delStmt: OpaquePointer?
+                guard
+                    sqlite3_prepare_v2(
                         handle,
                         "DELETE FROM tabs WHERE workspace_id = ?;",
                         -1,
                         &delStmt,
                         nil
-                    ) == SQLITE_OK, let delStmt {
-                        defer { sqlite3_finalize(delStmt) }
-                        bindText(workspace.id.uuidString, at: 1, in: delStmt)
-                        _ = sqlite3_step(delStmt)
-                    }
-                } else {
-                    let placeholders = Array(repeating: "?", count: tabIDs.count).joined(
-                        separator: ",")
-                    var delStmt: OpaquePointer?
-                    if sqlite3_prepare_v2(
+                    ) == SQLITE_OK,
+                    let delStmt
+                else {
+                    return false
+                }
+                defer { sqlite3_finalize(delStmt) }
+                bindText(workspace.id.uuidString, at: 1, in: delStmt)
+                guard sqlite3_step(delStmt) == SQLITE_DONE else { return false }
+            } else {
+                let placeholders = Array(repeating: "?", count: tabIDs.count).joined(
+                    separator: ",")
+                var delStmt: OpaquePointer?
+                guard
+                    sqlite3_prepare_v2(
                         handle,
                         "DELETE FROM tabs WHERE workspace_id = ? AND id NOT IN (\(placeholders));",
                         -1,
                         &delStmt,
                         nil
-                    ) == SQLITE_OK, let delStmt {
-                        defer { sqlite3_finalize(delStmt) }
-                        bindText(workspace.id.uuidString, at: 1, in: delStmt)
-                        for (index, tabID) in tabIDs.enumerated() {
-                            bindText(tabID, at: Int32(index + 2), in: delStmt)
-                        }
-                        _ = sqlite3_step(delStmt)
-                    }
+                    ) == SQLITE_OK,
+                    let delStmt
+                else {
+                    return false
                 }
+                defer { sqlite3_finalize(delStmt) }
+                bindText(workspace.id.uuidString, at: 1, in: delStmt)
+                for (index, tabID) in tabIDs.enumerated() {
+                    bindText(tabID, at: Int32(index + 2), in: delStmt)
+                }
+                guard sqlite3_step(delStmt) == SQLITE_DONE else { return false }
+            }
 
-                for tab in workspace.tabs {
-                    sqlite3_reset(tabUpsertStmt)
-                    sqlite3_clear_bindings(tabUpsertStmt)
-                    bindText(tab.id.uuidString, at: 1, in: tabUpsertStmt)
-                    bindText(workspace.id.uuidString, at: 2, in: tabUpsertStmt)
-                    bindText(tab.name, at: 3, in: tabUpsertStmt)
-                    bindText(tab.kind.rawValue, at: 4, in: tabUpsertStmt)
-                    bindOptionalText(tab.initialCommand, at: 5, in: tabUpsertStmt)
-                    bindOptionalText(tab.iconSymbol, at: 6, in: tabUpsertStmt)
-                    bindOptionalText(tab.lastWorkingDirectory, at: 7, in: tabUpsertStmt)
-                    sqlite3_bind_int(tabUpsertStmt, 8, Int32(tab.sortOrder))
-                    _ = sqlite3_step(tabUpsertStmt)
-                }
+            for tab in workspace.tabs {
+                sqlite3_reset(tabUpsertStmt)
+                sqlite3_clear_bindings(tabUpsertStmt)
+                bindText(tab.id.uuidString, at: 1, in: tabUpsertStmt)
+                bindText(workspace.id.uuidString, at: 2, in: tabUpsertStmt)
+                bindText(tab.name, at: 3, in: tabUpsertStmt)
+                bindText(tab.kind.rawValue, at: 4, in: tabUpsertStmt)
+                bindOptionalText(tab.initialCommand, at: 5, in: tabUpsertStmt)
+                bindOptionalText(tab.iconSymbol, at: 6, in: tabUpsertStmt)
+                bindOptionalText(tab.lastWorkingDirectory, at: 7, in: tabUpsertStmt)
+                sqlite3_bind_int(tabUpsertStmt, 8, Int32(tab.sortOrder))
+                guard sqlite3_step(tabUpsertStmt) == SQLITE_DONE else { return false }
             }
         }
 
         // Persist active workspace ID in app_meta.
         var metaStmt: OpaquePointer?
-        if sqlite3_prepare_v2(
-            handle,
-            "INSERT INTO app_meta (key, value) VALUES ('active_workspace_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
-            -1,
-            &metaStmt,
-            nil
-        ) == SQLITE_OK, let metaStmt {
-            defer { sqlite3_finalize(metaStmt) }
-            bindOptionalText(snapshot.activeWorkspaceID?.uuidString, at: 1, in: metaStmt)
-            _ = sqlite3_step(metaStmt)
+        guard
+            sqlite3_prepare_v2(
+                handle,
+                "INSERT INTO app_meta (key, value) VALUES ('active_workspace_id', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value;",
+                -1,
+                &metaStmt,
+                nil
+            ) == SQLITE_OK,
+            let metaStmt
+        else {
+            return false
         }
+        defer { sqlite3_finalize(metaStmt) }
+        bindOptionalText(snapshot.activeWorkspaceID?.uuidString, at: 1, in: metaStmt)
+        guard sqlite3_step(metaStmt) == SQLITE_DONE else { return false }
+
+        return true
     }
 
     private nonisolated struct PendingCommand: Sendable {
@@ -288,8 +366,6 @@ actor SQLiteSessionStore {
         let cwd: String?
         let createdAt: TimeInterval
     }
-
-    private var pendingCommands: [PendingCommand] = []
 
     func recordCommand(
         workspaceID: UUID,
@@ -312,18 +388,54 @@ actor SQLiteSessionStore {
         // command and replay it right after the next successful snapshot commit instead of
         // silently dropping it on a foreign-key failure.
         if !Self.insertCommand(pending, on: handle) {
-            pendingCommands.append(pending)
+            pendingCommandsLock.withLock { queue in
+                queue.append(pending)
+                if queue.count > Self.maxPendingCommands {
+                    queue = Array(queue.suffix(Self.maxPendingCommands))
+                }
+            }
         }
     }
 
-    private func flushPendingCommands(on handle: OpaquePointer) {
-        guard !pendingCommands.isEmpty else { return }
+    private nonisolated func drainPendingCommands() -> [PendingCommand] {
+        Self.drainPendingCommands(from: pendingCommandsLock)
+    }
+
+    private nonisolated func restorePendingCommands(_ commands: [PendingCommand]) {
+        Self.restorePendingCommands(commands, into: pendingCommandsLock)
+    }
+
+    private nonisolated static func drainPendingCommands(
+        from lock: OSAllocatedUnfairLock<[PendingCommand]>
+    ) -> [PendingCommand] {
+        lock.withLock { queue in
+            let drained = queue
+            queue.removeAll()
+            return drained
+        }
+    }
+
+    private nonisolated static func restorePendingCommands(
+        _ commands: [PendingCommand],
+        into lock: OSAllocatedUnfairLock<[PendingCommand]>
+    ) {
+        guard !commands.isEmpty else { return }
+        lock.withLock { queue in
+            let merged = commands + queue
+            queue = Array(merged.suffix(maxPendingCommands))
+        }
+    }
+
+    private nonisolated static func insertPendingCommands(
+        _ commands: [PendingCommand],
+        on handle: OpaquePointer
+    ) -> [PendingCommand] {
+        guard !commands.isEmpty else { return [] }
         var remaining: [PendingCommand] = []
-        for pending in pendingCommands where !Self.insertCommand(pending, on: handle) {
+        for pending in commands where !insertCommand(pending, on: handle) {
             remaining.append(pending)
         }
-        // Bound the retry queue so a permanently invalid workspace can never grow it unbounded.
-        pendingCommands = Array(remaining.suffix(200))
+        return Array(remaining.suffix(maxPendingCommands))
     }
 
     private nonisolated static func insertCommand(
@@ -689,7 +801,7 @@ actor SQLiteSessionStore {
             }
         }
 
-        writeScrollbackRows(scrollbacks, updatedAt: updatedAt, on: handle)
+        guard writeScrollbackRows(scrollbacks, updatedAt: updatedAt, on: handle) else { return }
 
         if exec("COMMIT;", on: handle) {
             didCommit = true
@@ -697,12 +809,13 @@ actor SQLiteSessionStore {
     }
 
     /// Writes scrollback rows without managing a transaction (caller owns `BEGIN`/`COMMIT`).
+    @discardableResult
     private nonisolated static func writeScrollbackRows(
         _ scrollbacks: [UUID: String?],
         updatedAt: TimeInterval,
         on handle: OpaquePointer
-    ) {
-        guard !scrollbacks.isEmpty else { return }
+    ) -> Bool {
+        guard !scrollbacks.isEmpty else { return true }
 
         var upsertStmt: OpaquePointer?
         let upsertSQL = """
@@ -715,32 +828,36 @@ actor SQLiteSessionStore {
         var deleteStmt: OpaquePointer?
         let deleteSQL = "DELETE FROM tab_scrollback WHERE tab_id = ?;"
 
-        let hasUpsert =
-            sqlite3_prepare_v2(handle, upsertSQL, -1, &upsertStmt, nil) == SQLITE_OK
-        let hasDelete =
-            sqlite3_prepare_v2(handle, deleteSQL, -1, &deleteStmt, nil) == SQLITE_OK
-        defer {
-            if let upsertStmt { sqlite3_finalize(upsertStmt) }
-            if let deleteStmt { sqlite3_finalize(deleteStmt) }
+        guard sqlite3_prepare_v2(handle, upsertSQL, -1, &upsertStmt, nil) == SQLITE_OK,
+            let upsertStmt
+        else {
+            return false
         }
+        defer { sqlite3_finalize(upsertStmt) }
+
+        guard sqlite3_prepare_v2(handle, deleteSQL, -1, &deleteStmt, nil) == SQLITE_OK,
+            let deleteStmt
+        else {
+            return false
+        }
+        defer { sqlite3_finalize(deleteStmt) }
 
         for (tabID, content) in scrollbacks {
             if let content, !content.isEmpty {
-                guard hasUpsert, let upsertStmt else { continue }
                 sqlite3_reset(upsertStmt)
                 sqlite3_clear_bindings(upsertStmt)
                 bindText(content, at: 1, in: upsertStmt)
                 sqlite3_bind_double(upsertStmt, 2, updatedAt)
                 bindText(tabID.uuidString, at: 3, in: upsertStmt)
-                _ = sqlite3_step(upsertStmt)
+                guard sqlite3_step(upsertStmt) == SQLITE_DONE else { return false }
             } else {
-                guard hasDelete, let deleteStmt else { continue }
                 sqlite3_reset(deleteStmt)
                 sqlite3_clear_bindings(deleteStmt)
                 bindText(tabID.uuidString, at: 1, in: deleteStmt)
-                _ = sqlite3_step(deleteStmt)
+                guard sqlite3_step(deleteStmt) == SQLITE_DONE else { return false }
             }
         }
+        return true
     }
 
     private nonisolated static func exec(_ sql: String, on handle: OpaquePointer) -> Bool {
