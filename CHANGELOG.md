@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.6] - 2026-12-13
+
+### Added
+
+- **terminal:** capture and seamlessly restore full-ANSI scrollback across restarts
+- **persistence:** store and load per-tab terminal scrollback in SQLite
+
 ## [1.0.5] - 2026-12-13
 
 ### Added
