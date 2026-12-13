@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.7] - 2026-12-13
+
+### Fixed
+
+- **verify:** preserve xcodebuild exit status in verification script
+- **persistence:** harden SQLite session store and preserve untouched scrollbacks
+- **workspaces:** raise open file limit and make git watcher race-free
+- **terminal:** stop Ghostty from swallowing quit and standard macOS shortcuts
+
 ## [1.0.6] - 2026-12-13
 
 ### Added
