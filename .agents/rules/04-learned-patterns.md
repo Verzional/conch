@@ -14,6 +14,7 @@
 | LP-003 | Compositor / ProMotion | ProMotion Full Screen Direct Scanout stutter | Attach non-key 2×2 `DirectScanoutGuardWindow` only while settled in >60 Hz Full Screen; detach on transitions/exit | 2026-12-13 |
 | LP-004 | OS Limits / Git Watcher | GUI `RLIMIT_NOFILE` (256) causes `EMFILE` git failures | Raise `RLIMIT_NOFILE` via `ProcessLimits`, drain pipes concurrently, distinguish transient `nil` from `.nonGit`, attach `FSEvents` lazily | 2026-12-13 |
 | LP-005 | Persistence / SQLite | Unbooted tabs wipe scrollback & early FK drops | Guard quit capture with `hasCompletedInitialBoot`/`hasUserCommandActivity`, flush atomically, queue `pendingCommands` | 2026-12-13 |
+| LP-006 | Performance / Persistence | Quadratic scrollback sanitizer beach-balls quit & Agent exit | Sanitize via contiguous `[UInt8]`, read only the file tail, keep capture I/O off `@MainActor`, skip clean tabs on quit | 2026-12-14 |
 
 ---
 
@@ -60,3 +61,10 @@
 - **Context / Problem**: Capturing scrollback on quit from a tab that never finished booting reads an empty screen and overwrites previously saved scrollback in `tab_scrollback`. Separately, recording a command in `command_history` before the initial `workspaces` row commits fails `FOREIGN KEY` constraints (`PRAGMA foreign_keys = ON`).
 - **Bad Pattern**: Capturing scrollback from all mounted tabs unconditionally on quit, saving session metadata and scrollbacks in separate transactions, or ignoring FK insert failures on early commands.
 - **Rule / Good Pattern**: Only capture scrollback when `tab.hasCompletedInitialBoot == true`, only delete scrollback on empty capture when `tab.hasUserCommandActivity == true`, commit session metadata + scrollbacks atomically in one WAL transaction (`saveSessionAndScrollbacksSync`), and buffer early `recordCommand` calls in a bounded `pendingCommands` queue flushed on snapshot commit.
+
+
+### LP-006: Quadratic scrollback sanitizer beach-balls quit and Agent exit
+
+- **Context / Problem**: A `cpu_resource.diag` showed Conch's main thread at 97% CPU for 90 s inside `TerminalScrollbackCodec.filterEscapeSequencesKeepingSGR` → `String.UnicodeScalarView.append(contentsOf:)` → `String.+` → `_platform_memmove`, reached from `TerminalLeafView.scheduleScrollbackSnapshotSave()` after a command (e.g. an `agy` session) finished. Each SGR sequence copied the whole accumulated string (O(N²)) over megabytes of colorful scrollback, and the same capture ran for every booted tab on `⌘Q`.
+- **Bad Pattern**: Building output through `String` / `String.UnicodeScalarView` appends in a loop, reading a full multi-MB Ghostty scrollback dump on `@MainActor`, and re-capturing clean tabs at quit time.
+- **Rule / Good Pattern**: Sanitize over contiguous `[UInt8]` in a single linear pass, read only the tail of Ghostty's dump (`readTailForPersistence`), do file reads + sanitizing + SQLite writes off `@MainActor` (only the `performBindingAction` dump request stays on main), track per-tab `scrollbackGeneration` so quit only captures dirty tabs, and keep the quit-time SQLite `busy_timeout` short.

@@ -570,4 +570,53 @@ struct SQLiteSessionStoreTests {
         #expect(await store.workspaceHistory(workspaceID: wsID) == ["git status", "swift test"])
         #expect(await store.tabHistory(tabID: tabID) == ["git status", "swift test"])
     }
+
+    @Test func saveTabScrollbackReportsFalseUntilParentTabRowExists() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let store = SQLiteSessionStore(databaseURL: root.appendingPathComponent("flag.sqlite"))
+        let wsID = UUID()
+        let tabID = UUID()
+
+        #expect(await store.saveTabScrollback("early\u{1B}[0m", for: tabID) == false)
+
+        await store.saveSnapshot(
+            SessionSnapshot(
+                workspaces: [
+                    PersistedWorkspaceSnapshot(
+                        id: wsID, path: "/tmp/flag-repo", sortOrder: 0, activeTabID: tabID,
+                        tabs: [
+                            PersistedTabSnapshot(
+                                id: tabID, name: "Shell", kind: .shell, initialCommand: nil,
+                                lastWorkingDirectory: nil, sortOrder: 0)
+                        ])
+                ],
+                activeWorkspaceID: wsID
+            )
+        )
+
+        #expect(await store.saveTabScrollback("late\u{1B}[0m", for: tabID) == true)
+        #expect(await store.saveTabScrollback(nil, for: tabID) == true)
+    }
+
+    @MainActor
+    @Test func scrollbackGenerationTracksDirtyAndPersistedState() {
+        let clean = TerminalTab(name: "Shell")
+        #expect(!clean.needsScrollbackPersistence)
+
+        let withCommand = TerminalTab(name: "Agent", kind: .agent, initialCommand: "agy")
+        #expect(withCommand.needsScrollbackPersistence)
+
+        clean.markScrollbackDirty()
+        #expect(clean.needsScrollbackPersistence)
+
+        let generation = clean.scrollbackGeneration
+        clean.markScrollbackPersisted(generation: generation)
+        #expect(!clean.needsScrollbackPersistence)
+
+        clean.markScrollbackDirty()
+        clean.markScrollbackPersisted(generation: generation)
+        #expect(clean.needsScrollbackPersistence)
+    }
 }

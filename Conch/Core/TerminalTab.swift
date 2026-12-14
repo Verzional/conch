@@ -56,6 +56,28 @@ final class TerminalTab: Identifiable {
     @ObservationIgnored
     var captureScrollbackForPersistence: (() -> ScrollbackCaptureResult)?
 
+    /// Bumped whenever the tab's visible output may have changed; compared against
+    /// `persistedScrollbackGeneration` so clean tabs are never re-captured at quit time.
+    @ObservationIgnored
+    private(set) var scrollbackGeneration: Int
+
+    @ObservationIgnored
+    private(set) var persistedScrollbackGeneration: Int = 0
+
+    var needsScrollbackPersistence: Bool {
+        scrollbackGeneration != persistedScrollbackGeneration
+    }
+
+    func markScrollbackDirty() {
+        scrollbackGeneration &+= 1
+    }
+
+    func markScrollbackPersisted(generation: Int) {
+        if scrollbackGeneration == generation {
+            persistedScrollbackGeneration = generation
+        }
+    }
+
     init(
         id: UUID = UUID(),
         name: String,
@@ -72,5 +94,8 @@ final class TerminalTab: Identifiable {
         self.iconSymbol = iconSymbol
         self.lastWorkingDirectory = lastWorkingDirectory
         self.restoredScrollback = restoredScrollback
+        let hasInitialCommand =
+            TerminalInputBarPolicy.sanitizedSubmission(initialCommand ?? "") != nil
+        self.scrollbackGeneration = hasInitialCommand ? 1 : 0
     }
 }

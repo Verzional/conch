@@ -490,7 +490,9 @@ final class AppState {
             for tab in workspace.tabs {
                 // Never capture tabs that have not finished booting: their screen is empty and
                 // would wipe previously saved scrollback.
+                // Clean tabs (restored/untouched or already persisted) are never re-dumped on quit.
                 guard tab.hasCompletedInitialBoot,
+                    tab.needsScrollbackPersistence,
                     let capture = tab.captureScrollbackForPersistence
                 else {
                     continue

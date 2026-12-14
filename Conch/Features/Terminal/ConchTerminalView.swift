@@ -195,6 +195,7 @@ final class ConchTerminalView: TerminalView {
     var onRedirectTypingToInputBar: ((NSEvent) -> Void)?
     var onRestoreFocusAfterCommandClick: (() -> Void)?
     var onNonZeroLayout: (() -> Void)?
+    var onRawPTYInput: (() -> Void)?
 
     init(frame: NSRect, backgroundColor: CGColor, isDockedInputActive: Bool = false) {
         self.themeBackgroundColor = backgroundColor
@@ -343,6 +344,7 @@ final class ConchTerminalView: TerminalView {
             return
         }
         super.keyDown(with: event)
+        onRawPTYInput?()
         invalidatePassiveHover()
     }
 

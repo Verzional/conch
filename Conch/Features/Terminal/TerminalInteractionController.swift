@@ -2,6 +2,17 @@ import AppKit
 import Foundation
 import GhosttyTerminal
 
+/// Temp-file paths Ghostty wrote for a scrollback/screen dump (consumed and deleted off-main).
+nonisolated struct ScrollbackFilePaths: Sendable {
+    let scrollbackPath: String?
+    let screenPath: String?
+}
+
+nonisolated enum ScrollbackFileCaptureResult: Sendable {
+    case files(ScrollbackFilePaths)
+    case skipped
+}
+
 /// Bridges Ghostty's synchronous `onOpenURL`/`onHoverLink` hooks, `Cmd+Click` file-path fallback,
 /// calm `Cmd`-hold hover previews, per-block hover tracking, and `⌘⇧C` command block copying.
 @MainActor
@@ -20,8 +31,10 @@ final class TerminalInteractionController {
     var onRedirectTypingToInputBar: ((NSEvent) -> Void)?
     var onRestoreFocusAfterCommandClick: (() -> Void)?
     var onSurfaceNonZeroLayout: (() -> Void)?
+    var onRawPTYInput: (() -> Void)?
 
     private var pendingTextCapture: ((String) -> Void)?
+    private var pendingFilePathCapture: ((String) -> Void)?
     private var didHandleNativeLinkOnMouseUp = false
     private var nativeHoverURL: String?
     private var cachedViewportLines: [String]?
@@ -141,6 +154,10 @@ final class TerminalInteractionController {
             self?.onSurfaceNonZeroLayout?()
         }
 
+        view.onRawPTYInput = { [weak self] in
+            self?.onRawPTYInput?()
+        }
+
         if view.bounds.width > 0 && view.bounds.height > 0 {
             onSurfaceNonZeroLayout?()
         }
@@ -188,9 +205,10 @@ final class TerminalInteractionController {
         return writeToPasteboard(resolved.formattedText(for: mode))
     }
 
-    /// Captures the tab's full ANSI scrollback + visible screen (falling back to plain text
-    /// if VT export is unavailable) and sanitizes/caps it for SQLite persistence.
-    func captureScrollbackForPersistence() -> ScrollbackCaptureResult {
+    /// Asks Ghostty to dump the tab's ANSI scrollback + visible screen (falling back to plain
+    /// text if VT export is unavailable) and returns only the temp-file paths. The files are
+    /// read, sanitized, and deleted off `@MainActor` via `readAndSanitizeScrollbackFiles`.
+    func captureScrollbackFilesForPersistence() -> ScrollbackFileCaptureResult {
         guard let state,
             let surface = state.surface,
             !surface.isMouseCaptured
@@ -198,18 +216,48 @@ final class TerminalInteractionController {
             return .skipped
         }
 
-        let scrollback =
-            captureText(action: "write_scrollback_file:open,vt")
-            ?? captureText(action: "write_scrollback_file:open")
-        let screen =
-            captureText(action: "write_screen_file:open,vt")
-            ?? captureText(action: "write_screen_file:open")
+        let scrollbackPath =
+            captureFilePath(action: "write_scrollback_file:open,vt")
+            ?? captureFilePath(action: "write_scrollback_file:open")
+        let screenPath =
+            captureFilePath(action: "write_screen_file:open,vt")
+            ?? captureFilePath(action: "write_screen_file:open")
 
-        guard let combined = Self.joinTranscript(scrollback: scrollback, screen: screen) else {
-            return .skipped
+        return .files(ScrollbackFilePaths(scrollbackPath: scrollbackPath, screenPath: screenPath))
+    }
+
+    /// Reads a bounded tail of each dump, joins, sanitizes, and deletes the temp files.
+    nonisolated static func readAndSanitizeScrollbackFiles(
+        _ files: ScrollbackFilePaths
+    ) -> ScrollbackCaptureResult {
+        defer {
+            for path in [files.scrollbackPath, files.screenPath].compactMap({ $0 }) {
+                try? FileManager.default.removeItem(atPath: path)
+            }
         }
 
+        let scrollback = files.scrollbackPath.flatMap {
+            TerminalScrollbackCodec.readTailForPersistence(atPath: $0)
+        }
+        let screen = files.screenPath.flatMap {
+            TerminalScrollbackCodec.readTailForPersistence(atPath: $0)
+        }
+
+        guard let combined = joinTranscript(scrollback: scrollback, screen: screen) else {
+            return .skipped
+        }
         return .captured(TerminalScrollbackCodec.sanitizeForPersistence(combined))
+    }
+
+    /// Synchronous capture used at quit time; the dump is small because only dirty tabs reach it
+    /// and reads are bounded to the tail of each file.
+    func captureScrollbackForPersistence() -> ScrollbackCaptureResult {
+        switch captureScrollbackFilesForPersistence() {
+        case .skipped:
+            return .skipped
+        case .files(let files):
+            return Self.readAndSanitizeScrollbackFiles(files)
+        }
     }
 
     private func captureCombinedPlainTranscript() -> String? {
@@ -342,6 +390,11 @@ final class TerminalInteractionController {
     // MARK: - Link & Command-Hover Handlers
 
     private func handleOpenURL(_ url: String, kind: TerminalOpenURLKind) -> Bool {
+        if kind == .text, let capturePath = pendingFilePathCapture {
+            pendingFilePathCapture = nil
+            capturePath(url)
+            return true
+        }
         if kind == .text, let capture = pendingTextCapture {
             pendingTextCapture = nil
             let contents = (try? String(contentsOfFile: url, encoding: .utf8)) ?? ""
@@ -549,6 +602,17 @@ final class TerminalInteractionController {
             expectedRowCount: expectedRows,
             alignToBottomIfTrimmed: true
         )
+    }
+
+    private func captureFilePath(action: String) -> String? {
+        guard let state, state.surface != nil else { return nil }
+        var captured: String?
+        pendingFilePathCapture = { path in
+            captured = path
+        }
+        let performed = state.performBindingAction(action)
+        pendingFilePathCapture = nil
+        return performed ? captured : nil
     }
 
     private func captureText(action: String) -> String? {

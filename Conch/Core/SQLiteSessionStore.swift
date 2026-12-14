@@ -171,7 +171,10 @@ actor SQLiteSessionStore {
         to databaseURL: URL,
         updatedAt: TimeInterval
     ) {
-        guard let handle = openDatabase(at: databaseURL) else { return }
+        // Quit-time flush must never block the main thread for seconds on a contended lock.
+        guard let handle = openDatabase(at: databaseURL, busyTimeoutMilliseconds: 500) else {
+            return
+        }
         defer { sqlite3_close_v2(handle) }
 
         guard exec("BEGIN IMMEDIATE;", on: handle) else { return }
@@ -555,13 +558,22 @@ actor SQLiteSessionStore {
         return frequencies
     }
 
+    /// Returns `true` only when the write actually landed: a non-empty content upsert whose
+    /// parent `tabs` row does not exist yet changes zero rows and reports `false` so the caller
+    /// keeps the tab dirty for the quit-time atomic flush.
+    @discardableResult
     func saveTabScrollback(
         _ content: String?,
         for tabID: UUID,
         updatedAt: TimeInterval = Date().timeIntervalSince1970
-    ) {
-        guard let handle = ensureOpen() else { return }
-        Self.writeScrollbacks([tabID: content], updatedAt: updatedAt, on: handle)
+    ) -> Bool {
+        guard let handle = ensureOpen() else { return false }
+        return Self.writeScrollbacks(
+            [tabID: content],
+            updatedAt: updatedAt,
+            on: handle,
+            requireRowChanges: true
+        )
     }
 
     /// Synchronous batch scrollback flush used once during `applicationWillTerminate`
@@ -586,7 +598,10 @@ actor SQLiteSessionStore {
         return opened
     }
 
-    private nonisolated static func openDatabase(at url: URL) -> OpaquePointer? {
+    private nonisolated static func openDatabase(
+        at url: URL,
+        busyTimeoutMilliseconds: Int = 5000
+    ) -> OpaquePointer? {
         do {
             try FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(),
@@ -606,7 +621,7 @@ actor SQLiteSessionStore {
         _ = exec("PRAGMA journal_mode = WAL;", on: handle)
         _ = exec("PRAGMA synchronous = NORMAL;", on: handle)
         _ = exec("PRAGMA foreign_keys = ON;", on: handle)
-        _ = exec("PRAGMA busy_timeout = 5000;", on: handle)
+        _ = exec("PRAGMA busy_timeout = \(max(0, busyTimeoutMilliseconds));", on: handle)
 
         let schemaSQL = """
             CREATE TABLE IF NOT EXISTS app_meta (
@@ -788,12 +803,14 @@ actor SQLiteSessionStore {
         return SessionSnapshot(workspaces: workspaces, activeWorkspaceID: activeWorkspaceID)
     }
 
+    @discardableResult
     private nonisolated static func writeScrollbacks(
         _ scrollbacks: [UUID: String?],
         updatedAt: TimeInterval,
-        on handle: OpaquePointer
-    ) {
-        guard !scrollbacks.isEmpty, exec("BEGIN IMMEDIATE;", on: handle) else { return }
+        on handle: OpaquePointer,
+        requireRowChanges: Bool = false
+    ) -> Bool {
+        guard !scrollbacks.isEmpty, exec("BEGIN IMMEDIATE;", on: handle) else { return false }
         var didCommit = false
         defer {
             if !didCommit {
@@ -801,11 +818,20 @@ actor SQLiteSessionStore {
             }
         }
 
-        guard writeScrollbackRows(scrollbacks, updatedAt: updatedAt, on: handle) else { return }
+        let changesBefore = sqlite3_total_changes(handle)
+        guard writeScrollbackRows(scrollbacks, updatedAt: updatedAt, on: handle) else {
+            return false
+        }
+
+        let hasNonEmptyContent = scrollbacks.values.contains { ($0 ?? "").isEmpty == false }
+        if requireRowChanges, hasNonEmptyContent, sqlite3_total_changes(handle) == changesBefore {
+            return false
+        }
 
         if exec("COMMIT;", on: handle) {
             didCommit = true
         }
+        return didCommit
     }
 
     /// Writes scrollback rows without managing a transaction (caller owns `BEGIN`/`COMMIT`).

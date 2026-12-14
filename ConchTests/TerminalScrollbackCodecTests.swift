@@ -99,6 +99,94 @@ struct TerminalScrollbackCodecTests {
         #expect(FileManager.default.fileExists(atPath: unrelatedFile.path))
     }
 
+    @Test func sanitizesLargeSGRHeavyTranscriptInLinearTime() throws {
+        var raw = ""
+        for line in 0..<12_000 {
+            raw += "\u{1B}[38;2;74;222;128mok\u{1B}[0m \u{1B}[1mline-\(line)\u{1B}[0m "
+            raw += "\u{1B}[38;2;200;100;50mpayload-payload-payload\u{1B}[0m\n"
+        }
+        #expect(raw.utf8.count > 500_000)
+
+        let start = ContinuousClock.now
+        let sanitized = try #require(TerminalScrollbackCodec.sanitizeForPersistence(raw))
+        let elapsed = ContinuousClock.now - start
+
+        #expect(elapsed < .seconds(1))
+        #expect(sanitized.utf8.count <= TerminalScrollbackCodec.defaultMaxBytes)
+        let lines = sanitized.components(separatedBy: "\n")
+        #expect(lines.count <= TerminalScrollbackCodec.defaultMaxLines)
+        #expect(lines.last?.contains("line-11999") == true)
+        #expect(sanitized.hasSuffix("\u{1B}[0m"))
+    }
+
+    @Test func repeatsMultiByteScalarsAndTreatsNBSPAsBlank() {
+        let repeated = TerminalScrollbackCodec.sanitizeForPersistence("─\u{1B}[3b")
+        #expect(repeated == "────\u{1B}[0m")
+
+        #expect(TerminalScrollbackCodec.sanitizeForPersistence("\u{00A0}\u{00A0}\n \t") == nil)
+        #expect(
+            TerminalScrollbackCodec.sanitizeForPersistence("\u{00A0}\nkeep\n\u{00A0}")
+                == "keep\u{1B}[0m"
+        )
+    }
+
+    @Test func readsTailOfOversizedFilesOnLineBoundary() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-tail-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let small = root.appendingPathComponent("small.txt")
+        try "❯ pwd\n/repo".write(to: small, atomically: true, encoding: .utf8)
+        #expect(
+            TerminalScrollbackCodec.readTailForPersistence(atPath: small.path) == "❯ pwd\n/repo")
+
+        let big = root.appendingPathComponent("big.txt")
+        let body = (0..<400).map { "❯ line-\($0)" }.joined(separator: "\n")
+        try body.write(to: big, atomically: true, encoding: .utf8)
+        let tail = try #require(
+            TerminalScrollbackCodec.readTailForPersistence(atPath: big.path, maxRawBytes: 256))
+        #expect(tail.utf8.count <= 256)
+        #expect(tail.hasPrefix("❯ line-"))
+        #expect(tail.hasSuffix("line-399"))
+        #expect(!tail.contains("\u{FFFD}"))
+
+        let giant = root.appendingPathComponent("giant.txt")
+        try String(repeating: "─", count: 500).write(to: giant, atomically: true, encoding: .utf8)
+        let giantTail = try #require(
+            TerminalScrollbackCodec.readTailForPersistence(atPath: giant.path, maxRawBytes: 101))
+        #expect(!giantTail.contains("\u{FFFD}"))
+        #expect(giantTail.allSatisfy { $0 == "─" })
+
+        #expect(
+            TerminalScrollbackCodec.readTailForPersistence(
+                atPath: root.appendingPathComponent("missing").path) == nil)
+    }
+
+    @Test func readAndSanitizeScrollbackFilesJoinsSanitizesAndDeletesTempFiles() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-capture-test-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let scrollback = root.appendingPathComponent("scrollback.txt")
+        let screen = root.appendingPathComponent("screen.txt")
+        try "\u{1B}[1mold\u{1B}[0m\u{1B}[2J".write(to: scrollback, atomically: true, encoding: .utf8)
+        try "new".write(to: screen, atomically: true, encoding: .utf8)
+
+        let result = TerminalInteractionController.readAndSanitizeScrollbackFiles(
+            ScrollbackFilePaths(scrollbackPath: scrollback.path, screenPath: screen.path)
+        )
+        #expect(result == .captured("\u{1B}[1mold\u{1B}[0m\nnew\u{1B}[0m"))
+        #expect(!FileManager.default.fileExists(atPath: scrollback.path))
+        #expect(!FileManager.default.fileExists(atPath: screen.path))
+
+        let skipped = TerminalInteractionController.readAndSanitizeScrollbackFiles(
+            ScrollbackFilePaths(scrollbackPath: nil, screenPath: nil)
+        )
+        #expect(skipped == .skipped)
+    }
+
     @Test func joinTranscriptCombinesScrollbackAndScreenForClippedBlocks() throws {
         let scrollback = "❯ long-cmd\nline-1\nline-2"
         let screen = "line-3\nline-4"

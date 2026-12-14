@@ -292,6 +292,9 @@ struct TerminalLeafView: View {
                 return
             }
             handleBootTrigger(bootState.receivedShellReadySignal())
+            if tab.hasCompletedInitialBoot {
+                tab.markScrollbackDirty()
+            }
             let resolvedURL: URL
             if pwd.lowercased().hasPrefix("file://"), let url = URL(string: pwd), url.isFileURL {
                 resolvedURL = url.standardizedFileURL
@@ -306,6 +309,9 @@ struct TerminalLeafView: View {
             handleCommandFinished()
         }
         .onChange(of: state.title) { _, _ in
+            if tab.hasCompletedInitialBoot {
+                tab.markScrollbackDirty()
+            }
             interactionController.invalidateBlockCache(clearHover: false)
         }
         .onChange(of: blockCopyRequest) { _, request in
@@ -382,6 +388,7 @@ struct TerminalLeafView: View {
         }
         commandHistory.append(sanitized)
         tab.hasUserCommandActivity = true
+        tab.markScrollbackDirty()
         handleBootTrigger(bootState.userSubmittedCommand())
 
         // Intercept native `conch spawn [preset]` without forwarding to zsh.
@@ -442,6 +449,7 @@ struct TerminalLeafView: View {
         if tab.hasCompletedInitialBoot {
             tab.hasUserCommandActivity = true
         }
+        tab.markScrollbackDirty()
         interactionController.invalidateBlockCache(clearHover: false)
         hideBarGraceTask?.cancel()
         hideBarGraceTask = nil
@@ -465,16 +473,32 @@ struct TerminalLeafView: View {
         scrollbackSaveTask = Task {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            guard case .captured(let content) = interactionController.captureScrollbackForPersistence()
+            let capturedGeneration = tab.scrollbackGeneration
+            let hasActivity = tab.hasUserCommandActivity
+            guard
+                case .files(let files) = interactionController.captureScrollbackFilesForPersistence()
             else {
                 return
             }
-            // Never wipe previously saved scrollback with an empty capture unless the user
-            // actually ran commands in this tab (e.g. `clear`).
-            if (content?.isEmpty ?? true) && !tab.hasUserCommandActivity {
-                return
-            }
-            await store.saveTabScrollback(content, for: tabID)
+
+            // File reads, ANSI sanitization, and the SQLite write all run off `@MainActor`.
+            let persisted = await Task.detached(priority: .utility) { () -> Bool in
+                guard
+                    case .captured(let content) =
+                        TerminalInteractionController.readAndSanitizeScrollbackFiles(files)
+                else {
+                    return false
+                }
+                // Never wipe previously saved scrollback with an empty capture unless the user
+                // actually ran commands in this tab (e.g. `clear`).
+                if (content?.isEmpty ?? true) && !hasActivity {
+                    return false
+                }
+                return await store.saveTabScrollback(content, for: tabID)
+            }.value
+
+            guard persisted, !Task.isCancelled else { return }
+            tab.markScrollbackPersisted(generation: capturedGeneration)
         }
     }
 
@@ -812,6 +836,11 @@ struct TerminalLeafView: View {
         }
         interactionController.onSurfaceNonZeroLayout = {
             handleBootTrigger(bootState.surfaceDidLayoutNonZero())
+        }
+        interactionController.onRawPTYInput = {
+            if tab.hasCompletedInitialBoot {
+                tab.markScrollbackDirty()
+            }
         }
         interactionController.attach(to: state)
 
