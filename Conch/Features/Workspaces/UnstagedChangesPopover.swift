@@ -133,7 +133,7 @@ struct UnstagedChangesPopover: View {
     }
 
     private var header: some View {
-        HStack(alignment: .center, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text("UNSTAGED CHANGES")
                 .font(.system(size: 10.5, weight: .medium))
                 .tracking(0.8)
