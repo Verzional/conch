@@ -6,6 +6,14 @@
     <description>Most recent changes with links to updates for Conch.</description>
     <language>en</language>
     <item>
+      <title>Conch 1.0.8</title>
+      <pubDate>Mon, 14 Dec 2026 18:06:19 +0700</pubDate>
+      <sparkle:version>11</sparkle:version>
+      <sparkle:shortVersionString>1.0.8</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/Verzional/conch/releases/download/v1.0.8/Conch.dmg" length="9803844" type="application/octet-stream" sparkle:edSignature="GcLE52VFzUY3lekoI8U/yW/hnarcgiP8ARyOsBVAmgJOKudHa5kHwYi7lOSOMCazj2GPRiQ6WIOWq0Rul/44Dg==" />
+    </item>
+    <item>
       <title>Conch 1.0.7</title>
       <pubDate>Sun, 13 Dec 2026 20:38:04 +0700</pubDate>
       <sparkle:version>10</sparkle:version>

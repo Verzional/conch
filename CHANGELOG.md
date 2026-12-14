@@ -7,6 +7,19 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.8] - 2026-12-14
+
+### Changed
+
+- **core:** move external editor launcher to Utilities and prune retired recipe
+- **terminal:** isolate pane height and inactive dock barHeight observations
+
+### Fixed
+
+- **terminal:** preserve clipped block tails and clean up staged scrollbacks
+- **workspaces:** harden git watcher reentrancy, timeout kill, and batch staging
+- **persistence:** enforce checked SQLite rollbacks and atomic quit flush
+
 ## [1.0.7] - 2026-12-13
 
 ### Fixed
