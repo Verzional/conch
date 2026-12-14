@@ -7,6 +7,12 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.9] - 2026-12-14
+
+### Changed
+
+- **terminal:** eliminate scrollback sanitization beach ball on exit and quit
+
 ## [1.0.8] - 2026-12-14
 
 ### Changed
