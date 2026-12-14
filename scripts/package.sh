@@ -4,6 +4,15 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$DIR"
 
+PACKAGE_SUCCEEDED=0
+cleanup() {
+    rm -rf .release-build/dmg_root
+    if [ "$PACKAGE_SUCCEEDED" -ne 1 ]; then
+        rm -rf .release-build Conch.dmg
+    fi
+}
+trap cleanup EXIT
+
 echo "🔨 Building Conch (Release)..."
 rm -rf .release-build
 xcodebuild -project Conch.xcodeproj \
@@ -68,6 +77,7 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
     xcrun stapler staple Conch.dmg
 fi
 
+PACKAGE_SUCCEEDED=1
 DMG_SHA256=$(shasum -a 256 Conch.dmg | awk '{print $1}')
 echo "✅ DMG generated: Conch.dmg ($(du -h Conch.dmg | awk '{print $1}'))"
 echo "   SHA256: $DMG_SHA256"

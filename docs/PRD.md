@@ -33,7 +33,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 | `activeRow`             | `rgba(255, 255, 255, 0.065)`              | Selected workspace / active tab pill        |
 | `hoverRow`              | `rgba(255, 255, 255, 0.035)`              | Hover highlight                             |
 | `errorRose`             | `#F43F5E`                                 | Error state tint on folder/tab icons ONLY   |
-| `diffGreen` / `diffRed` | `#4ADE80` / `#F87171` (85%)               | Git line deltas (`+N -M`)                   |
+| `diffGreen` / `diffRed` | `#4ADE80` / `#F87171` (95%, theme-synced via `ConchPalette`) | Git line deltas (`+N -M`) |
 | Typography              | Monospaced (`SF Mono` / `JetBrains Mono`) | Workspace names, branches, tabs, terminal   |
 
 ### 3.2 Window Chrome
@@ -42,7 +42,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - Unified **32pt** top header strip extending behind the macOS traffic lights.
 - Single persistent sidebar toggle button (`sidebar.left`) anchored in the top-leading overlay:
   - **Expanded:** Aligned directly above the `+` button (`sidebarWidth - 14 - 24`).
-  - **Collapsed (Windowed):** Glides smoothly to `80pt` (beside the green traffic light, with a subtle vertical divider).
+  - **Collapsed (Windowed):** Glides smoothly to `78pt` (beside the green traffic light, with a subtle vertical divider).
   - **Collapsed (Full Screen):** Glides smoothly to `10pt` (far-left edge, since traffic lights hide).
 
 ### 3.3 Workspace Sidebar (Left, 224pt)
@@ -60,7 +60,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - Switching workspaces swaps the visible tab bar while keeping all background tabs and PTYs alive.
 - **Collapsed Sidebar Clearance:** Shifts cleanly right of the traffic lights + `[|` button (`119pt` windowed, `51pt` full screen).
 - **Shrinking Tabs:**
-  - Tabs expand up to `max-width: 170pt` and shrink down to `min-width: 84pt` as space tightens, with icon + title on the left, `⌘1–9` / hover `×` flush on the right, and the `+` button tucked immediately after the last tab.
+  - Tabs expand up to `max-width: 144pt` and shrink down to `min-width: 84pt` as space tightens, with icon + title on the left, `⌘1–9` / hover `×` flush on the right, and the `+` button tucked immediately after the last tab.
   - **Reordering & Renaming:** Drag-to-reorder directly on tab pills (leaving empty header space free for window dragging), switch tabs with `⌃⇧←` / `⌃⇧→` or `⌘1–9`, and rename any tab inline via double-click or the _Rename Tab_ context menu item.
   - **Zero visible scrollbar.** When space gets tight, hide `⌘1–9` hint labels first to preserve tab names (shortcuts remain active). Only if tabs overflow `min-width`, allow silent horizontal scrolling with a subtle right-edge fade mask.
   - Monochrome tab icons (`sparkles` for Agent, `server.rack` for Server, `terminal` for Shell); tint muted rose **only** on error.
@@ -103,8 +103,8 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 ### 4.5 Warp-Style Native Bottom Input Bar & Autocomplete (Phase 3)
 
-- **Bottom-Pinned Input & Bottom-Up Output (`Shell` Tabs Only):** In `Shell` tabs, anchor the prompt at the bottom and stack output upward so the user's focal point stays fixed, while keeping `Agent` and `Server` tabs in raw PTY mode. Automatically hand off into raw full-screen passthrough when a foreground command exceeds the 150ms grace period or an interactive TUI (`antigravity`, `vim`, `htop`, `fzf`) is active.
-- **Floating Autocomplete Popover:** Borderless, non-activating `NSPanel` anchored **upward** above the prompt cursor. Merges three fast sources: `~/.zsh_history`, local filesystem paths relative to live `pwd`, and a curated set of `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`). Automatically dismissed when the Mini Editor Drawer opens or takes focus.
+- **Bottom-Pinned Input & Bottom-Up Output:** Dock a single window-scoped persistent bottom input bar (`ActiveTerminalInputBridge` + `CommandInputTextView`) beneath idle tabs, anchoring output upward so the user's focal point stays fixed. Automatically hand off into raw full-screen PTY passthrough when a foreground command exceeds the 150ms grace period or an interactive TUI (`agy`, `antigravity`, `vim`, `htop`, `fzf`) is active, and restore cleanly on OSC 133 completion.
+- **Floating Autocomplete Popover:** Upward-anchored SwiftUI `ZStack` overlay (`AutocompletePopoverView`) positioned above the prompt cursor. Merges three fast sources: `~/.zsh_history`, local filesystem paths relative to live `pwd`, and a curated set of `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`). Automatically dismissed when overlays open or take focus.
 
 ---
 
@@ -118,7 +118,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
   [[presets.default.tabs]]
   name = "Agent"
   kind = "agent"
-  cmd = "antigravity"
+  cmd = "agy"
 
   [[presets.default.tabs]]
   name = "Server"

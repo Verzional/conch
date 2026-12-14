@@ -14,6 +14,11 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$REPO_ROOT"
 
+cleanup() {
+    rm -rf .release-build Conch.dmg
+}
+trap cleanup EXIT
+
 TARGET_VERSION=""
 CUSTOM_NOTES=""
 DRY_RUN=false
@@ -129,12 +134,13 @@ text = p.read_text()
 p.write_text(text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{ver}] - {today}\n", 1))
 PY
 
+PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+
 git add Conch.xcodeproj/project.xcproj appcast.xml CHANGELOG.md
 git commit -m "chore(release): prepare Conch ${TAG_NAME}"
 git tag -a "$TAG_NAME" -m "Conch ${TAG_NAME}"
 git push origin main --tags
 
-PREV_TAG=$(git describe --tags --abbrev=0 2>/dev/null || echo "")
 if [ -n "$CUSTOM_NOTES" ]; then
     CHANGES_BODY="$CUSTOM_NOTES"
 elif [ -n "$PREV_TAG" ]; then
@@ -200,5 +206,4 @@ else
         --field content="$CASK_B64" > /dev/null
 fi
 
-rm -rf .release-build Conch.dmg
 echo "✅ Released Conch ${TAG_NAME} (DMG + Sparkle appcast + Homebrew Cask)"
