@@ -103,6 +103,23 @@ struct ConchApp: App {
                 Button("Copy Last Command") {
                     appState.requestBlockCopy(mode: .command)
                 }
+
+                Divider()
+
+                Button("Find…") {
+                    appState.openTerminalSearch()
+                }
+                .keyboardShortcut("f", modifiers: .command)
+
+                Button("Find Next") {
+                    appState.findNextInTerminal()
+                }
+                .keyboardShortcut("g", modifiers: .command)
+
+                Button("Find Previous") {
+                    appState.findPreviousInTerminal()
+                }
+                .keyboardShortcut("g", modifiers: [.command, .shift])
             }
 
             CommandMenu("Workspaces") {

@@ -10,9 +10,12 @@ struct TerminalLeafView: View {
     let isActive: Bool
     let config: ConchConfig
     let isOverlayActive: Bool
+    let isSearchOpen: Bool
+    let searchCommandRequest: AppState.SearchCommandRequest?
     let sessionStore: SQLiteSessionStore
     let inputBridge: ActiveTerminalInputBridge
     let blockCopyRequest: AppState.BlockCopyRequest?
+    let onCloseSearch: () -> Void
     let onSpawnPreset: (String?) -> Void
     let onWorkingDirectoryChange: (URL) -> Void
 
@@ -35,6 +38,10 @@ struct TerminalLeafView: View {
     @State private var autocompleteState = AutocompletePopoverState()
     @State private var autocompleteTask: Task<Void, Never>?
     @State private var scrollbackSaveTask: Task<Void, Never>?
+    @State private var searchState = TerminalSearchState()
+    @State private var searchDebounceTask: Task<Void, Never>?
+    @State private var searchFocusRequestID = UUID()
+    @State private var lastDispatchedSearchQuery = ""
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
@@ -46,9 +53,12 @@ struct TerminalLeafView: View {
         isActive: Bool,
         config: ConchConfig,
         isOverlayActive: Bool,
+        isSearchOpen: Bool = false,
+        searchCommandRequest: AppState.SearchCommandRequest? = nil,
         sessionStore: SQLiteSessionStore,
         inputBridge: ActiveTerminalInputBridge,
         blockCopyRequest: AppState.BlockCopyRequest? = nil,
+        onCloseSearch: @escaping () -> Void = {},
         onSpawnPreset: @escaping (String?) -> Void = { _ in },
         onWorkingDirectoryChange: @escaping (URL) -> Void = { _ in }
     ) {
@@ -58,9 +68,12 @@ struct TerminalLeafView: View {
         self.isActive = isActive
         self.config = config
         self.isOverlayActive = isOverlayActive
+        self.isSearchOpen = isSearchOpen
+        self.searchCommandRequest = searchCommandRequest
         self.sessionStore = sessionStore
         self.inputBridge = inputBridge
         self.blockCopyRequest = blockCopyRequest
+        self.onCloseSearch = onCloseSearch
         self.onSpawnPreset = onSpawnPreset
         self.onWorkingDirectoryChange = onWorkingDirectoryChange
         self._state = ObservedObject(wrappedValue: tab.terminalState)
@@ -231,6 +244,9 @@ struct TerminalLeafView: View {
                 hoveredLinkPreview = nil
                 clearHoveredBlockImmediately()
                 dismissAutocomplete(reset: true)
+                if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
+                    teardownSearchSession()
+                }
             }
         }
         .onChange(of: isOverlayActive) { _, overlayActive in
@@ -318,6 +334,19 @@ struct TerminalLeafView: View {
             guard isActive, let request else { return }
             performLatestBlockCopy(mode: request.mode)
         }
+        .onChange(of: isSearchOpen) { _, open in
+            if open {
+                searchFocusRequestID = UUID()
+                clearHoveredBlockImmediately()
+                dismissAutocomplete(reset: true)
+            } else {
+                teardownSearchSession()
+            }
+        }
+        .onChange(of: searchCommandRequest) { _, request in
+            guard isActive, let request else { return }
+            handleSearchCommand(request)
+        }
         .onDisappear {
             inputBridge.clearActiveOwnerIfNeeded(tabID: tab.id)
             tab.captureScrollbackForPersistence = nil
@@ -327,13 +356,19 @@ struct TerminalLeafView: View {
             bootSafetyTask?.cancel()
             autocompleteTask?.cancel()
             scrollbackSaveTask?.cancel()
+            if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
+                teardownSearchSession()
+            } else {
+                searchDebounceTask?.cancel()
+                searchDebounceTask = nil
+            }
         }
     }
 
     private var terminalOverlays: some View {
         ZStack(alignment: .topTrailing) {
             // Block-anchored floating 3-icon clipboard pill
-            if let target = hoveredBlockTarget, !executionVisibility.isBarHidden {
+            if let target = hoveredBlockTarget, !executionVisibility.isBarHidden, !isOverlayActive {
                 BlockCopyPill(
                     block: target.block,
                     onCopy: { mode in performBlockCopy(block: target.block, mode: mode) },
@@ -346,6 +381,25 @@ struct TerminalLeafView: View {
                     reduceMotion ? nil : .snappy(duration: 0.15, extraBounce: 0),
                     value: target.anchorY
                 )
+            }
+
+            // Floating zero-reflow scrollback search pill (`⌘F` / `⌘G` / `⌘⇧G`)
+            if isSearchOpen {
+                TerminalSearchBar(
+                    query: Binding(
+                        get: { searchState.query },
+                        set: { updateSearchQuery($0) }
+                    ),
+                    counterLabel: searchState.counterLabel,
+                    isNoMatch: searchState.isNoMatch,
+                    canNavigate: searchState.hasNavigableMatches,
+                    focusRequestID: searchFocusRequestID,
+                    onPrevious: { navigateSearch(.up) },
+                    onNext: { navigateSearch(.down) },
+                    onDismiss: dismissSearch
+                )
+                .padding(.top, 10)
+                .padding(.trailing, 10)
             }
 
             // Calm bottom-left Cmd-hover link/file preview pill
@@ -842,6 +896,9 @@ struct TerminalLeafView: View {
                 tab.markScrollbackDirty()
             }
         }
+        interactionController.onSearchEvent = { event in
+            handleSearchEvent(event)
+        }
         interactionController.attach(to: state)
 
         // Ensure platform-view hooks attach once makeNSView has installed ConchTerminalView.
@@ -916,6 +973,87 @@ struct TerminalLeafView: View {
     @discardableResult
     private func performBlockCopy(block: IndexedCommandBlock, mode: BlockCopyMode) -> Bool {
         interactionController.copyBlock(block, mode: mode) != nil
+    }
+
+    // MARK: - Scrollback Search
+
+    private func handleSearchCommand(_ request: AppState.SearchCommandRequest) {
+        switch request.action {
+        case .open:
+            searchFocusRequestID = request.id
+        case .next:
+            guard isSearchOpen else { return }
+            navigateSearch(.down)
+        case .previous:
+            guard isSearchOpen else { return }
+            navigateSearch(.up)
+        }
+    }
+
+    private func updateSearchQuery(_ rawQuery: String) {
+        searchState.updateQuery(rawQuery)
+        searchDebounceTask?.cancel()
+        searchDebounceTask = nil
+
+        let query = searchState.query
+        guard !query.isEmpty else {
+            if !lastDispatchedSearchQuery.isEmpty {
+                lastDispatchedSearchQuery = ""
+                interactionController.endSearch()
+            }
+            return
+        }
+
+        searchDebounceTask = Task {
+            try? await Task.sleep(for: .milliseconds(35))
+            guard !Task.isCancelled, isSearchOpen, searchState.query == query else { return }
+            lastDispatchedSearchQuery = query
+            interactionController.performSearch(query: query)
+        }
+    }
+
+    private func navigateSearch(_ direction: TerminalSearchDirection) {
+        let query = searchState.query
+        guard !query.isEmpty else { return }
+        if lastDispatchedSearchQuery != query {
+            searchDebounceTask?.cancel()
+            searchDebounceTask = nil
+            lastDispatchedSearchQuery = query
+            interactionController.performSearch(query: query)
+        }
+        interactionController.navigateSearch(direction)
+    }
+
+    private func dismissSearch() {
+        teardownSearchSession()
+        onCloseSearch()
+    }
+
+    private func teardownSearchSession() {
+        searchDebounceTask?.cancel()
+        searchDebounceTask = nil
+        lastDispatchedSearchQuery = ""
+        interactionController.endSearch()
+        searchState.reset()
+    }
+
+    private func handleSearchEvent(_ event: TerminalSearchEvent) {
+        // NOTE: This closure is installed once in `onAppear`, so never read value-captured
+        // `isSearchOpen` here; read/mutate through `@State` (`searchState`) which stays live.
+        switch event {
+        case .started(let needle):
+            if let needle, !needle.isEmpty, searchState.query != needle {
+                searchState.updateQuery(needle)
+                lastDispatchedSearchQuery = searchState.query
+            }
+        case .ended:
+            searchState.applyTotal(nil)
+            searchState.applySelected(nil)
+        case .total(let total):
+            searchState.applyTotal(total)
+        case .selected(let selected):
+            searchState.applySelected(selected)
+        }
     }
 }
 

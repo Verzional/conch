@@ -35,12 +35,26 @@ final class AppState {
         let mode: BlockCopyMode
     }
 
+    struct SearchCommandRequest: Equatable, Sendable {
+        enum Action: Equatable, Sendable {
+            case open
+            case next
+            case previous
+        }
+
+        let id: UUID
+        let action: Action
+    }
+
     var workspaces: [Workspace] = []
     var activeWorkspaceID: UUID? {
         didSet {
             if activeWorkspaceID != oldValue {
                 if isUnstagedPopoverOpen {
                     isUnstagedPopoverOpen = false
+                }
+                if isTerminalSearchOpen {
+                    isTerminalSearchOpen = false
                 }
                 if !isRestoringSession {
                     schedulePersistSession()
@@ -52,19 +66,30 @@ final class AppState {
     var isDiffDrawerOpen: Bool = false
     var isUnstagedPopoverOpen: Bool = false {
         didSet {
-            if isUnstagedPopoverOpen && isQuickSwitcherOpen {
-                isQuickSwitcherOpen = false
+            if isUnstagedPopoverOpen {
+                if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
+                if isTerminalSearchOpen { isTerminalSearchOpen = false }
             }
         }
     }
     var isQuickSwitcherOpen: Bool = false {
         didSet {
-            if isQuickSwitcherOpen && isUnstagedPopoverOpen {
-                isUnstagedPopoverOpen = false
+            if isQuickSwitcherOpen {
+                if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
+                if isTerminalSearchOpen { isTerminalSearchOpen = false }
+            }
+        }
+    }
+    var isTerminalSearchOpen: Bool = false {
+        didSet {
+            if isTerminalSearchOpen {
+                if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
+                if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
             }
         }
     }
     var blockCopyRequest: BlockCopyRequest?
+    var searchCommandRequest: SearchCommandRequest?
     var addWorkspacePickerRequestID: UUID?
     var config: ConchConfig
 
@@ -236,6 +261,28 @@ final class AppState {
         blockCopyRequest = BlockCopyRequest(id: UUID(), mode: mode)
     }
 
+    func openTerminalSearch() {
+        guard activeWorkspace?.activeTab != nil else { return }
+        isTerminalSearchOpen = true
+        searchCommandRequest = SearchCommandRequest(id: UUID(), action: .open)
+    }
+
+    func closeTerminalSearch() {
+        if isTerminalSearchOpen {
+            isTerminalSearchOpen = false
+        }
+    }
+
+    func findNextInTerminal() {
+        guard isTerminalSearchOpen else { return }
+        searchCommandRequest = SearchCommandRequest(id: UUID(), action: .next)
+    }
+
+    func findPreviousInTerminal() {
+        guard isTerminalSearchOpen else { return }
+        searchCommandRequest = SearchCommandRequest(id: UUID(), action: .previous)
+    }
+
     func requestAddWorkspacePicker() {
         addWorkspacePickerRequestID = UUID()
     }
@@ -248,6 +295,9 @@ final class AppState {
         command: String? = nil
     ) -> TerminalTab {
         let tab = workspace.addTab(name: name, kind: kind, command: command)
+        if workspace.id == activeWorkspace?.id {
+            closeTerminalSearch()
+        }
         TerminalSurfaceBootstrapper.configureIfNeeded(
             tab: tab,
             workingDirectory: workspace.rootURL,
@@ -308,6 +358,9 @@ final class AppState {
 
         if let firstSpawned = spawned.first {
             workspace.activeTabID = firstSpawned.id
+            if isActiveWorkspace {
+                closeTerminalSearch()
+            }
         }
         schedulePersistSession()
         return spawned
@@ -322,13 +375,20 @@ final class AppState {
         guard workspace.tabs.contains(where: { $0.id == id }) else { return }
         if workspace.activeTabID != id {
             workspace.activeTabID = id
+            if workspace.id == activeWorkspace?.id {
+                closeTerminalSearch()
+            }
             schedulePersistSession()
         }
     }
 
     func closeTab(id: UUID, in workspace: Workspace) {
         let beforeCount = workspace.tabs.count
+        let previousActiveTabID = workspace.activeTabID
         workspace.closeTab(id: id)
+        if workspace.id == activeWorkspace?.id && workspace.activeTabID != previousActiveTabID {
+            closeTerminalSearch()
+        }
         if workspace.tabs.count != beforeCount {
             schedulePersistSession()
         }
@@ -408,6 +468,7 @@ final class AppState {
         let previousTabID = workspace.activeTabID
         workspace.selectTab(offset: offset)
         if workspace.activeTabID != previousTabID {
+            closeTerminalSearch()
             schedulePersistSession()
         }
     }

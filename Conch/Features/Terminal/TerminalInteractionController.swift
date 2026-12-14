@@ -32,6 +32,7 @@ final class TerminalInteractionController {
     var onRestoreFocusAfterCommandClick: (() -> Void)?
     var onSurfaceNonZeroLayout: (() -> Void)?
     var onRawPTYInput: (() -> Void)?
+    var onSearchEvent: ((TerminalSearchEvent) -> Void)?
 
     private var pendingTextCapture: ((String) -> Void)?
     private var pendingFilePathCapture: ((String) -> Void)?
@@ -68,6 +69,10 @@ final class TerminalInteractionController {
 
         state.onHoverLink = { [weak self] url in
             self?.handleNativeHoverLink(url)
+        }
+
+        state.onSearch = { [weak self] event in
+            self?.onSearchEvent?(event)
         }
 
         attachPlatformViewHooks(on: state)
@@ -161,6 +166,25 @@ final class TerminalInteractionController {
         if view.bounds.width > 0 && view.bounds.height > 0 {
             onSurfaceNonZeroLayout?()
         }
+    }
+
+    func performSearch(query: String) {
+        guard let state, state.surface != nil else { return }
+        if query.isEmpty {
+            _ = state.performBindingAction("end_search")
+        } else {
+            _ = state.performBindingAction("search:\(query)")
+        }
+    }
+
+    func navigateSearch(_ direction: TerminalSearchDirection) {
+        guard let state, state.surface != nil else { return }
+        _ = state.performBindingAction(direction.ghosttyBindingAction)
+    }
+
+    func endSearch() {
+        guard let state, state.surface != nil else { return }
+        _ = state.performBindingAction("end_search")
     }
 
     func invalidateBlockCache(clearHover: Bool = true) {

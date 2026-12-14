@@ -23,10 +23,14 @@ struct TerminalHostView: View {
                             config: appState.config,
                             isOverlayActive: appState.isQuickSwitcherOpen
                                 || appState.isUnstagedPopoverOpen
-                                || appState.isDiffDrawerOpen,
+                                || appState.isDiffDrawerOpen
+                                || appState.isTerminalSearchOpen,
+                            isSearchOpen: isActive && appState.isTerminalSearchOpen,
+                            searchCommandRequest: isActive ? appState.searchCommandRequest : nil,
                             sessionStore: appState.sessionStore,
                             inputBridge: inputBridge,
                             blockCopyRequest: isActive ? appState.blockCopyRequest : nil,
+                            onCloseSearch: { appState.closeTerminalSearch() },
                             onSpawnPreset: { presetName in
                                 _ = appState.spawnPreset(
                                     named: presetName,
@@ -58,6 +62,9 @@ struct TerminalHostView: View {
             if activeWorkspaceID == nil {
                 inputBridge.clearActiveOwner()
             }
+        }
+        .onChange(of: appState.activeWorkspace?.activeTabID) { _, _ in
+            appState.closeTerminalSearch()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(TerminalConfigAdapter.backgroundColor(for: appState.config))
