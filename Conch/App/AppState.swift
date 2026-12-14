@@ -122,7 +122,10 @@ final class AppState {
 
     func removeWorkspace(id: UUID) {
         guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
-        workspaces.remove(at: index)
+        let removed = workspaces.remove(at: index)
+        for tab in removed.tabs {
+            tab.captureScrollbackForPersistence = nil
+        }
         if activeWorkspaceID == id {
             let nextIndex = min(index, workspaces.count - 1)
             activeWorkspaceID =

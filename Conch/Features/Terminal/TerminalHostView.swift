@@ -5,7 +5,6 @@ struct TerminalHostView: View {
     let appState: AppState
 
     @State private var inputBridge = ActiveTerminalInputBridge()
-    @State private var paneHeight: CGFloat = 0
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -48,12 +47,40 @@ struct TerminalHostView: View {
 
             // Strictly ONE persistent AppKit CommandInputTextView per window — never destroyed
             // or recreated across tab switches, workspace switches, or TUI command handoffs.
-            TerminalInputBar(
+            // Pane-height measurement is isolated inside this overlay so vertical window resizes
+            // never invalidate the workspace/tab ForEach tree above.
+            TerminalInputBarOverlay(
                 bridge: inputBridge,
-                config: appState.config,
+                config: appState.config
+            )
+        }
+        .onChange(of: appState.activeWorkspace?.id) { _, activeWorkspaceID in
+            if activeWorkspaceID == nil {
+                inputBridge.clearActiveOwner()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(TerminalConfigAdapter.backgroundColor(for: appState.config))
+    }
+}
+
+@MainActor
+private struct TerminalInputBarOverlay: View {
+    let bridge: ActiveTerminalInputBridge
+    let config: ConchConfig
+
+    @State private var paneHeight: CGFloat = 0
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Spacer(minLength: 0)
+            TerminalInputBar(
+                bridge: bridge,
+                config: config,
                 availablePaneHeight: paneHeight > 0 ? paneHeight : nil
             )
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(
             GeometryReader { proxy in
                 Color.clear
@@ -68,16 +95,7 @@ struct TerminalHostView: View {
                         }
                     }
             }
+            .allowsHitTesting(false)
         )
-        .onChange(of: appState.activeWorkspace?.id) { _, activeWorkspaceID in
-            if activeWorkspaceID == nil {
-                inputBridge.activeTabID = nil
-                inputBridge.isVisible = false
-                inputBridge.isFocused = false
-                inputBridge.isAutocompleteVisible = false
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(TerminalConfigAdapter.backgroundColor(for: appState.config))
     }
 }

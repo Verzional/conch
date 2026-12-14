@@ -552,10 +552,29 @@ final class ActiveTerminalInputBridge {
 
     func clearActiveOwnerIfNeeded(tabID: UUID) {
         guard activeTabID == tabID else { return }
+        clearActiveOwner()
+    }
+
+    func clearActiveOwner() {
         activeTabID = nil
         isVisible = false
         isFocused = false
         isAutocompleteVisible = false
+        onDraftChange = nil
+        onUserEdit = nil
+        onSubmit = nil
+        onForwardCtrlC = nil
+        hasTerminalSelection = nil
+        onCopyTerminalSelection = nil
+        onAutocompleteTab = nil
+        onAutocompleteMoveUp = nil
+        onAutocompleteMoveDown = nil
+        onAutocompleteEnter = nil
+        onAutocompleteEscape = nil
+        onDismissAutocomplete = nil
+        onHistoryUp = nil
+        onHistoryDown = nil
+        onResetHistoryNavigation = nil
     }
 }
 
@@ -1301,7 +1320,7 @@ private final class CommandInputTextView: NSTextView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
 
-        // Never swallow host menu-bar shortcuts (⌘T, ⌘W, ⌘1–9, ⌘⌥1–9, ⌘K, ⌘B, ⌘⇧C, ⌘,).
+        // Never swallow host menu-bar or system shortcuts (⌘T, ⌘W, ⌘O, ⌘1–9, ⌃⇧1–9, ⌃⇧↑/↓/←/→, ⌘K, ⌘B, ⌘⇧D, ⌘⇧C, ⌘,, ⌘Q).
         if TerminalHostShortcuts.isHostShortcut(
             charactersIgnoringModifiers: event.charactersIgnoringModifiers,
             keyCode: event.keyCode,

@@ -128,10 +128,12 @@ struct TerminalLeafView: View {
     }
 
     private var reservedInputBarHeight: CGFloat {
-        TerminalInputDockLayout.reservedBottomHeight(
+        let activeBarHeight =
+            isActive ? inputBridge.barHeight : TerminalInputDockLayout.restingReservedHeight
+        return TerminalInputDockLayout.reservedBottomHeight(
             shouldShowInputBar: shouldShowInputBar,
             isActive: isActive,
-            activeBarHeight: inputBridge.barHeight
+            activeBarHeight: activeBarHeight
         )
     }
 

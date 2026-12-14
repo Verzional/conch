@@ -100,7 +100,8 @@ final class Workspace: Identifiable {
         guard tabs.count > 1, let index = tabs.firstIndex(where: { $0.id == id }) else {
             return
         }
-        tabs.remove(at: index)
+        let removed = tabs.remove(at: index)
+        removed.captureScrollbackForPersistence = nil
         if activeTabID == id {
             let nextIndex = min(index, tabs.count - 1)
             activeTabID = tabs[nextIndex].id

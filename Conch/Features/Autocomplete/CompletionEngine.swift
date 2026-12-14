@@ -378,7 +378,7 @@ actor CompletionEngine {
         //      ALWAYS rank above history and history is capped at <= 2 (0 unrelated entries on path drill).
         //    - At tokenIndex == 0 for non-path commands, merge root specs and prefix history by score.
         if explicitPathShape || (context.tokenIndex >= 1 && !sortedContextual.isEmpty) {
-            let maxHistoryCount = isPathDrilling ? min(2, sortedHistory.count) : min(2, sortedHistory.count)
+            let maxHistoryCount = min(2, sortedHistory.count)
             if isPathDrilling {
                 let contextualSlice = Array(sortedContextual.prefix(limit))
                 let remaining = max(0, limit - contextualSlice.count)
