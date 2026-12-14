@@ -145,7 +145,7 @@ struct AppStateWorkspaceTests {
         let defaultSpawned = state.spawnPreset(named: nil, in: workspace)
         #expect(defaultSpawned.map(\.name) == ["Agent", "Server", "Shell"])
         #expect(defaultSpawned.map(\.kind) == [.agent, .server, .shell])
-        #expect(defaultSpawned.map(\.initialCommand) == ["antigravity", "pnpm dev", nil])
+        #expect(defaultSpawned.map(\.initialCommand) == ["agy", "pnpm dev", nil])
         #expect(workspace.activeTab?.id == defaultSpawned.first?.id)
 
         // Named global preset `web`

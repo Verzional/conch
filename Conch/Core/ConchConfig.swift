@@ -23,7 +23,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     static let `default` = ConchConfig()
 
     static let builtInDefaultPreset: [TabRecipe] = [
-        TabRecipe(name: "Agent", kind: .agent, cmd: "antigravity"),
+        TabRecipe(name: "Agent", kind: .agent, cmd: "agy"),
         TabRecipe(name: "Server", kind: .server, cmd: "pnpm dev"),
         TabRecipe(name: "Shell", kind: .shell, cmd: nil),
     ]
@@ -320,97 +320,6 @@ nonisolated struct TabRecipe: Equatable, Sendable {
         self.kind = kind
         self.cmd = cmd
         self.icon = icon
-    }
-}
-
-nonisolated struct WorkspaceRecipe: Equatable, Sendable {
-    static let fileName = ".conch.toml"
-
-    let tabs: [TabRecipe]
-
-    static func parse(_ toml: String) -> WorkspaceRecipe {
-        var tabs: [TabRecipe] = []
-        var current: PartialTab?
-
-        func flush() {
-            if let tab = current?.resolved() {
-                tabs.append(tab)
-            }
-            current = nil
-        }
-
-        for rawLine in toml.split(whereSeparator: \.isNewline) {
-            let line = TOMLLite.stripComment(String(rawLine))
-                .trimmingCharacters(in: .whitespaces)
-            if line.isEmpty { continue }
-
-            if line.hasPrefix("[") {
-                flush()
-                if line == "[[tabs]]" {
-                    current = PartialTab()
-                }
-                continue
-            }
-
-            guard current != nil,
-                let (key, value) = TOMLLite.keyValue(from: line)
-            else { continue }
-
-            switch key {
-            case "name": current?.name = value
-            case "kind": current?.kind = value
-            case "cmd": current?.cmd = value
-            default: continue
-            }
-        }
-        flush()
-        return WorkspaceRecipe(tabs: tabs)
-    }
-
-    static func load(forWorkspaceAt rootURL: URL) -> WorkspaceRecipe? {
-        let url = rootURL.appendingPathComponent(fileName)
-        guard let data = try? Data(contentsOf: url),
-            let contents = String(data: data, encoding: .utf8)
-        else {
-            return nil
-        }
-        let recipe = parse(contents)
-        return recipe.tabs.isEmpty ? nil : recipe
-    }
-
-    @MainActor
-    func makeTabs() -> [TerminalTab] {
-        tabs.map { TerminalTab(name: $0.name, kind: $0.kind, initialCommand: $0.cmd) }
-    }
-
-    private struct PartialTab {
-        var name: String?
-        var kind: String?
-        var cmd: String?
-
-        func resolved() -> TabRecipe? {
-            let trimmedName = name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            let trimmedCmd = cmd?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if name == nil && kind == nil && cmd == nil { return nil }
-
-            let resolvedKind =
-                kind.flatMap { TerminalTab.Kind(rawValue: $0.lowercased()) } ?? .shell
-            let resolvedName =
-                trimmedName.isEmpty ? Self.defaultName(for: resolvedKind) : trimmedName
-            return TabRecipe(
-                name: resolvedName,
-                kind: resolvedKind,
-                cmd: trimmedCmd.isEmpty ? nil : trimmedCmd
-            )
-        }
-
-        private static func defaultName(for kind: TerminalTab.Kind) -> String {
-            switch kind {
-            case .agent: "Agent"
-            case .server: "Server"
-            case .shell: "Shell"
-            }
-        }
     }
 }
 
