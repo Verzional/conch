@@ -5,6 +5,7 @@ import SwiftUI
 struct ContentView: View {
     let appState: AppState
     var notificationCoordinator: NotificationCoordinator? = nil
+    var hostWindowProvider: (() -> NSWindow?)? = nil
     @State private var isFullScreen = false
     @State private var isPresentingFolderPicker = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -135,7 +136,13 @@ struct ContentView: View {
                 }
             }
 
-            if let targetWindow = NSApp.keyWindow ?? NSApp.mainWindow {
+            if let targetWindow = hostWindowProvider?() ?? NSApp.mainWindow ?? NSApp.keyWindow {
+                if targetWindow.isMiniaturized {
+                    targetWindow.deminiaturize(nil)
+                }
+                if !targetWindow.isKeyWindow {
+                    targetWindow.makeKeyAndOrderFront(nil)
+                }
                 panel.beginSheetModal(for: targetWindow, completionHandler: handleCompletion)
             } else {
                 panel.begin(completionHandler: handleCompletion)

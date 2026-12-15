@@ -272,15 +272,15 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         didReceive response: UNNotificationResponse
     ) async {
         let userInfo = response.notification.request.content.userInfo
-        guard let workspaceRaw = userInfo[Self.workspaceIDUserInfoKey] as? String,
-            let tabRaw = userInfo[Self.tabIDUserInfoKey] as? String,
-            let workspaceID = UUID(uuidString: workspaceRaw),
-            let tabID = UUID(uuidString: tabRaw)
-        else {
-            return
-        }
+        let workspaceID = (userInfo[Self.workspaceIDUserInfoKey] as? String).flatMap(UUID.init)
+        let tabID = (userInfo[Self.tabIDUserInfoKey] as? String).flatMap(UUID.init)
 
         await MainActor.run {
+            if let workspaceID, let tabID, let onSelectTab = self.onSelectTab {
+                onSelectTab(workspaceID, tabID)
+                return
+            }
+
             NSApp.activate(ignoringOtherApps: true)
             if let window = Self.primaryAppWindow() {
                 if window.isMiniaturized {
@@ -288,7 +288,6 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
                 }
                 window.makeKeyAndOrderFront(nil)
             }
-            self.onSelectTab?(workspaceID, tabID)
         }
     }
 

@@ -100,6 +100,7 @@ final class AppState {
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let configURL: URL
     @ObservationIgnored private let onConfigChange: ((ConchConfig) -> Void)?
+    @ObservationIgnored private let onExternalConfigReload: ((ConchConfig) -> Void)?
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
     @ObservationIgnored private var sessionSaveTask: Task<Void, Never>?
     @ObservationIgnored private var watcherSyncTask: Task<Void, Never>?
@@ -119,7 +120,8 @@ final class AppState {
         sessionStore: SQLiteSessionStore? = nil,
         initialConfig: ConchConfig? = nil,
         initialWorkspaceURL: URL? = nil,
-        onConfigChange: ((ConchConfig) -> Void)? = nil
+        onConfigChange: ((ConchConfig) -> Void)? = nil,
+        onExternalConfigReload: ((ConchConfig) -> Void)? = nil
     ) {
         self.userDefaults = userDefaults
         self.configURL = configURL
@@ -128,6 +130,7 @@ final class AppState {
         self.config = initialConfig ?? ConchConfig.loadOrMaterialize(from: configURL)
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.onConfigChange = onConfigChange
+        self.onExternalConfigReload = onExternalConfigReload
         if loadPersistedWorkspaces {
             restoreWorkspaces(from: databaseURL)
         } else if let initialWorkspaceURL {
@@ -371,7 +374,11 @@ final class AppState {
     ) -> [TerminalTab] {
         let latestConfig = ConchConfig.load(from: configURL)
         if latestConfig != config {
-            config = latestConfig
+            if let onExternalConfigReload {
+                onExternalConfigReload(latestConfig)
+            } else {
+                config = latestConfig
+            }
         }
         guard let recipes = config.resolvedPreset(named: presetName), !recipes.isEmpty else {
             return []
@@ -455,7 +462,11 @@ final class AppState {
         }
         let latestConfig = ConchConfig.load(from: configURL)
         if latestConfig != config {
-            config = latestConfig
+            if let onExternalConfigReload {
+                onExternalConfigReload(latestConfig)
+            } else {
+                config = latestConfig
+            }
         }
         let resolvedIcon = config.resolvedTabIconSymbol(forTabName: trimmed)
         guard tab.name != trimmed || tab.iconSymbol != resolvedIcon else {

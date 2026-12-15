@@ -82,6 +82,10 @@ actor SQLiteSessionStore {
     private nonisolated(unsafe) var db: OpaquePointer?
     private let pendingCommandsLock = OSAllocatedUnfairLock<[PendingCommand]>(initialState: [])
 
+    nonisolated var pendingCommandCount: Int {
+        pendingCommandsLock.withLock(\.count)
+    }
+
     init(databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL) {
         self.databaseURL = databaseURL
     }

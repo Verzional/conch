@@ -103,7 +103,10 @@ private struct ConchWindowRootView: View {
         let appState = slot.resolve(coordinator: coordinator)
         ContentView(
             appState: appState,
-            notificationCoordinator: coordinator.notificationCoordinator
+            notificationCoordinator: coordinator.notificationCoordinator,
+            hostWindowProvider: { [weak coordinator] in
+                coordinator?.window(for: slot.windowID)
+            }
         )
         .background(
             WindowLifecycleObserver(windowID: slot.windowID, coordinator: coordinator)

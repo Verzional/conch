@@ -129,6 +129,9 @@ final class AppWindowCoordinator {
             initialWorkspaceURL: seedURL,
             onConfigChange: { [weak self] updated in
                 self?.updateConfig(updated)
+            },
+            onExternalConfigReload: { [weak self] reloaded in
+                self?.applyReloadedConfig(reloaded)
             }
         )
 
@@ -143,6 +146,10 @@ final class AppWindowCoordinator {
 
     func session(for windowID: UUID) -> WindowSession? {
         sessions[windowID]
+    }
+
+    func window(for windowID: UUID) -> NSWindow? {
+        sessions[windowID]?.window
     }
 
     func attachWindow(_ window: NSWindow, for windowID: UUID) {
@@ -197,6 +204,22 @@ final class AppWindowCoordinator {
         }
     }
 
+    /// Broadcasts a `ConchConfig` reloaded externally from disk across the coordinator and
+    /// every open window without writing back to `config.toml`.
+    func applyReloadedConfig(_ reloadedConfig: ConchConfig) {
+        var sanitized = reloadedConfig
+        sanitized.fontSize = ConchConfig.clampedFontSize(reloadedConfig.fontSize)
+        sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
+            reloadedConfig.notificationThresholdSeconds
+        )
+        guard sanitized != config else { return }
+        config = sanitized
+
+        for session in sessions.values {
+            session.appState.applySharedConfig(sanitized)
+        }
+    }
+
     func handleWindowWillClose(windowID: UUID) {
         guard let session = sessions.removeValue(forKey: windowID) else { return }
         sessionOrder.removeAll { $0 == windowID }
@@ -240,10 +263,10 @@ final class AppWindowCoordinator {
             session.appState.focusTab(workspaceID: workspaceID, tabID: tabID)
             lastActiveWindowID = id
             if let window = session.window {
-                NSApp.activate(ignoringOtherApps: true)
                 if window.isMiniaturized {
                     window.deminiaturize(nil)
                 }
+                NSApp.activate(ignoringOtherApps: true)
                 window.makeKeyAndOrderFront(nil)
             }
             return id

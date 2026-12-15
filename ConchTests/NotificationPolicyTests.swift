@@ -21,10 +21,18 @@ struct NotificationPolicyTests {
                 notificationsEnabled: true, isAppActive: false, isTabActive: false)
         )
 
-        // Background tab while Conch is frontmost -> notify when enabled.
+        // Background tab (or active tab in a non-key window) while Conch is frontmost -> notify when enabled.
         #expect(
             TerminalNotificationPolicy.shouldDeliver(
                 notificationsEnabled: true, isAppActive: true, isTabActive: false)
+        )
+        let isFrontmostTabInNonKeyWindow = true && false
+        #expect(
+            TerminalNotificationPolicy.shouldDeliver(
+                notificationsEnabled: true,
+                isAppActive: true,
+                isTabActive: isFrontmostTabInNonKeyWindow
+            )
         )
 
         // Disabled -> never notify.

@@ -319,4 +319,151 @@ struct MultiWindowCoordinatorTests {
             ) == .keepOpen
         )
     }
+
+    @Test func secondaryWindowNeverMutatesSQLiteOrPendingCommands() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsPrimary = root.appendingPathComponent("primary-ws", isDirectory: true)
+        let wsScratch = root.appendingPathComponent("scratch-ws", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsPrimary, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wsScratch, withIntermediateDirectories: true)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: dbURL,
+            startWatchingWorkspaces: false
+        )
+
+        let primary = coordinator.makeWindowState(windowID: UUID())
+        if let first = primary.workspaces.first {
+            primary.removeWorkspace(id: first.id)
+        }
+        let savedWS = primary.addWorkspace(url: wsPrimary)
+        await primary.flushPersistence()
+        let beforeSnapshot = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+
+        let secondary = coordinator.makeWindowState(windowID: UUID())
+        #expect(secondary.persistsSession == false)
+        let scratchWS = secondary.addWorkspace(url: wsScratch)
+        let scratchTab = secondary.addTab(to: scratchWS, name: "Scratch")
+        secondary.selectTab(id: scratchTab.id, in: scratchWS)
+        secondary.persistSessionAndScrollbacksSync()
+        await secondary.flushPersistence()
+
+        #expect(coordinator.sessionStore.pendingCommandCount == 0)
+        let afterSnapshot = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(afterSnapshot == beforeSnapshot)
+        #expect(afterSnapshot.workspaces.map(\.id) == [savedWS.id])
+    }
+
+    @Test func windowLifecycleObserverCleansUpOnWindowCloseAndReopen() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let windowID = UUID()
+        _ = coordinator.makeWindowState(windowID: windowID)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.isReleasedWhenClosed = false
+        let observer = WindowLifecycleObserver.ObserverView(
+            windowID: windowID,
+            coordinator: coordinator
+        )
+        window.contentView?.addSubview(observer)
+        observer.syncWindowIfNeeded()
+
+        #expect(coordinator.window(for: windowID) === window)
+        #expect(coordinator.openWindowCount == 1)
+
+        // Closing the NSWindow posts NSWindow.willCloseNotification synchronously on main.
+        window.close()
+        #expect(coordinator.openWindowCount == 0)
+        #expect(coordinator.window(for: windowID) == nil)
+
+        // Reopening after all windows closed starts a fresh primary session cleanly.
+        let reopenedID = UUID()
+        let reopenedState = coordinator.makeWindowState(windowID: reopenedID)
+        #expect(reopenedState.persistsSession == true)
+        #expect(coordinator.openWindowCount == 1)
+    }
+
+    @Test func applyReloadedConfigBroadcastsAcrossWindowsWithoutRewritingDisk() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: configURL,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let primary = coordinator.makeWindowState(windowID: UUID())
+        let secondary = coordinator.makeWindowState(windowID: UUID())
+
+        // Simulate an external editor modifying config.toml with custom comments.
+        let externalTOML = """
+            # User comment that must not be overwritten
+            theme = "tokyo-night"
+            font_family = "Menlo"
+            font_size = 16
+            """
+        try externalTOML.write(to: configURL, atomically: true, encoding: .utf8)
+
+        let reloaded = ConchConfig.load(from: configURL)
+        coordinator.applyReloadedConfig(reloaded)
+
+        #expect(coordinator.config.theme == .tokyoNight)
+        #expect(primary.config.theme == .tokyoNight)
+        #expect(secondary.config.theme == .tokyoNight)
+        #expect(primary.config.fontSize == 16)
+        #expect(secondary.config.fontSize == 16)
+
+        await coordinator.flushConfigPersistence()
+        let diskContentAfter = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(diskContentAfter == externalTOML)
+    }
+
+    @Test func focusTabAcrossWindowsIgnoresUnknownTargetWithoutTouchingActiveWindow() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let primaryID = UUID()
+        let primary = coordinator.makeWindowState(windowID: primaryID)
+        let secondaryID = UUID()
+        let secondary = coordinator.makeWindowState(windowID: secondaryID)
+        coordinator.markWindowActive(secondaryID)
+
+        let initialPrimaryTab = primary.activeWorkspace?.activeTabID
+        let initialSecondaryTab = secondary.activeWorkspace?.activeTabID
+
+        let matched = coordinator.focusTabAcrossWindows(workspaceID: UUID(), tabID: UUID())
+        #expect(matched == nil)
+        #expect(coordinator.lastActiveWindowID == secondaryID)
+        #expect(primary.activeWorkspace?.activeTabID == initialPrimaryTab)
+        #expect(secondary.activeWorkspace?.activeTabID == initialSecondaryTab)
+    }
 }
