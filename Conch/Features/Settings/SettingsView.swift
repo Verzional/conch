@@ -3,7 +3,7 @@ import SwiftUI
 
 @MainActor
 struct SettingsView: View {
-    let appState: AppState
+    let coordinator: AppWindowCoordinator
     var onEnableNotifications: () -> Void = {}
 
     @State private var shellDraft = ""
@@ -13,7 +13,7 @@ struct SettingsView: View {
     private static let controlWidth: CGFloat = 200
     private static let rowHeight: CGFloat = 26
 
-    private var config: ConchConfig { appState.config }
+    private var config: ConchConfig { coordinator.config }
     private var palette: ConchPalette { ConchTheme.palette(for: config.theme) }
 
     private var fontOptions: [String] {
@@ -34,9 +34,9 @@ struct SettingsView: View {
                         height: Self.rowHeight
                     ) { index in
                         guard ConchThemePreset.allCases.indices.contains(index) else { return }
-                        var updated = appState.config
+                        var updated = coordinator.config
                         updated.theme = ConchThemePreset.allCases[index]
-                        appState.updateConfig(updated)
+                        coordinator.updateConfig(updated)
                     }
                 }
 
@@ -48,9 +48,9 @@ struct SettingsView: View {
                         height: Self.rowHeight
                     ) { index in
                         guard fontOptions.indices.contains(index) else { return }
-                        var updated = appState.config
+                        var updated = coordinator.config
                         updated.fontFamily = fontOptions[index]
-                        appState.updateConfig(updated)
+                        coordinator.updateConfig(updated)
                     }
                 }
 
@@ -202,12 +202,12 @@ struct SettingsView: View {
 
     private var notificationsEnabledBinding: Binding<Bool> {
         Binding(
-            get: { appState.config.notificationsEnabled },
+            get: { coordinator.config.notificationsEnabled },
             set: { newValue in
-                let wasEnabled = appState.config.notificationsEnabled
-                var updated = appState.config
+                let wasEnabled = coordinator.config.notificationsEnabled
+                var updated = coordinator.config
                 updated.notificationsEnabled = newValue
-                appState.updateConfig(updated)
+                coordinator.updateConfig(updated)
                 if !wasEnabled && newValue {
                     onEnableNotifications()
                 }
@@ -216,17 +216,17 @@ struct SettingsView: View {
     }
 
     private func adjustFontSize(by delta: Double) {
-        var updated = appState.config
+        var updated = coordinator.config
         updated.fontSize = ConchConfig.clampedFontSize(updated.fontSize + delta)
-        appState.updateConfig(updated)
+        coordinator.updateConfig(updated)
     }
 
     private func adjustNotificationThreshold(by delta: Int) {
-        var updated = appState.config
+        var updated = coordinator.config
         updated.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
             updated.notificationThresholdSeconds + delta
         )
-        appState.updateConfig(updated)
+        coordinator.updateConfig(updated)
     }
 
     private func loadDrafts() {
@@ -235,14 +235,14 @@ struct SettingsView: View {
     }
 
     private func commitDrafts() {
-        var updated = appState.config
+        var updated = coordinator.config
         updated.defaultShell = shellDraft
         updated.externalEditor = editorDraft
-        appState.updateConfig(updated)
+        coordinator.updateConfig(updated)
     }
 
     private func resetDefaults() {
-        appState.updateConfig(.default)
+        coordinator.updateConfig(.default)
         loadDrafts()
     }
 
@@ -250,11 +250,11 @@ struct SettingsView: View {
         commitDrafts()
         let url = ConchConfig.defaultURL
         if !FileManager.default.fileExists(atPath: url.path) {
-            try? appState.config.save(to: url)
+            try? coordinator.config.save(to: url)
         }
         ExternalEditorLauncher.open(
             FileLocation(url: url, line: nil, column: nil),
-            editor: appState.config.externalEditor
+            editor: coordinator.config.externalEditor
         )
     }
 }

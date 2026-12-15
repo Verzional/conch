@@ -1,0 +1,322 @@
+import AppKit
+import Foundation
+import Testing
+
+@testable import Conch
+
+@MainActor
+struct MultiWindowCoordinatorTests {
+    private func makeTempDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-multiwindow-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    private func makeIsolatedDefaults() -> UserDefaults {
+        let suiteName = "com.conch.tests.multiwindow.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defaults.removePersistentDomain(forName: suiteName)
+        return defaults
+    }
+
+    @Test func hostShortcutsIncludeNewWindowAndCloseWindowWhilePreservingControlKeys() {
+        #expect(
+            TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "n", keyCode: 45, modifierFlags: [.command]
+            )
+        )
+        #expect(
+            TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "N", keyCode: 45, modifierFlags: [.command, .capsLock]
+            )
+        )
+        #expect(
+            TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "w", keyCode: 13, modifierFlags: [.command, .shift]
+            )
+        )
+        #expect(
+            TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "W", keyCode: 13, modifierFlags: [.command, .shift]
+            )
+        )
+        #expect(
+            !TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "n", keyCode: 45, modifierFlags: [.control]
+            )
+        )
+        #expect(
+            !TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "w", keyCode: 13, modifierFlags: [.control]
+            )
+        )
+    }
+
+    @Test func primaryPersistsWhileSecondarySeedsFromActiveWorkspaceAndNeverOverwritesSQLite()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsAlpha = root.appendingPathComponent("alpha", isDirectory: true)
+        let wsBeta = root.appendingPathComponent("beta", isDirectory: true)
+        let wsScratch = root.appendingPathComponent("scratch", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsAlpha, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wsBeta, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wsScratch, withIntermediateDirectories: true)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let configURL = root.appendingPathComponent("config.toml")
+        let defaults = makeIsolatedDefaults()
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: defaults,
+            configURL: configURL,
+            databaseURL: dbURL,
+            startWatchingWorkspaces: false
+        )
+
+        // 1. First window is primary and persists to SQLite.
+        let primaryID = UUID()
+        let primary = coordinator.makeWindowState(windowID: primaryID)
+        #expect(primary.persistsSession == true)
+        #expect(coordinator.session(for: primaryID)?.isPrimary == true)
+
+        let homeID = try #require(primary.workspaces.first?.id)
+        primary.removeWorkspace(id: homeID)
+        let alpha = primary.addWorkspace(url: wsAlpha)
+        let beta = primary.addWorkspace(url: wsBeta)
+        primary.addTab(to: beta, name: "Logs")
+        primary.activeWorkspaceID = beta.id
+        await primary.flushPersistence()
+
+        let persistedBeforeSecondary = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(persistedBeforeSecondary.workspaces.map(\.path) == [
+            wsAlpha.standardizedFileURL.path,
+            wsBeta.standardizedFileURL.path,
+        ])
+        #expect(persistedBeforeSecondary.activeWorkspaceID == beta.id)
+
+        // 2. Second window (`⌘N`) is secondary, seeds from focused window's active workspace (`wsBeta`)
+        //    with a single Shell tab, and never mutates saved SQLite session data.
+        let secondaryID = UUID()
+        let secondary = coordinator.makeWindowState(windowID: secondaryID)
+        #expect(secondary.persistsSession == false)
+        #expect(coordinator.session(for: secondaryID)?.isPrimary == false)
+        #expect(secondary.workspaces.count == 1)
+        #expect(secondary.workspaces.first?.rootURL.standardizedFileURL == wsBeta.standardizedFileURL)
+        #expect(secondary.workspaces.first?.tabs.count == 1)
+        #expect(secondary.workspaces.first?.tabs.first?.name == "Shell")
+        #expect(secondary.workspaces.first?.id != alpha.id)
+        #expect(secondary.workspaces.first?.id != beta.id)
+
+        // Mutate and flush secondary — SQLite must remain untouched.
+        let scratchWS = secondary.addWorkspace(url: wsScratch)
+        secondary.addTab(to: scratchWS, name: "ScratchTab")
+        secondary.persistSessionAndScrollbacksSync()
+        await secondary.flushPersistence()
+
+        let persistedAfterSecondary = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(persistedAfterSecondary == persistedBeforeSecondary)
+    }
+
+    @Test func updateConfigPropagatesLiveToAllOpenWindowsAndPersists() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let primary = coordinator.makeWindowState(windowID: UUID())
+        let secondary = coordinator.makeWindowState(windowID: UUID())
+
+        var updated = coordinator.config
+        updated.theme = .catppuccinMocha
+        updated.fontFamily = "JetBrains Mono"
+        updated.fontSize = 15
+        updated.externalEditor = "zed"
+        updated.notificationsEnabled = false
+        coordinator.updateConfig(updated)
+
+        #expect(coordinator.config.theme == .catppuccinMocha)
+        #expect(primary.config.theme == .catppuccinMocha)
+        #expect(secondary.config.theme == .catppuccinMocha)
+        #expect(primary.config.fontFamily == "JetBrains Mono")
+        #expect(secondary.config.fontFamily == "JetBrains Mono")
+        #expect(primary.config.fontSize == 15)
+        #expect(secondary.config.fontSize == 15)
+        #expect(secondary.config.externalEditor == "zed")
+        #expect(primary.config.notificationsEnabled == false)
+
+        await coordinator.flushConfigPersistence()
+        let diskLoaded = ConchConfig.load(from: root.appendingPathComponent("config.toml"))
+        #expect(diskLoaded.theme == .catppuccinMocha)
+        #expect(diskLoaded.fontFamily == "JetBrains Mono")
+        #expect(diskLoaded.externalEditor == "zed")
+    }
+
+    @Test func windowCloseLifecycleNeverPromotesSecondaryAndRestoresPrimaryAfterAllClosed()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsSaved = root.appendingPathComponent("saved-project", isDirectory: true)
+        let wsScratch = root.appendingPathComponent("scratch-project", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsSaved, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wsScratch, withIntermediateDirectories: true)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: dbURL,
+            startWatchingWorkspaces: false
+        )
+
+        let primaryID = UUID()
+        let primary = coordinator.makeWindowState(windowID: primaryID)
+        if let first = primary.workspaces.first {
+            primary.removeWorkspace(id: first.id)
+        }
+        let savedWS = primary.addWorkspace(url: wsSaved)
+        primary.addTab(to: savedWS, name: "Server")
+        await primary.flushPersistence()
+
+        let secondaryID = UUID()
+        let secondary = coordinator.makeWindowState(windowID: secondaryID)
+        secondary.addWorkspace(url: wsScratch)
+
+        // Closing secondary leaves primary intact and active.
+        coordinator.handleWindowWillClose(windowID: secondaryID)
+        #expect(coordinator.openWindowCount == 1)
+        #expect(coordinator.hasPrimaryWindow == true)
+
+        // Open another secondary, then close primary: secondary is NOT promoted and does not wipe SQLite.
+        let secondary2ID = UUID()
+        let secondary2 = coordinator.makeWindowState(windowID: secondary2ID)
+        secondary2.addWorkspace(url: wsScratch)
+
+        coordinator.handleWindowWillClose(windowID: primaryID)
+        #expect(coordinator.openWindowCount == 1)
+        #expect(coordinator.hasPrimaryWindow == false)
+        #expect(secondary2.persistsSession == false)
+
+        // Close last remaining secondary window; reopening now creates a primary window restoring SQLite.
+        coordinator.handleWindowWillClose(windowID: secondary2ID)
+        #expect(coordinator.openWindowCount == 0)
+
+        let reopenedID = UUID()
+        let reopened = coordinator.makeWindowState(windowID: reopenedID)
+        #expect(reopened.persistsSession == true)
+        #expect(coordinator.session(for: reopenedID)?.isPrimary == true)
+        #expect(reopened.workspaces.map(\.rootURL.standardizedFileURL) == [wsSaved.standardizedFileURL])
+        #expect(reopened.workspaces.first?.tabs.map(\.name) == ["Shell", "Server"])
+    }
+
+    @Test func focusTabAcrossWindowsRoutesToExactOwningWindow() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsOne = root.appendingPathComponent("one", isDirectory: true)
+        let wsTwo = root.appendingPathComponent("two", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsOne, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wsTwo, withIntermediateDirectories: true)
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let primaryID = UUID()
+        let primary = coordinator.makeWindowState(windowID: primaryID)
+        let pWS = primary.addWorkspace(url: wsOne)
+        let pTab1 = try #require(pWS.tabs.first)
+        let pTab2 = primary.addTab(to: pWS, name: "Build")
+        primary.selectTab(id: pTab1.id, in: pWS)
+
+        let secondaryID = UUID()
+        let secondary = coordinator.makeWindowState(windowID: secondaryID)
+        let sWS = secondary.addWorkspace(url: wsTwo)
+        let sTab1 = try #require(sWS.tabs.first)
+        let sTab2 = secondary.addTab(to: sWS, name: "Agent")
+        secondary.selectTab(id: sTab1.id, in: sWS)
+        secondary.isQuickSwitcherOpen = true
+
+        // Route to secondary window's tab.
+        let routedToSecondary = coordinator.focusTabAcrossWindows(
+            workspaceID: sWS.id,
+            tabID: sTab2.id
+        )
+        #expect(routedToSecondary == secondaryID)
+        #expect(secondary.activeWorkspaceID == sWS.id)
+        #expect(secondary.activeWorkspace?.activeTabID == sTab2.id)
+        #expect(secondary.isQuickSwitcherOpen == false)
+        #expect(coordinator.lastActiveWindowID == secondaryID)
+
+        // Route back to primary window's tab.
+        let routedToPrimary = coordinator.focusTabAcrossWindows(
+            workspaceID: pWS.id,
+            tabID: pTab2.id
+        )
+        #expect(routedToPrimary == primaryID)
+        #expect(primary.activeWorkspaceID == pWS.id)
+        #expect(primary.activeWorkspace?.activeTabID == pTab2.id)
+        #expect(coordinator.lastActiveWindowID == primaryID)
+
+        // Unknown IDs safely return nil.
+        #expect(coordinator.focusTabAcrossWindows(workspaceID: UUID(), tabID: UUID()) == nil)
+    }
+
+    @Test func commandWClosePolicyDistinguishesTabsSecondaryAndPrimaryWindows() {
+        // Multiple tabs always close the active tab regardless of window role.
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: true,
+                workspaceCount: 1,
+                activeWorkspaceTabCount: 2
+            ) == .closeTab
+        )
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: false,
+                workspaceCount: 1,
+                activeWorkspaceTabCount: 3
+            ) == .closeTab
+        )
+
+        // Secondary window on its sole workspace's last tab closes the window.
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: false,
+                workspaceCount: 1,
+                activeWorkspaceTabCount: 1
+            ) == .closeWindow
+        )
+
+        // Primary window on its last tab stays open.
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: true,
+                workspaceCount: 1,
+                activeWorkspaceTabCount: 1
+            ) == .keepOpen
+        )
+
+        // Secondary window with multiple workspaces keeps open when on one workspace's last tab.
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: false,
+                workspaceCount: 2,
+                activeWorkspaceTabCount: 1
+            ) == .keepOpen
+        )
+    }
+}

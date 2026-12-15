@@ -30,6 +30,7 @@ struct TerminalHostView: View {
                             isSearchOpen: isActive && appState.isTerminalSearchOpen,
                             searchCommandRequest: isActive ? appState.searchCommandRequest : nil,
                             sessionStore: appState.sessionStore,
+                            persistsSession: appState.persistsSession,
                             inputBridge: inputBridge,
                             blockCopyRequest: isActive ? appState.blockCopyRequest : nil,
                             onCloseSearch: { appState.closeTerminalSearch() },

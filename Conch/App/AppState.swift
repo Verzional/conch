@@ -94,10 +94,12 @@ final class AppState {
     var config: ConchConfig
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
+    @ObservationIgnored let persistsSession: Bool
     @ObservationIgnored private let workspaceWatcher = WorkspaceWatcher()
     @ObservationIgnored private let startWatchingWorkspaces: Bool
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let configURL: URL
+    @ObservationIgnored private let onConfigChange: ((ConchConfig) -> Void)?
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
     @ObservationIgnored private var sessionSaveTask: Task<Void, Never>?
     @ObservationIgnored private var watcherSyncTask: Task<Void, Never>?
@@ -112,15 +114,29 @@ final class AppState {
         configURL: URL = ConchConfig.defaultURL,
         databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL,
         loadPersistedWorkspaces: Bool = true,
-        startWatchingWorkspaces: Bool = true
+        startWatchingWorkspaces: Bool = true,
+        persistsSession: Bool = true,
+        sessionStore: SQLiteSessionStore? = nil,
+        initialConfig: ConchConfig? = nil,
+        initialWorkspaceURL: URL? = nil,
+        onConfigChange: ((ConchConfig) -> Void)? = nil
     ) {
         self.userDefaults = userDefaults
         self.configURL = configURL
-        self.sessionStore = SQLiteSessionStore(databaseURL: databaseURL)
-        self.config = ConchConfig.loadOrMaterialize(from: configURL)
+        self.persistsSession = persistsSession
+        self.sessionStore = sessionStore ?? SQLiteSessionStore(databaseURL: databaseURL)
+        self.config = initialConfig ?? ConchConfig.loadOrMaterialize(from: configURL)
         self.startWatchingWorkspaces = startWatchingWorkspaces
+        self.onConfigChange = onConfigChange
         if loadPersistedWorkspaces {
             restoreWorkspaces(from: databaseURL)
+        } else if let initialWorkspaceURL {
+            let seeded = makeWorkspace(
+                rootURL: initialWorkspaceURL.standardizedFileURL,
+                isActiveWorkspace: true
+            )
+            workspaces = [seeded]
+            activeWorkspaceID = seeded.id
         }
         configureWorkspaceWatcher()
         if startWatchingWorkspaces {
@@ -213,7 +229,17 @@ final class AppState {
         }
     }
 
+    func applySharedConfig(_ sanitized: ConchConfig) {
+        guard sanitized != config else { return }
+        config = sanitized
+    }
+
     func updateConfig(_ newConfig: ConchConfig) {
+        if let onConfigChange {
+            onConfigChange(newConfig)
+            return
+        }
+
         var sanitized = newConfig
         sanitized.fontSize = ConchConfig.clampedFontSize(newConfig.fontSize)
         sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
@@ -568,6 +594,7 @@ final class AppState {
     }
 
     func persistSessionAndScrollbacksSync() {
+        guard persistsSession else { return }
         sessionSaveTask?.cancel()
         sessionSaveTask = nil
 
@@ -747,6 +774,7 @@ final class AppState {
     }
 
     private func schedulePersistSession() {
+        guard persistsSession else { return }
         let snapshot = makeSessionSnapshot()
         let store = sessionStore
         let previous = sessionSaveTask

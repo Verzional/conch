@@ -14,6 +14,7 @@ struct TerminalLeafView: View {
     let isSearchOpen: Bool
     let searchCommandRequest: AppState.SearchCommandRequest?
     let sessionStore: SQLiteSessionStore
+    let persistsSession: Bool
     let inputBridge: ActiveTerminalInputBridge
     let blockCopyRequest: AppState.BlockCopyRequest?
     let onCloseSearch: () -> Void
@@ -63,6 +64,7 @@ struct TerminalLeafView: View {
         isSearchOpen: Bool = false,
         searchCommandRequest: AppState.SearchCommandRequest? = nil,
         sessionStore: SQLiteSessionStore,
+        persistsSession: Bool = true,
         inputBridge: ActiveTerminalInputBridge,
         blockCopyRequest: AppState.BlockCopyRequest? = nil,
         onCloseSearch: @escaping () -> Void = {},
@@ -80,6 +82,7 @@ struct TerminalLeafView: View {
         self.isSearchOpen = isSearchOpen
         self.searchCommandRequest = searchCommandRequest
         self.sessionStore = sessionStore
+        self.persistsSession = persistsSession
         self.inputBridge = inputBridge
         self.blockCopyRequest = blockCopyRequest
         self.onCloseSearch = onCloseSearch
@@ -247,9 +250,11 @@ struct TerminalLeafView: View {
                 isActive: isActive
             )
             configureInteractionController()
-            let controller = interactionController
-            tab.captureScrollbackForPersistence = { [weak controller] in
-                controller?.captureScrollbackForPersistence() ?? .skipped
+            if persistsSession {
+                let controller = interactionController
+                tab.captureScrollbackForPersistence = { [weak controller] in
+                    controller?.captureScrollbackForPersistence() ?? .skipped
+                }
             }
             if !hasReconciledInitialCommand {
                 hasReconciledInitialCommand = true
@@ -574,17 +579,19 @@ struct TerminalLeafView: View {
 
         lastSubmittedCommand = sanitized
 
-        let store = sessionStore
-        let wsID = workspaceID
-        let tabID = tab.id
-        let cwdPath = effectiveWorkingDirectoryURL.path
-        Task.detached(priority: .utility) {
-            await store.recordCommand(
-                workspaceID: wsID,
-                tabID: tabID,
-                command: sanitized,
-                cwd: cwdPath
-            )
+        if persistsSession {
+            let store = sessionStore
+            let wsID = workspaceID
+            let tabID = tab.id
+            let cwdPath = effectiveWorkingDirectoryURL.path
+            Task.detached(priority: .utility) {
+                await store.recordCommand(
+                    workspaceID: wsID,
+                    tabID: tabID,
+                    command: sanitized,
+                    cwd: cwdPath
+                )
+            }
         }
 
         interactionController.invalidateBlockCache(clearHover: true)
@@ -643,7 +650,7 @@ struct TerminalLeafView: View {
     }
 
     private func scheduleScrollbackSnapshotSave() {
-        guard tab.hasCompletedInitialBoot else { return }
+        guard persistsSession, tab.hasCompletedInitialBoot else { return }
         scrollbackSaveTask?.cancel()
         let store = sessionStore
         let tabID = tab.id

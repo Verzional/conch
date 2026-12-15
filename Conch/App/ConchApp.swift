@@ -43,148 +43,207 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
 @main
 struct ConchApp: App {
     @NSApplicationDelegateAdaptor(ConchAppDelegate.self) private var appDelegate
-    @State private var appState: AppState
+    @State private var coordinator: AppWindowCoordinator
     @State private var updater = ConchUpdater()
-    @State private var notificationCoordinator = NotificationCoordinator()
 
     init() {
         ProcessLimits.raiseFileDescriptorLimit()
-        _appState = State(initialValue: AppState())
+        _coordinator = State(initialValue: AppWindowCoordinator())
     }
 
     var body: some Scene {
-        WindowGroup {
-            ContentView(appState: appState, notificationCoordinator: notificationCoordinator)
+        WindowGroup(id: "main") {
+            ConchWindowRootView(coordinator: coordinator)
                 .onAppear {
-                    let state = appState
-                    appDelegate.onWillTerminate = { [weak state] in
-                        state?.persistSessionAndScrollbacksSync()
-                        state?.stopWatchingWorkspaces()
-                    }
-                    notificationCoordinator.onSelectTab = { [weak state] workspaceID, tabID in
-                        state?.focusTab(workspaceID: workspaceID, tabID: tabID)
+                    let coord = coordinator
+                    appDelegate.onWillTerminate = { [weak coord] in
+                        coord?.handleApplicationWillTerminate()
                     }
                 }
         }
         .windowStyle(.hiddenTitleBar)
         .commands {
-            CommandGroup(after: .appInfo) {
-                Button("Check for Updates…") {
-                    updater.checkForUpdates()
-                }
-            }
-
-            CommandGroup(replacing: .sidebar) {
-                Button(appState.isSidebarVisible ? "Hide Sidebar" : "Show Sidebar") {
-                    withAnimation(ConchTheme.sidebarAnimation) {
-                        appState.isSidebarVisible.toggle()
-                    }
-                }
-                .keyboardShortcut("b", modifiers: .command)
-            }
-
-            CommandGroup(replacing: .newItem) {
-                Button("New Tab") { appState.newTabInActiveWorkspace() }
-                    .keyboardShortcut("t", modifiers: .command)
-            }
-
-            CommandGroup(replacing: .saveItem) {
-                Button("Close Tab") { handleCloseShortcut() }
-                    .keyboardShortcut("w", modifiers: .command)
-            }
-
-            CommandGroup(after: .pasteboard) {
-                Divider()
-                Button("Copy Last Command & Output") {
-                    appState.requestBlockCopy(mode: .all)
-                }
-                .keyboardShortcut("c", modifiers: [.command, .shift])
-
-                Button("Copy Last Command Output") {
-                    appState.requestBlockCopy(mode: .output)
-                }
-
-                Button("Copy Last Command") {
-                    appState.requestBlockCopy(mode: .command)
-                }
-
-                Divider()
-
-                Button("Find…") {
-                    appState.openTerminalSearch()
-                }
-                .keyboardShortcut("f", modifiers: .command)
-
-                Button("Find Next") {
-                    appState.findNextInTerminal()
-                }
-                .keyboardShortcut("g", modifiers: .command)
-
-                Button("Find Previous") {
-                    appState.findPreviousInTerminal()
-                }
-                .keyboardShortcut("g", modifiers: [.command, .shift])
-            }
-
-            CommandMenu("Workspaces") {
-                Button("Add Workspace…") { appState.requestAddWorkspacePicker() }
-                    .keyboardShortcut("o", modifiers: .command)
-
-                Divider()
-
-                Button("Quick Switcher...") { appState.toggleQuickSwitcher() }
-                    .keyboardShortcut("k", modifiers: .command)
-
-                Button("Unstaged Changes") { appState.toggleUnstagedPopover() }
-                    .keyboardShortcut("d", modifiers: [.command, .shift])
-
-                Divider()
-
-                Button("Previous Workspace") { appState.selectWorkspace(offset: -1) }
-                    .keyboardShortcut(.upArrow, modifiers: [.control, .shift])
-
-                Button("Next Workspace") { appState.selectWorkspace(offset: 1) }
-                    .keyboardShortcut(.downArrow, modifiers: [.control, .shift])
-
-                Divider()
-
-                ForEach(1...9, id: \.self) { index in
-                    Button("Select Workspace \(index)") {
-                        appState.selectWorkspace(at: index)
-                    }
-                    .keyboardShortcut(
-                        KeyEquivalent(Character("\(index)")), modifiers: [.control, .shift]
-                    )
-                }
-            }
-
-            CommandMenu("Tabs") {
-                Button("Previous Tab") {
-                    appState.selectTabInActiveWorkspace(offset: -1)
-                }
-                .keyboardShortcut(.leftArrow, modifiers: [.control, .shift])
-
-                Button("Next Tab") {
-                    appState.selectTabInActiveWorkspace(offset: 1)
-                }
-                .keyboardShortcut(.rightArrow, modifiers: [.control, .shift])
-
-                Divider()
-
-                ForEach(1...9, id: \.self) { index in
-                    Button("Select Tab \(index)") {
-                        appState.selectTabInActiveWorkspace(at: index)
-                    }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: .command)
-                }
-            }
+            ConchCommands(coordinator: coordinator, updater: updater)
         }
 
         Settings {
             SettingsView(
-                appState: appState,
-                onEnableNotifications: { notificationCoordinator.requestAuthorizationIfNeeded() }
+                coordinator: coordinator,
+                onEnableNotifications: {
+                    coordinator.notificationCoordinator.requestAuthorizationIfNeeded()
+                }
             )
+        }
+    }
+}
+
+/// Lazily binds a single `AppState` per SwiftUI `WindowGroup` instance without allocating
+/// or mutating `AppWindowCoordinator` during repeated SwiftUI `View.init` calls.
+@MainActor
+private final class WindowSessionSlot {
+    let windowID = UUID()
+    private var appState: AppState?
+
+    func resolve(coordinator: AppWindowCoordinator) -> AppState {
+        if let appState {
+            return appState
+        }
+        let created = coordinator.makeWindowState(windowID: windowID)
+        appState = created
+        return created
+    }
+}
+
+@MainActor
+private struct ConchWindowRootView: View {
+    let coordinator: AppWindowCoordinator
+    @State private var slot = WindowSessionSlot()
+
+    var body: some View {
+        let appState = slot.resolve(coordinator: coordinator)
+        ContentView(
+            appState: appState,
+            notificationCoordinator: coordinator.notificationCoordinator
+        )
+        .background(
+            WindowLifecycleObserver(windowID: slot.windowID, coordinator: coordinator)
+        )
+        .focusedSceneValue(\.conchAppState, appState)
+        .onDisappear {
+            coordinator.handleWindowWillClose(windowID: slot.windowID)
+        }
+    }
+}
+
+@MainActor
+private struct ConchCommands: Commands {
+    let coordinator: AppWindowCoordinator
+    let updater: ConchUpdater
+
+    @Environment(\.openWindow) private var openWindow
+    @FocusedValue(\.conchAppState) private var focusedAppState
+
+    private var activeAppState: AppState? {
+        coordinator.activeAppState(focused: focusedAppState)
+    }
+
+    var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") {
+                updater.checkForUpdates()
+            }
+        }
+
+        CommandGroup(replacing: .sidebar) {
+            Button((activeAppState?.isSidebarVisible ?? true) ? "Hide Sidebar" : "Show Sidebar") {
+                guard let appState = activeAppState else { return }
+                withAnimation(ConchTheme.sidebarAnimation) {
+                    appState.isSidebarVisible.toggle()
+                }
+            }
+            .keyboardShortcut("b", modifiers: .command)
+        }
+
+        CommandGroup(replacing: .newItem) {
+            Button("New Tab") { activeAppState?.newTabInActiveWorkspace() }
+                .keyboardShortcut("t", modifiers: .command)
+
+            Button("New Window") { openWindow(id: "main") }
+                .keyboardShortcut("n", modifiers: .command)
+        }
+
+        CommandGroup(replacing: .saveItem) {
+            Button("Close Tab") { handleCloseShortcut() }
+                .keyboardShortcut("w", modifiers: .command)
+
+            Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                .keyboardShortcut("w", modifiers: [.command, .shift])
+        }
+
+        CommandGroup(after: .pasteboard) {
+            Divider()
+            Button("Copy Last Command & Output") {
+                activeAppState?.requestBlockCopy(mode: .all)
+            }
+            .keyboardShortcut("c", modifiers: [.command, .shift])
+
+            Button("Copy Last Command Output") {
+                activeAppState?.requestBlockCopy(mode: .output)
+            }
+
+            Button("Copy Last Command") {
+                activeAppState?.requestBlockCopy(mode: .command)
+            }
+
+            Divider()
+
+            Button("Find…") {
+                activeAppState?.openTerminalSearch()
+            }
+            .keyboardShortcut("f", modifiers: .command)
+
+            Button("Find Next") {
+                activeAppState?.findNextInTerminal()
+            }
+            .keyboardShortcut("g", modifiers: .command)
+
+            Button("Find Previous") {
+                activeAppState?.findPreviousInTerminal()
+            }
+            .keyboardShortcut("g", modifiers: [.command, .shift])
+        }
+
+        CommandMenu("Workspaces") {
+            Button("Add Workspace…") { activeAppState?.requestAddWorkspacePicker() }
+                .keyboardShortcut("o", modifiers: .command)
+
+            Divider()
+
+            Button("Quick Switcher...") { activeAppState?.toggleQuickSwitcher() }
+                .keyboardShortcut("k", modifiers: .command)
+
+            Button("Unstaged Changes") { activeAppState?.toggleUnstagedPopover() }
+                .keyboardShortcut("d", modifiers: [.command, .shift])
+
+            Divider()
+
+            Button("Previous Workspace") { activeAppState?.selectWorkspace(offset: -1) }
+                .keyboardShortcut(.upArrow, modifiers: [.control, .shift])
+
+            Button("Next Workspace") { activeAppState?.selectWorkspace(offset: 1) }
+                .keyboardShortcut(.downArrow, modifiers: [.control, .shift])
+
+            Divider()
+
+            ForEach(1...9, id: \.self) { index in
+                Button("Select Workspace \(index)") {
+                    activeAppState?.selectWorkspace(at: index)
+                }
+                .keyboardShortcut(
+                    KeyEquivalent(Character("\(index)")), modifiers: [.control, .shift]
+                )
+            }
+        }
+
+        CommandMenu("Tabs") {
+            Button("Previous Tab") {
+                activeAppState?.selectTabInActiveWorkspace(offset: -1)
+            }
+            .keyboardShortcut(.leftArrow, modifiers: [.control, .shift])
+
+            Button("Next Tab") {
+                activeAppState?.selectTabInActiveWorkspace(offset: 1)
+            }
+            .keyboardShortcut(.rightArrow, modifiers: [.control, .shift])
+
+            Divider()
+
+            ForEach(1...9, id: \.self) { index in
+                Button("Select Tab \(index)") {
+                    activeAppState?.selectTabInActiveWorkspace(at: index)
+                }
+                .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: .command)
+            }
         }
     }
 
@@ -192,10 +251,29 @@ struct ConchApp: App {
         if let keyWindow = NSApp.keyWindow,
             keyWindow.identifier?.rawValue.contains("Settings") == true
                 || keyWindow.title == "Settings"
+                || keyWindow.title == "Conch Settings"
         {
             keyWindow.performClose(nil)
             return
         }
-        appState.closeActiveTab()
+
+        guard let appState = activeAppState else {
+            NSApp.keyWindow?.performClose(nil)
+            return
+        }
+
+        let action = WindowCloseShortcutPolicy.resolveCommandW(
+            persistsSession: appState.persistsSession,
+            workspaceCount: appState.workspaces.count,
+            activeWorkspaceTabCount: appState.activeWorkspace?.tabs.count ?? 0
+        )
+        switch action {
+        case .closeTab:
+            appState.closeActiveTab()
+        case .closeWindow:
+            NSApp.keyWindow?.performClose(nil)
+        case .keepOpen:
+            break
+        }
     }
 }

@@ -12,7 +12,7 @@ struct TerminalHostShortcutsTests {
     }
 
     @Test func commandChordsAreHostShortcuts() {
-        for key in ["t", "w", "k", "b", "o", "f", "g", "q", "h", "m", ","] {
+        for key in ["t", "w", "n", "k", "b", "o", "f", "g", "q", "h", "m", ","] {
             #expect(isHost(key, [.command]), "⌘\(key)")
         }
         for digit in 1...9 {
@@ -35,6 +35,8 @@ struct TerminalHostShortcutsTests {
         #expect(isHost("C", [.command, .shift]))
         #expect(isHost("g", [.command, .shift]))
         #expect(isHost("G", [.command, .shift]))
+        #expect(isHost("w", [.command, .shift]))
+        #expect(isHost("W", [.command, .shift]))
     }
 
     @Test func searchShortcutsPreserveFullScreenAndPlainOrControlKeys() {
