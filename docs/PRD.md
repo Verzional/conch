@@ -101,10 +101,17 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
     - **Stage:** Stages file into Git index (`git add <file>`) and removes it from the unstaged review queue.
     - **Save `⌘S`:** Disabled/dimmed unless the user has made manual unsaved edits in `Edit` mode.
 
-### 4.5 Warp-Style Native Bottom Input Bar & Autocomplete (Phase 3)
+### 4.5 Warp-Style Native Bottom Input Bar, Autocomplete & `⌃R` History Search (Phase 3 / v1.2)
 
 - **Bottom-Pinned Input & Bottom-Up Output:** Dock a single window-scoped persistent bottom input bar (`ActiveTerminalInputBridge` + `CommandInputTextView`) beneath idle tabs, anchoring output upward so the user's focal point stays fixed. Automatically hand off into raw full-screen PTY passthrough when a foreground command exceeds the 150ms grace period or an interactive TUI (`agy`, `antigravity`, `vim`, `htop`, `fzf`) is active, and restore cleanly on OSC 133 completion.
 - **Floating Autocomplete Popover:** Upward-anchored SwiftUI `ZStack` overlay (`AutocompletePopoverView`) positioned above the prompt cursor. Merges three fast sources: `~/.zsh_history`, local filesystem paths relative to live `pwd`, and a curated set of `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`). Automatically dismissed when overlays open or take focus.
+- **Reverse Fuzzy History Search (`⌃R`):** Upward-anchored monochrome popover (`HistorySearchPopoverView`) triggered strictly from the docked Shell input bar (never intercepting raw PTY/TUI `⌃R`), with `All` / `Workspace` scope filtering, multi-token fuzzy ranking with active-workspace boost, and safe double-enter acceptance into the input bar.
+
+### 4.6 Scrollback Search, Native Background Notifications & Multi-Window (v1.1–v1.2)
+
+- **Native Scrollback Search (`⌘F` / `⌘G` / `⌘⇧G`):** Floating top-right monochrome pill (`TerminalSearchBar`) wired to Ghostty's built-in search engine with zero terminal reflow (`SIGWINCH`), visual down/up match traversal, and clean focus handoff with the docked input bar.
+- **Native macOS Background Alerts (`NotificationCoordinator`):** System banners + sound via `UNUserNotificationCenter` (zero extra sidebar/tab badges) for long-running command completion (configurable `notifications_enabled` and `notification_threshold_seconds` in `config.toml` / Settings), OSC 9 / OSC 777 desktop notifications, and rate-limited `BEL` alerts—suppressed for the frontmost key window's active tab, with cross-window click-to-focus routing.
+- **Multi-Window Support (`AppWindowCoordinator`, Option A):** `⌘N` opens a clean secondary scratch window seeded from the focused window's active workspace while keeping the primary window as the sole writer to `conch.sqlite` session state. Shared `ConchConfig` updates and live theme/font changes propagate across all open windows simultaneously.
 
 ---
 
@@ -136,12 +143,15 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 | Shortcut      | Action                                             |
 | :------------ | :------------------------------------------------- |
+| `⌘N` / `⌘⇧W`  | New window / Close window                          |
 | `⌘O`          | Add workspace folder                               |
-| `⌘T` / `⌘W`   | New tab / Close active tab                         |
+| `⌘T` / `⌘W`   | New tab / Close active tab (or scratch window)     |
 | `⌘1` – `⌘9`   | Switch to tab 1–9 in active workspace              |
 | `⌃⇧←` / `⌃⇧→` | Previous / Next tab (wraps)                        |
 | `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace (wraps)                  |
 | `⌃⇧1` – `⌃⇧9` | Switch to workspace 1–9                            |
+| `⌘F` / `⌘G` / `⌘⇧G` | Search scrollback / Find next / Find previous |
+| `⌃R`          | Reverse fuzzy command history search (input bar)   |
 | `⌘K`          | Workspace Quick Switcher                           |
 | `⌘B`          | Toggle Workspace Sidebar                           |
 | `⌘⇧D`         | Toggle Mini Editor Diff Drawer / Unstaged popover  |
@@ -160,4 +170,5 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - **Phase 3 (Completed):** Warp-style multi-line native bottom input bar (`<<EOF` continuation) + upward-anchored autocomplete popover (`CompletionEngine`, bundled specs, zsh history, live `pwd`).
 - **v0.2.0 Foundations (Completed):** `SQLiteSessionStore` persistence, global `~/.config/conch/config.toml` `[presets.<name>]` + `conch spawn [preset]`, workspace & tab drag/keyboard reordering, and inline tab renaming.
 - **Phase 4 (Completed):** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`), live sidebar `+N -M` deltas, and `± N` unstaged changes popover (`⌘⇧D`).
+- **v1.1–v1.2 (Completed):** Native scrollback search (`⌘F`/`⌘G`/`⌘⇧G`), native macOS background notifications (`NotificationCoordinator`), `⌃R` reverse fuzzy command history search (`HistorySearchPopover`), calm monochrome Settings window, and `⌘N`/`⌘⇧W` multi-window support (`AppWindowCoordinator`).
 - **Phase 5 (Next):** Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.

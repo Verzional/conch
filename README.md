@@ -34,6 +34,8 @@ font_size = 13
 theme = "ghostty-dark" # ghostty-dark | catppuccin-mocha | tokyo-night
 default_shell = ""
 external_editor = "code"
+notifications_enabled = true
+notification_threshold_seconds = 5
 
 # Tab presets for `conch spawn` and `conch spawn <name>`
 [[presets.default.tabs]]
@@ -60,12 +62,15 @@ Run `conch spawn` (or `conch spawn <preset>`) inside any tab to reload `config.t
 
 | Shortcut | Action |
 | :--- | :--- |
+| `⌘N` / `⌘⇧W` | New window / Close window |
 | `⌘O` | Add workspace folder |
-| `⌘T` / `⌘W` | New tab / Close active tab |
+| `⌘T` / `⌘W` | New tab / Close active tab (or scratch window on last tab) |
 | `⌘1` – `⌘9` | Switch to tab 1–9 in active workspace |
 | `⌃⇧←` / `⌃⇧→` | Previous / Next tab (wraps) |
 | `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace (wraps) |
 | `⌃⇧1` – `⌃⇧9` | Switch to workspace 1–9 |
+| `⌘F` / `⌘G` / `⌘⇧G` | Search scrollback / Find next / Find previous |
+| `⌃R` | Reverse fuzzy command history search (docked input bar) |
 | `⌘K` | Workspace Quick Switcher |
 | `⌘B` | Toggle workspace sidebar |
 | `⌘⇧D` | Toggle Unstaged Changes popover |
