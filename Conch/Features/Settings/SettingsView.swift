@@ -27,41 +27,52 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             section("APPEARANCE") {
                 row("Theme") {
-                    NativePopUpButton(
+                    MonochromePopUpMenu(
                         options: ConchThemePreset.allCases.map(\.displayName),
-                        selectedIndex: ConchThemePreset.allCases.firstIndex(of: config.theme) ?? 0
+                        selectedIndex: ConchThemePreset.allCases.firstIndex(of: config.theme) ?? 0,
+                        width: Self.controlWidth,
+                        height: Self.rowHeight
                     ) { index in
                         guard ConchThemePreset.allCases.indices.contains(index) else { return }
                         var updated = appState.config
                         updated.theme = ConchThemePreset.allCases[index]
                         appState.updateConfig(updated)
                     }
-                    .frame(width: Self.controlWidth, height: Self.rowHeight)
                 }
 
                 row("Font") {
-                    NativePopUpButton(
+                    MonochromePopUpMenu(
                         options: fontOptions,
-                        selectedIndex: fontOptions.firstIndex(of: config.normalizedFontFamily) ?? 0
+                        selectedIndex: fontOptions.firstIndex(of: config.normalizedFontFamily) ?? 0,
+                        width: Self.controlWidth,
+                        height: Self.rowHeight
                     ) { index in
                         guard fontOptions.indices.contains(index) else { return }
                         var updated = appState.config
                         updated.fontFamily = fontOptions[index]
                         appState.updateConfig(updated)
                     }
-                    .frame(width: Self.controlWidth, height: Self.rowHeight)
                 }
 
                 row("Font Size") {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         Text("\(Int(config.fontSize)) pt")
                             .font(.system(size: 12, design: .monospaced))
+                            .monospacedDigit()
                             .foregroundStyle(palette.textPrimary)
-                        Stepper(
-                            "Font Size", value: fontSizeBinding, in: ConchConfig.fontSizeRange,
-                            step: 1
+
+                        MonochromeStepper(
+                            canDecrement: config.fontSize > ConchConfig.fontSizeRange.lowerBound,
+                            canIncrement: config.fontSize < ConchConfig.fontSizeRange.upperBound,
+                            decrementLabel: "Decrease Font Size",
+                            incrementLabel: "Increase Font Size",
+                            onDecrement: {
+                                adjustFontSize(by: -1)
+                            },
+                            onIncrement: {
+                                adjustFontSize(by: 1)
+                            }
                         )
-                        .labelsHidden()
                     }
                     .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
                 }
@@ -71,45 +82,58 @@ struct SettingsView: View {
 
             section("ENVIRONMENT") {
                 row("Default Shell") {
-                    TextField("System default ($SHELL)", text: $shellDraft)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(commitDrafts)
-                        .frame(width: Self.controlWidth)
+                    MonochromeTextField(
+                        placeholder: "System default ($SHELL)",
+                        text: $shellDraft,
+                        width: Self.controlWidth,
+                        height: Self.rowHeight,
+                        onCommit: commitDrafts
+                    )
                 }
 
                 row("External Editor") {
-                    TextField("code", text: $editorDraft)
-                        .textFieldStyle(.roundedBorder)
-                        .onSubmit(commitDrafts)
-                        .frame(width: Self.controlWidth)
+                    MonochromeTextField(
+                        placeholder: "code",
+                        text: $editorDraft,
+                        width: Self.controlWidth,
+                        height: Self.rowHeight,
+                        onCommit: commitDrafts
+                    )
                 }
             }
 
             palette.hairline.frame(height: 1)
 
             section("NOTIFICATIONS") {
-                row("Notifications") {
-                    Toggle("Notifications", isOn: notificationsEnabledBinding)
-                        .toggleStyle(.switch)
-                        .labelsHidden()
-                        .controlSize(.small)
-                        .frame(
-                            width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
+                row("Background Alerts") {
+                    MonochromeToggle(
+                        label: "Background Alerts",
+                        isOn: notificationsEnabledBinding
+                    )
+                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
                 }
 
                 row("Command Threshold") {
-                    HStack(spacing: 8) {
+                    HStack(spacing: 10) {
                         Text("\(config.notificationThresholdSeconds) s")
                             .font(.system(size: 12, design: .monospaced))
                             .monospacedDigit()
                             .foregroundStyle(palette.textPrimary)
-                        Stepper(
-                            "Command Threshold",
-                            value: notificationThresholdBinding,
-                            in: ConchConfig.notificationThresholdRange,
-                            step: 1
+
+                        MonochromeStepper(
+                            canDecrement: config.notificationThresholdSeconds
+                                > ConchConfig.notificationThresholdRange.lowerBound,
+                            canIncrement: config.notificationThresholdSeconds
+                                < ConchConfig.notificationThresholdRange.upperBound,
+                            decrementLabel: "Decrease Command Threshold",
+                            incrementLabel: "Increase Command Threshold",
+                            onDecrement: {
+                                adjustNotificationThreshold(by: -1)
+                            },
+                            onIncrement: {
+                                adjustNotificationThreshold(by: 1)
+                            }
                         )
-                        .labelsHidden()
                     }
                     .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
                     .disabled(!config.notificationsEnabled)
@@ -123,7 +147,13 @@ struct SettingsView: View {
         }
         .padding(20)
         .frame(width: 460)
-        .background(palette.canvas)
+        .background(palette.canvas.ignoresSafeArea())
+        .containerBackground(palette.canvas, for: .window)
+        .background(
+            SettingsWindowConfigurator(
+                backgroundColor: TerminalConfigAdapter.backgroundNSColor(for: config)
+            )
+        )
         .environment(\.conchPalette, palette)
         .preferredColorScheme(.dark)
         .onAppear(perform: loadDrafts)
@@ -131,15 +161,15 @@ struct SettingsView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 10) {
+        HStack(spacing: 8) {
             Text("~/.config/conch/config.toml")
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(palette.textMuted)
 
             Spacer()
 
-            Button("Open", action: openConfig)
-            Button("Reset Defaults", action: resetDefaults)
+            MonochromeActionButton(title: "Open", action: openConfig)
+            MonochromeActionButton(title: "Reset Defaults", action: resetDefaults)
         }
     }
 
@@ -170,17 +200,6 @@ struct SettingsView: View {
         .frame(height: Self.rowHeight)
     }
 
-    private var fontSizeBinding: Binding<Double> {
-        Binding(
-            get: { appState.config.fontSize },
-            set: { newValue in
-                var updated = appState.config
-                updated.fontSize = newValue
-                appState.updateConfig(updated)
-            }
-        )
-    }
-
     private var notificationsEnabledBinding: Binding<Bool> {
         Binding(
             get: { appState.config.notificationsEnabled },
@@ -196,15 +215,18 @@ struct SettingsView: View {
         )
     }
 
-    private var notificationThresholdBinding: Binding<Int> {
-        Binding(
-            get: { appState.config.notificationThresholdSeconds },
-            set: { newValue in
-                var updated = appState.config
-                updated.notificationThresholdSeconds = newValue
-                appState.updateConfig(updated)
-            }
+    private func adjustFontSize(by delta: Double) {
+        var updated = appState.config
+        updated.fontSize = ConchConfig.clampedFontSize(updated.fontSize + delta)
+        appState.updateConfig(updated)
+    }
+
+    private func adjustNotificationThreshold(by delta: Int) {
+        var updated = appState.config
+        updated.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
+            updated.notificationThresholdSeconds + delta
         )
+        appState.updateConfig(updated)
     }
 
     private func loadDrafts() {
@@ -237,50 +259,379 @@ struct SettingsView: View {
     }
 }
 
+/// Syncs the Settings `NSWindow` titlebar and background with the active Conch theme
+/// and clears macOS's initial auto-focus ring when the window opens.
 @MainActor
-private struct NativePopUpButton: NSViewRepresentable {
-    let options: [String]
-    let selectedIndex: Int
-    let onSelect: (Int) -> Void
+private struct SettingsWindowConfigurator: NSViewRepresentable {
+    let backgroundColor: NSColor
 
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onSelect: onSelect)
+    func makeNSView(context: Context) -> ConfiguratorView {
+        ConfiguratorView(backgroundColor: backgroundColor)
     }
 
-    func makeNSView(context: Context) -> NSPopUpButton {
-        let button = NSPopUpButton(frame: .zero, pullsDown: false)
-        button.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        button.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        button.target = context.coordinator
-        button.action = #selector(Coordinator.selectionChanged(_:))
-        button.addItems(withTitles: options)
-        if options.indices.contains(selectedIndex) {
-            button.selectItem(at: selectedIndex)
-        }
-        return button
-    }
-
-    func updateNSView(_ button: NSPopUpButton, context: Context) {
-        context.coordinator.onSelect = onSelect
-        if button.itemTitles != options {
-            button.removeAllItems()
-            button.addItems(withTitles: options)
-        }
-        if options.indices.contains(selectedIndex), button.indexOfSelectedItem != selectedIndex {
-            button.selectItem(at: selectedIndex)
-        }
+    func updateNSView(_ nsView: ConfiguratorView, context: Context) {
+        nsView.backgroundColor = backgroundColor
     }
 
     @MainActor
-    final class Coordinator: NSObject {
-        var onSelect: (Int) -> Void
+    final class ConfiguratorView: NSView {
+        private var hasClearedInitialFocus = false
 
-        init(onSelect: @escaping (Int) -> Void) {
-            self.onSelect = onSelect
+        var backgroundColor: NSColor {
+            didSet { applyWindowChrome() }
         }
 
-        @objc func selectionChanged(_ sender: NSPopUpButton) {
-            onSelect(sender.indexOfSelectedItem)
+        init(backgroundColor: NSColor) {
+            self.backgroundColor = backgroundColor
+            super.init(frame: .zero)
         }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError()
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            applyWindowChrome()
+            guard let window, !hasClearedInitialFocus else { return }
+            hasClearedInitialFocus = true
+            DispatchQueue.main.async { [weak window] in
+                window?.makeFirstResponder(nil)
+            }
+        }
+
+        private func applyWindowChrome() {
+            guard let window else { return }
+            if !window.styleMask.contains(.fullSizeContentView) {
+                window.styleMask.insert(.fullSizeContentView)
+            }
+            if window.titleVisibility != .visible {
+                window.titleVisibility = .visible
+            }
+            if !window.titlebarAppearsTransparent {
+                window.titlebarAppearsTransparent = true
+            }
+            if window.titlebarSeparatorStyle != .none {
+                window.titlebarSeparatorStyle = .none
+            }
+            if !window.isOpaque {
+                window.isOpaque = true
+            }
+            if window.backgroundColor != backgroundColor {
+                window.backgroundColor = backgroundColor
+            }
+        }
+    }
+}
+
+@MainActor
+private final class MenuAnchorBox {
+    weak var view: NSView?
+}
+
+@MainActor
+private struct MenuAnchorRepresentable: NSViewRepresentable {
+    let box: MenuAnchorBox
+
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView(frame: .zero)
+        box.view = view
+        return view
+    }
+
+    func updateNSView(_ nsView: NSView, context: Context) {
+        box.view = nsView
+    }
+}
+
+@MainActor
+private final class MenuSelectionProxy: NSObject {
+    var selectedIndex: Int?
+
+    @objc func selectItem(_ sender: NSMenuItem) {
+        selectedIndex = sender.tag
+    }
+}
+
+/// Flat monochrome dropdown trigger backed by a native `NSMenu` for full macOS keyboard navigation.
+@MainActor
+private struct MonochromePopUpMenu: View {
+    let options: [String]
+    let selectedIndex: Int
+    let width: CGFloat
+    let height: CGFloat
+    let onSelect: (Int) -> Void
+
+    @State private var isHovered = false
+    @State private var anchorBox = MenuAnchorBox()
+    @Environment(\.conchPalette) private var palette
+
+    private var selectedTitle: String {
+        guard options.indices.contains(selectedIndex) else { return "" }
+        return options[selectedIndex]
+    }
+
+    var body: some View {
+        Button(action: presentMenu) {
+            HStack(spacing: 6) {
+                Text(selectedTitle)
+                    .font(.system(size: 12, weight: .regular))
+                    .foregroundStyle(palette.textPrimary)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+
+                Spacer(minLength: 4)
+
+                Image(systemName: "chevron.up.chevron.down")
+                    .font(.system(size: 9.5, weight: .medium))
+                    .foregroundStyle(palette.textMuted)
+            }
+            .padding(.horizontal, 8)
+            .frame(width: width, height: height)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(isHovered ? palette.activeRow : palette.elevated)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(
+                        isHovered ? palette.hairlineElevated : palette.hairline,
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .background(MenuAnchorRepresentable(box: anchorBox))
+        .onHover { isHovered = $0 }
+    }
+
+    private func presentMenu() {
+        guard let anchorView = anchorBox.view, !options.isEmpty else { return }
+
+        let menu = NSMenu()
+        menu.minimumWidth = anchorView.bounds.width
+        let proxy = MenuSelectionProxy()
+
+        for (index, title) in options.enumerated() {
+            let item = NSMenuItem(
+                title: title,
+                action: #selector(MenuSelectionProxy.selectItem(_:)),
+                keyEquivalent: ""
+            )
+            item.target = proxy
+            item.tag = index
+            item.state = (index == selectedIndex) ? .on : .off
+            menu.addItem(item)
+        }
+
+        let origin = NSPoint(x: 0, y: anchorView.bounds.height + 4)
+        menu.popUp(positioning: nil, at: origin, in: anchorView)
+
+        if let chosen = proxy.selectedIndex, chosen != selectedIndex {
+            onSelect(chosen)
+        }
+    }
+}
+
+@MainActor
+private struct MonochromeStepper: View {
+    let canDecrement: Bool
+    let canIncrement: Bool
+    let decrementLabel: String
+    let incrementLabel: String
+    let onDecrement: () -> Void
+    let onIncrement: () -> Void
+
+    @State private var hoveredSide: Side?
+    @Environment(\.conchPalette) private var palette
+
+    private enum Side {
+        case decrement
+        case increment
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            stepperSegment(
+                symbol: "minus",
+                side: .decrement,
+                label: decrementLabel,
+                isEnabled: canDecrement,
+                action: onDecrement
+            )
+
+            palette.hairline
+                .frame(width: 1, height: 14)
+
+            stepperSegment(
+                symbol: "plus",
+                side: .increment,
+                label: incrementLabel,
+                isEnabled: canIncrement,
+                action: onIncrement
+            )
+        }
+        .frame(height: 24)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(palette.elevated)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 1)
+        )
+    }
+
+    private func stepperSegment(
+        symbol: String,
+        side: Side,
+        label: String,
+        isEnabled: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        let isHovered = (hoveredSide == side) && isEnabled
+        return Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 10, weight: .medium))
+                .foregroundStyle(isHovered ? palette.textPrimary : palette.textSecondary)
+                .frame(width: 24, height: 24)
+                .background(isHovered ? palette.hoverRow : .clear)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!isEnabled)
+        .opacity(isEnabled ? 1 : 0.35)
+        .accessibilityLabel(label)
+        .onHover { hovering in
+            if hovering {
+                hoveredSide = side
+            } else if hoveredSide == side {
+                hoveredSide = nil
+            }
+        }
+    }
+}
+
+@MainActor
+private struct MonochromeTextField: View {
+    let placeholder: String
+    @Binding var text: String
+    let width: CGFloat
+    let height: CGFloat
+    let onCommit: () -> Void
+
+    @FocusState private var isFocused: Bool
+    @Environment(\.conchPalette) private var palette
+
+    var body: some View {
+        ZStack(alignment: .leading) {
+            if text.isEmpty {
+                Text(placeholder)
+                    .font(.system(size: 12, design: .monospaced))
+                    .foregroundStyle(palette.textMuted)
+                    .lineLimit(1)
+                    .allowsHitTesting(false)
+            }
+
+            TextField("", text: $text)
+                .textFieldStyle(.plain)
+                .focusEffectDisabled()
+                .focused($isFocused)
+                .font(.system(size: 12, design: .monospaced))
+                .foregroundStyle(palette.textPrimary)
+                .onSubmit(onCommit)
+        }
+        .padding(.horizontal, 8)
+        .frame(width: width, height: height)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(palette.sidebar)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(
+                    isFocused ? palette.hairlineElevated : palette.hairline,
+                    lineWidth: 1
+                )
+        )
+        .onChange(of: isFocused) { wasFocused, nowFocused in
+            if wasFocused && !nowFocused {
+                onCommit()
+            }
+        }
+    }
+}
+
+@MainActor
+private struct MonochromeToggle: View {
+    let label: String
+    @Binding var isOn: Bool
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conchPalette) private var palette
+
+    var body: some View {
+        Button {
+            isOn.toggle()
+        } label: {
+            ZStack(alignment: isOn ? .trailing : .leading) {
+                Capsule(style: .continuous)
+                    .fill(isOn ? palette.activeRow : palette.sidebar)
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(
+                                isOn ? palette.hairlineElevated : palette.hairline,
+                                lineWidth: 1
+                            )
+                    )
+
+                Circle()
+                    .fill(isOn ? palette.textPrimary : palette.textMuted)
+                    .frame(width: 12, height: 12)
+                    .padding(3)
+            }
+            .frame(width: 34, height: 18)
+            .contentShape(Capsule(style: .continuous))
+            .animation(reduceMotion ? nil : ConchTheme.tabAnimation, value: isOn)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(isOn ? "On" : "Off")
+    }
+}
+
+@MainActor
+private struct MonochromeActionButton: View {
+    let title: String
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.conchPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isHovered ? palette.textPrimary : palette.textSecondary)
+                .padding(.horizontal, 10)
+                .frame(height: 24)
+                .background(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .fill(isHovered ? palette.activeRow : palette.elevated)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 5, style: .continuous)
+                        .strokeBorder(
+                            isHovered ? palette.hairlineElevated : palette.hairline,
+                            lineWidth: 1
+                        )
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
     }
 }
