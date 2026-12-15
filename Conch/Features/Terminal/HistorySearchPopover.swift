@@ -111,6 +111,7 @@ struct HistorySearchPopoverView: View {
     let onCancel: () -> Void
 
     @State private var hoveredID: String?
+    @State private var hoveredScope: HistorySearchScope?
     @Environment(\.conchPalette) private var palette
 
     private static let rowHeight: CGFloat = 28
@@ -194,7 +195,7 @@ struct HistorySearchPopoverView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 18)
 
-            if !results.isEmpty {
+            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && !results.isEmpty {
                 Text("\(results.count)")
                     .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                     .monospacedDigit()
@@ -225,21 +226,37 @@ struct HistorySearchPopoverView: View {
 
     private func scopeButton(title: String, target: HistorySearchScope) -> some View {
         let isSelected = (scope == target)
+        let isHovered = (hoveredScope == target)
         return Button {
             onScopeChange(target)
         } label: {
             Text(title)
-                .font(.system(size: 10, weight: isSelected ? .medium : .regular))
+                .font(.system(size: 10.5, weight: isSelected ? .medium : .regular))
                 .foregroundStyle(isSelected ? palette.textPrimary : palette.textMuted)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
                 .background(
                     RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                        .fill(isSelected ? palette.activeRow : .clear)
+                        .fill(
+                            isSelected
+                                ? palette.activeRow
+                                : (isHovered ? palette.hoverRow : .clear)
+                        )
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                        .strokeBorder(isSelected ? palette.hairline : .clear, lineWidth: 1)
                 )
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering in
+            if hovering {
+                hoveredScope = target
+            } else if hoveredScope == target {
+                hoveredScope = nil
+            }
+        }
     }
 
     private func row(for result: HistorySearchResult, index: Int) -> some View {
@@ -255,7 +272,7 @@ struct HistorySearchPopoverView: View {
 
             Spacer(minLength: 8)
 
-            if result.isCurrentWorkspace {
+            if scope == .all && result.isCurrentWorkspace {
                 Text("Workspace")
                     .font(.system(size: 10.5, weight: .regular))
                     .foregroundStyle(palette.textMuted)
@@ -263,21 +280,21 @@ struct HistorySearchPopoverView: View {
                     .fixedSize()
             }
 
-            if isSelected {
-                Text("↵")
-                    .font(.system(size: 9.5, weight: .medium, design: .monospaced))
-                    .foregroundStyle(palette.textMuted)
-                    .padding(.horizontal, 5)
-                    .padding(.vertical, 2)
-                    .background(
-                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .fill(palette.hoverRow)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                            .strokeBorder(palette.hairline, lineWidth: 1)
-                    )
-            }
+            Text("↵")
+                .font(.system(size: 9.5, weight: .medium, design: .monospaced))
+                .foregroundStyle(palette.textMuted)
+                .padding(.horizontal, 5)
+                .padding(.vertical, 2)
+                .background(
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                        .fill(palette.hoverRow)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
+                        .strokeBorder(palette.hairline, lineWidth: 1)
+                )
+                .frame(width: 20, alignment: .trailing)
+                .opacity(isSelected ? 1 : 0)
         }
         .padding(.horizontal, 8)
         .frame(height: Self.rowHeight)
