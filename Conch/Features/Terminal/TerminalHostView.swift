@@ -3,6 +3,7 @@ import SwiftUI
 @MainActor
 struct TerminalHostView: View {
     let appState: AppState
+    var notificationCoordinator: NotificationCoordinator? = nil
 
     @State private var inputBridge = ActiveTerminalInputBridge()
 
@@ -18,6 +19,7 @@ struct TerminalHostView: View {
                         TerminalLeafView(
                             tab: tab,
                             workspaceID: workspace.id,
+                            workspaceName: workspace.name,
                             workingDirectory: workspace.rootURL,
                             isActive: isActive,
                             config: appState.config,
@@ -41,6 +43,14 @@ struct TerminalHostView: View {
                             onWorkingDirectoryChange: { newDirectory in
                                 appState.updateTabWorkingDirectory(
                                     newDirectory, for: tab, in: workspace
+                                )
+                            },
+                            onNotify: { payload, isBell in
+                                notificationCoordinator?.postNotification(
+                                    payload: payload,
+                                    workspaceID: workspace.id,
+                                    tabID: tab.id,
+                                    isBell: isBell
                                 )
                             }
                         )

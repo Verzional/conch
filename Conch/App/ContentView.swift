@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct ContentView: View {
     let appState: AppState
+    var notificationCoordinator: NotificationCoordinator? = nil
     @State private var isFullScreen = false
     @State private var isPresentingFolderPicker = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -83,7 +84,10 @@ struct ContentView: View {
 
                 palette.hairline.frame(height: 1)
 
-                TerminalHostView(appState: appState)
+                TerminalHostView(
+                    appState: appState,
+                    notificationCoordinator: notificationCoordinator
+                )
             }
         }
         .overlay(alignment: .topLeading) {

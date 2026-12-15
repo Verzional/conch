@@ -6,6 +6,7 @@ import SwiftUI
 struct TerminalLeafView: View {
     let tab: TerminalTab
     let workspaceID: UUID
+    let workspaceName: String
     let workingDirectory: URL
     let isActive: Bool
     let config: ConchConfig
@@ -18,6 +19,7 @@ struct TerminalLeafView: View {
     let onCloseSearch: () -> Void
     let onSpawnPreset: (String?) -> Void
     let onWorkingDirectoryChange: (URL) -> Void
+    let onNotify: (TerminalNotificationPayload, Bool) -> Void
 
     @ObservedObject private var state: TerminalViewState
     @State private var interactionController = TerminalInteractionController()
@@ -42,6 +44,7 @@ struct TerminalLeafView: View {
     @State private var searchDebounceTask: Task<Void, Never>?
     @State private var searchFocusRequestID = UUID()
     @State private var lastDispatchedSearchQuery = ""
+    @State private var lastSubmittedCommand: String?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
@@ -49,6 +52,7 @@ struct TerminalLeafView: View {
     init(
         tab: TerminalTab,
         workspaceID: UUID,
+        workspaceName: String = "",
         workingDirectory: URL,
         isActive: Bool,
         config: ConchConfig,
@@ -60,10 +64,12 @@ struct TerminalLeafView: View {
         blockCopyRequest: AppState.BlockCopyRequest? = nil,
         onCloseSearch: @escaping () -> Void = {},
         onSpawnPreset: @escaping (String?) -> Void = { _ in },
-        onWorkingDirectoryChange: @escaping (URL) -> Void = { _ in }
+        onWorkingDirectoryChange: @escaping (URL) -> Void = { _ in },
+        onNotify: @escaping (TerminalNotificationPayload, Bool) -> Void = { _, _ in }
     ) {
         self.tab = tab
         self.workspaceID = workspaceID
+        self.workspaceName = workspaceName
         self.workingDirectory = workingDirectory
         self.isActive = isActive
         self.config = config
@@ -76,9 +82,12 @@ struct TerminalLeafView: View {
         self.onCloseSearch = onCloseSearch
         self.onSpawnPreset = onSpawnPreset
         self.onWorkingDirectoryChange = onWorkingDirectoryChange
+        self.onNotify = onNotify
         self._state = ObservedObject(wrappedValue: tab.terminalState)
-        let hasInitialCommand =
-            TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "") != nil
+        let sanitizedInitialCommand =
+            TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "")
+        let hasInitialCommand = sanitizedInitialCommand != nil
+        self._lastSubmittedCommand = State(initialValue: sanitizedInitialCommand)
         let initialCommandAlreadyFinished =
             tab.terminalState.lastCommandDurationNanos != nil
             || tab.terminalState.lastCommandExitCode != nil
@@ -320,9 +329,71 @@ struct TerminalLeafView: View {
             onWorkingDirectoryChange(resolvedURL)
         }
         .onReceive(state.$lastCommandDurationNanos.dropFirst()) { durationNanos in
-            guard durationNanos != nil else { return }
-            tab.hasError = (state.lastCommandExitCode ?? 0) != 0
+            guard let durationNanos else { return }
+            let exitCode = state.lastCommandExitCode
+            let submitted = lastSubmittedCommand
+            lastSubmittedCommand = nil
+            tab.hasError = (exitCode ?? 0) != 0
+
+            if TerminalNotificationPolicy.shouldNotifyCommandCompletion(
+                durationNanos: durationNanos,
+                thresholdSeconds: config.notificationThresholdSeconds,
+                hasCompletedInitialBoot: tab.hasCompletedInitialBoot
+            ),
+                TerminalNotificationPolicy.shouldDeliver(
+                    notificationsEnabled: config.notificationsEnabled,
+                    isAppActive: NSApp.isActive,
+                    isTabActive: isActive
+                )
+            {
+                let payload = TerminalNotificationPolicy.makeCommandCompletionPayload(
+                    workspaceName: workspaceName,
+                    tabName: tab.name,
+                    command: submitted,
+                    exitCode: exitCode,
+                    durationNanos: durationNanos
+                )
+                onNotify(payload, false)
+            }
             handleCommandFinished()
+        }
+        .onReceive(state.$lastDesktopNotificationAt.dropFirst()) { timestamp in
+            guard timestamp != nil,
+                tab.hasCompletedInitialBoot,
+                TerminalNotificationPolicy.shouldDeliver(
+                    notificationsEnabled: config.notificationsEnabled,
+                    isAppActive: NSApp.isActive,
+                    isTabActive: isActive
+                )
+            else {
+                return
+            }
+            let payload = TerminalNotificationPolicy.makeTerminalMessagePayload(
+                workspaceName: workspaceName,
+                tabName: tab.name,
+                title: state.lastDesktopNotificationTitle,
+                body: state.lastDesktopNotificationBody
+            )
+            onNotify(payload, false)
+        }
+        .onReceive(state.$bellCount.dropFirst()) { count in
+            guard count > 0,
+                tab.hasCompletedInitialBoot,
+                TerminalNotificationPolicy.shouldDeliver(
+                    notificationsEnabled: config.notificationsEnabled,
+                    isAppActive: NSApp.isActive,
+                    isTabActive: isActive
+                )
+            else {
+                return
+            }
+            let payload = TerminalNotificationPolicy.makeTerminalMessagePayload(
+                workspaceName: workspaceName,
+                tabName: tab.name,
+                title: nil,
+                body: nil
+            )
+            onNotify(payload, true)
         }
         .onChange(of: state.title) { _, _ in
             if tab.hasCompletedInitialBoot {
@@ -450,6 +521,8 @@ struct TerminalLeafView: View {
             onSpawnPreset(presetName)
             return
         }
+
+        lastSubmittedCommand = sanitized
 
         let store = sessionStore
         let wsID = workspaceID

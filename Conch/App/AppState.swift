@@ -216,6 +216,8 @@ final class AppState {
     func updateConfig(_ newConfig: ConchConfig) {
         var sanitized = newConfig
         sanitized.fontSize = ConchConfig.clampedFontSize(newConfig.fontSize)
+        sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
+            newConfig.notificationThresholdSeconds)
         guard sanitized != config else { return }
         config = sanitized
 
@@ -281,6 +283,30 @@ final class AppState {
     func findPreviousInTerminal() {
         guard isTerminalSearchOpen else { return }
         searchCommandRequest = SearchCommandRequest(id: UUID(), action: .previous)
+    }
+
+    func focusTab(workspaceID: UUID, tabID: UUID) {
+        guard let workspace = workspaces.first(where: { $0.id == workspaceID }),
+            workspace.tabs.contains(where: { $0.id == tabID })
+        else {
+            return
+        }
+        if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
+        if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
+        if isTerminalSearchOpen { isTerminalSearchOpen = false }
+
+        var didChange = false
+        if activeWorkspaceID != workspaceID {
+            activeWorkspaceID = workspaceID
+            didChange = true
+        }
+        if workspace.activeTabID != tabID {
+            workspace.activeTabID = tabID
+            didChange = true
+        }
+        if didChange {
+            schedulePersistSession()
+        }
     }
 
     func requestAddWorkspacePicker() {

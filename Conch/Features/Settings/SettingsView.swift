@@ -4,6 +4,7 @@ import SwiftUI
 @MainActor
 struct SettingsView: View {
     let appState: AppState
+    var onEnableNotifications: () -> Void = {}
 
     @State private var shellDraft = ""
     @State private var editorDraft = ""
@@ -86,6 +87,38 @@ struct SettingsView: View {
 
             palette.hairline.frame(height: 1)
 
+            section("NOTIFICATIONS") {
+                row("Notifications") {
+                    Toggle("Notifications", isOn: notificationsEnabledBinding)
+                        .toggleStyle(.switch)
+                        .labelsHidden()
+                        .controlSize(.small)
+                        .frame(
+                            width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
+                }
+
+                row("Command Threshold") {
+                    HStack(spacing: 8) {
+                        Text("\(config.notificationThresholdSeconds) s")
+                            .font(.system(size: 12, design: .monospaced))
+                            .monospacedDigit()
+                            .foregroundStyle(palette.textPrimary)
+                        Stepper(
+                            "Command Threshold",
+                            value: notificationThresholdBinding,
+                            in: ConchConfig.notificationThresholdRange,
+                            step: 1
+                        )
+                        .labelsHidden()
+                    }
+                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
+                    .disabled(!config.notificationsEnabled)
+                    .opacity(config.notificationsEnabled ? 1 : 0.45)
+                }
+            }
+
+            palette.hairline.frame(height: 1)
+
             footer
         }
         .padding(20)
@@ -143,6 +176,32 @@ struct SettingsView: View {
             set: { newValue in
                 var updated = appState.config
                 updated.fontSize = newValue
+                appState.updateConfig(updated)
+            }
+        )
+    }
+
+    private var notificationsEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { appState.config.notificationsEnabled },
+            set: { newValue in
+                let wasEnabled = appState.config.notificationsEnabled
+                var updated = appState.config
+                updated.notificationsEnabled = newValue
+                appState.updateConfig(updated)
+                if !wasEnabled && newValue {
+                    onEnableNotifications()
+                }
+            }
+        )
+    }
+
+    private var notificationThresholdBinding: Binding<Int> {
+        Binding(
+            get: { appState.config.notificationThresholdSeconds },
+            set: { newValue in
+                var updated = appState.config
+                updated.notificationThresholdSeconds = newValue
                 appState.updateConfig(updated)
             }
         )

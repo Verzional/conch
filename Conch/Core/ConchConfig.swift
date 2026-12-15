@@ -20,6 +20,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     static let fontSizeRange: ClosedRange<Double> = 9.0...32.0
     static let fallbackFontFamily = "SF Mono"
     static let fallbackFontSize = 13.0
+    static let notificationThresholdRange: ClosedRange<Int> = 1...300
+    static let fallbackNotificationThresholdSeconds = 5
     static let `default` = ConchConfig()
 
     static let builtInDefaultPreset: [TabRecipe] = [
@@ -33,6 +35,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var theme: ConchThemePreset = .ghosttyDark
     var defaultShell: String = ""
     var externalEditor: String = "code"
+    var notificationsEnabled: Bool = true
+    var notificationThresholdSeconds: Int = ConchConfig.fallbackNotificationThresholdSeconds
     var presets: [String: [TabRecipe]] = ["default": ConchConfig.builtInDefaultPreset]
 
     func resolvedPreset(named rawName: String?) -> [TabRecipe]? {
@@ -99,6 +103,10 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         return min(max(value, fontSizeRange.lowerBound), fontSizeRange.upperBound)
     }
 
+    static func clampedNotificationThreshold(_ value: Int) -> Int {
+        min(max(value, notificationThresholdRange.lowerBound), notificationThresholdRange.upperBound)
+    }
+
     static func parse(_ toml: String) -> ConchConfig {
         var config = ConchConfig()
         var parsedPresets: [String: [TabRecipe]] = [:]
@@ -156,6 +164,17 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                 config.defaultShell = value
             case "external_editor", "external-editor":
                 config.externalEditor = value
+            case "notifications_enabled", "notifications-enabled":
+                if let enabled = parseBool(value) {
+                    config.notificationsEnabled = enabled
+                }
+            case "notification_threshold_seconds", "notification-threshold-seconds":
+                if let seconds = Int(value) {
+                    config.notificationThresholdSeconds = clampedNotificationThreshold(seconds)
+                } else if let doubleVal = Double(value), doubleVal.isFinite {
+                    config.notificationThresholdSeconds = clampedNotificationThreshold(
+                        Int(doubleVal.rounded()))
+                }
             default:
                 continue
             }
@@ -176,6 +195,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             theme = \(TOMLLite.quote(theme.rawValue))
             default_shell = \(TOMLLite.quote(defaultShell))
             external_editor = \(TOMLLite.quote(externalEditor))
+            notifications_enabled = \(notificationsEnabled ? "true" : "false")
+            notification_threshold_seconds = \(Self.clampedNotificationThreshold(notificationThresholdSeconds))
 
             """
 
@@ -213,6 +234,14 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         }
 
         return output
+    }
+
+    private static func parseBool(_ value: String) -> Bool? {
+        switch value.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "true", "1": true
+        case "false", "0": false
+        default: nil
+        }
     }
 
     private static func parsePresetTabsHeader(_ header: String) -> String? {

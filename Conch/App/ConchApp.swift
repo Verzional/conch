@@ -45,6 +45,7 @@ struct ConchApp: App {
     @NSApplicationDelegateAdaptor(ConchAppDelegate.self) private var appDelegate
     @State private var appState: AppState
     @State private var updater = ConchUpdater()
+    @State private var notificationCoordinator = NotificationCoordinator()
 
     init() {
         ProcessLimits.raiseFileDescriptorLimit()
@@ -53,12 +54,15 @@ struct ConchApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView(appState: appState)
+            ContentView(appState: appState, notificationCoordinator: notificationCoordinator)
                 .onAppear {
                     let state = appState
                     appDelegate.onWillTerminate = { [weak state] in
                         state?.persistSessionAndScrollbacksSync()
                         state?.stopWatchingWorkspaces()
+                    }
+                    notificationCoordinator.onSelectTab = { [weak state] workspaceID, tabID in
+                        state?.focusTab(workspaceID: workspaceID, tabID: tabID)
                     }
                 }
         }
@@ -177,7 +181,10 @@ struct ConchApp: App {
         }
 
         Settings {
-            SettingsView(appState: appState)
+            SettingsView(
+                appState: appState,
+                onEnableNotifications: { notificationCoordinator.requestAuthorizationIfNeeded() }
+            )
         }
     }
 

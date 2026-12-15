@@ -11,6 +11,8 @@ struct ConchConfigTests {
         #expect(config.theme == .ghosttyDark)
         #expect(config.defaultShell.isEmpty)
         #expect(config.externalEditor == "code")
+        #expect(config.notificationsEnabled == true)
+        #expect(config.notificationThresholdSeconds == 5)
         #expect(config.normalizedDefaultShell == nil)
     }
 
@@ -52,7 +54,41 @@ struct ConchConfigTests {
         config.theme = .catppuccinMocha
         config.defaultShell = "/opt/homebrew/bin/fish"
         config.externalEditor = "cursor"
+        config.notificationsEnabled = false
+        config.notificationThresholdSeconds = 18
         #expect(ConchConfig.parse(config.serializedTOML()) == config)
+    }
+
+    @Test func parsesClampsAndSerializesNotificationSettings() {
+        let kebab = ConchConfig.parse(
+            """
+            notifications-enabled = false
+            notification-threshold-seconds = 12
+            """
+        )
+        #expect(kebab.notificationsEnabled == false)
+        #expect(kebab.notificationThresholdSeconds == 12)
+
+        let snake = ConchConfig.parse(
+            """
+            notifications_enabled = 1
+            notification_threshold_seconds = 999
+            """
+        )
+        #expect(snake.notificationsEnabled == true)
+        #expect(snake.notificationThresholdSeconds == 300)
+
+        let minClamped = ConchConfig.parse("notification_threshold_seconds = 0")
+        #expect(minClamped.notificationThresholdSeconds == 1)
+
+        // Invalid boolean falls back cleanly to default `true`.
+        let invalidBool = ConchConfig.parse(#"notifications_enabled = "maybe""#)
+        #expect(invalidBool.notificationsEnabled == true)
+
+        let serialized = kebab.serializedTOML()
+        #expect(serialized.contains("notifications_enabled = false"))
+        #expect(serialized.contains("notification_threshold_seconds = 12"))
+        #expect(ConchConfig.parse(serialized) == kebab)
     }
 
     @Test func saveAndLoadUseTemporaryDirectory() throws {
