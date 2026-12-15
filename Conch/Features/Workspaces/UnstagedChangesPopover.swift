@@ -133,7 +133,7 @@ struct UnstagedChangesPopover: View {
     }
 
     private var header: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
+        HStack(alignment: .center, spacing: 8) {
             Text("UNSTAGED CHANGES")
                 .font(.system(size: 10.5, weight: .medium))
                 .tracking(0.8)
@@ -148,7 +148,7 @@ struct UnstagedChangesPopover: View {
             }
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 11)
+        .frame(height: 34)
     }
 
     private var fileList: some View {
@@ -510,14 +510,15 @@ private struct StageAllButton: View {
     var body: some View {
         Button(action: action) {
             Text("Stage All")
-                .font(.system(size: 11, weight: .medium))
+                .font(.system(size: 10.5, weight: .medium))
                 .foregroundStyle(isHovered ? palette.textPrimary : palette.textSecondary)
                 .padding(.horizontal, 6)
-                .padding(.vertical, 2)
+                .frame(height: 22)
                 .background(
                     RoundedRectangle(cornerRadius: 5, style: .continuous)
                         .fill(isHovered ? palette.hoverRow : .clear)
                 )
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .padding(.trailing, -6)
