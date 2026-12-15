@@ -112,6 +112,8 @@ struct HistorySearchPopoverView: View {
 
     @State private var hoveredID: String?
     @State private var hoveredScope: HistorySearchScope?
+    @Namespace private var scopeNamespace
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
 
     private static let rowHeight: CGFloat = 28
@@ -213,15 +215,7 @@ struct HistorySearchPopoverView: View {
             scopeButton(title: "All", target: .all)
             scopeButton(title: "Workspace", target: .workspace)
         }
-        .padding(2)
-        .background(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .fill(palette.sidebar)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 5, style: .continuous)
-                .strokeBorder(palette.hairline, lineWidth: 1)
-        )
+        .animation(reduceMotion ? nil : ConchTheme.tabAnimation, value: scope)
     }
 
     private func scopeButton(title: String, target: HistorySearchScope) -> some View {
@@ -232,21 +226,23 @@ struct HistorySearchPopoverView: View {
         } label: {
             Text(title)
                 .font(.system(size: 10.5, weight: isSelected ? .medium : .regular))
-                .foregroundStyle(isSelected ? palette.textPrimary : palette.textMuted)
-                .padding(.horizontal, 6)
-                .padding(.vertical, 2)
-                .background(
-                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                        .fill(
-                            isSelected
-                                ? palette.activeRow
-                                : (isHovered ? palette.hoverRow : .clear)
-                        )
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 3.5, style: .continuous)
-                        .strokeBorder(isSelected ? palette.hairline : .clear, lineWidth: 1)
-                )
+                .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
+                .padding(.horizontal, 7)
+                .frame(height: 20)
+                .background {
+                    if isSelected {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(palette.activeRow)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                    .strokeBorder(palette.hairlineElevated, lineWidth: 1)
+                            )
+                            .matchedGeometryEffect(id: "historyScopePill", in: scopeNamespace)
+                    } else if isHovered {
+                        RoundedRectangle(cornerRadius: 5, style: .continuous)
+                            .fill(palette.hoverRow)
+                    }
+                }
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
