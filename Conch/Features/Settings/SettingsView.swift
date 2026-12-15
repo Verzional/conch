@@ -8,6 +8,7 @@ struct SettingsView: View {
 
     @State private var shellDraft = ""
     @State private var editorDraft = ""
+    @State private var openGeneration = 0
 
     private static let fontPresets = ["SF Mono", "JetBrains Mono", "Menlo"]
     private static let controlWidth: CGFloat = 200
@@ -151,12 +152,16 @@ struct SettingsView: View {
         .containerBackground(palette.canvas, for: .window)
         .background(
             SettingsWindowConfigurator(
-                backgroundColor: TerminalConfigAdapter.backgroundNSColor(for: config)
+                backgroundColor: palette.nsCanvas,
+                openGeneration: openGeneration
             )
         )
         .environment(\.conchPalette, palette)
         .preferredColorScheme(.dark)
-        .onAppear(perform: loadDrafts)
+        .onAppear {
+            openGeneration &+= 1
+            loadDrafts()
+        }
         .onDisappear(perform: commitDrafts)
     }
 
@@ -264,25 +269,34 @@ struct SettingsView: View {
 @MainActor
 private struct SettingsWindowConfigurator: NSViewRepresentable {
     let backgroundColor: NSColor
+    let openGeneration: Int
 
     func makeNSView(context: Context) -> ConfiguratorView {
-        ConfiguratorView(backgroundColor: backgroundColor)
+        ConfiguratorView(backgroundColor: backgroundColor, openGeneration: openGeneration)
     }
 
     func updateNSView(_ nsView: ConfiguratorView, context: Context) {
         nsView.backgroundColor = backgroundColor
+        nsView.openGeneration = openGeneration
     }
 
     @MainActor
     final class ConfiguratorView: NSView {
-        private var hasClearedInitialFocus = false
+        private var lastClearedGeneration: Int?
+        private weak var observedWindow: NSWindow?
+        private nonisolated(unsafe) var willCloseToken: NSObjectProtocol?
 
         var backgroundColor: NSColor {
             didSet { applyWindowChrome() }
         }
 
-        init(backgroundColor: NSColor) {
+        var openGeneration: Int {
+            didSet { clearInitialFocusIfNeeded() }
+        }
+
+        init(backgroundColor: NSColor, openGeneration: Int) {
             self.backgroundColor = backgroundColor
+            self.openGeneration = openGeneration
             super.init(frame: .zero)
         }
 
@@ -291,11 +305,41 @@ private struct SettingsWindowConfigurator: NSViewRepresentable {
             fatalError()
         }
 
+        deinit {
+            if let willCloseToken {
+                NotificationCenter.default.removeObserver(willCloseToken)
+            }
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            syncWindowObserver()
             applyWindowChrome()
-            guard let window, !hasClearedInitialFocus else { return }
-            hasClearedInitialFocus = true
+            clearInitialFocusIfNeeded()
+        }
+
+        private func syncWindowObserver() {
+            guard observedWindow !== window else { return }
+            if let willCloseToken {
+                NotificationCenter.default.removeObserver(willCloseToken)
+                self.willCloseToken = nil
+            }
+            observedWindow = window
+            guard let window else { return }
+            willCloseToken = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    self?.lastClearedGeneration = nil
+                }
+            }
+        }
+
+        private func clearInitialFocusIfNeeded() {
+            guard let window, lastClearedGeneration != openGeneration else { return }
+            lastClearedGeneration = openGeneration
             DispatchQueue.main.async { [weak window] in
                 window?.makeFirstResponder(nil)
             }

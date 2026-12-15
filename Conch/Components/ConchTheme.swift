@@ -19,6 +19,7 @@ nonisolated struct ConchPalette: Equatable, Sendable {
     let diffGreen: Color
     let diffRed: Color
 
+    let nsCanvas: NSColor
     let nsTextPrimary: NSColor
 
     static let ghosttyDark = ConchPalette(
@@ -35,6 +36,7 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         errorRose: Color(.sRGB, red: 244 / 255, green: 63 / 255, blue: 94 / 255, opacity: 1),
         diffGreen: Color(.sRGB, red: 74 / 255, green: 222 / 255, blue: 128 / 255, opacity: 0.95),
         diffRed: Color(.sRGB, red: 248 / 255, green: 113 / 255, blue: 113 / 255, opacity: 0.95),
+        nsCanvas: NSColor(srgbRed: 17 / 255, green: 18 / 255, blue: 22 / 255, alpha: 1),
         nsTextPrimary: NSColor(white: 1.0, alpha: 0.92)
     )
 
@@ -54,6 +56,7 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         errorRose: Color(.sRGB, red: 247 / 255, green: 118 / 255, blue: 142 / 255, opacity: 1),
         diffGreen: Color(.sRGB, red: 158 / 255, green: 206 / 255, blue: 106 / 255, opacity: 0.95),
         diffRed: Color(.sRGB, red: 247 / 255, green: 118 / 255, blue: 142 / 255, opacity: 0.95),
+        nsCanvas: NSColor(srgbRed: 26 / 255, green: 27 / 255, blue: 38 / 255, alpha: 1),
         nsTextPrimary: NSColor(
             srgbRed: 192 / 255, green: 202 / 255, blue: 245 / 255, alpha: 0.94)
     )
@@ -74,6 +77,7 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         errorRose: Color(.sRGB, red: 243 / 255, green: 139 / 255, blue: 168 / 255, opacity: 1),
         diffGreen: Color(.sRGB, red: 166 / 255, green: 227 / 255, blue: 161 / 255, opacity: 0.95),
         diffRed: Color(.sRGB, red: 243 / 255, green: 139 / 255, blue: 168 / 255, opacity: 0.95),
+        nsCanvas: NSColor(srgbRed: 30 / 255, green: 30 / 255, blue: 46 / 255, alpha: 1),
         nsTextPrimary: NSColor(
             srgbRed: 205 / 255, green: 214 / 255, blue: 244 / 255, alpha: 0.94)
     )
