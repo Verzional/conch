@@ -499,6 +499,17 @@ final class TerminalInputFocusProxy {
             _ = window.makeFirstResponder(textView)
         }
     }
+
+    func focusAtEnd() {
+        guard let textView, textView.canAttemptFocus else { return }
+        textView.setWantsFocus(true)
+        if let window = textView.window, window.firstResponder !== textView {
+            _ = window.makeFirstResponder(textView)
+        }
+        let end = NSRange(location: (textView.string as NSString).length, length: 0)
+        textView.setSelectedRange(end)
+        textView.scrollRangeToVisible(end)
+    }
 }
 
 /// Window-scoped coordination bridge backing strictly ONE persistent `TerminalInputBar` /
@@ -549,6 +560,8 @@ final class ActiveTerminalInputBridge {
     var onHistoryDown: (() -> String?)?
     @ObservationIgnored
     var onResetHistoryNavigation: (() -> Void)?
+    @ObservationIgnored
+    var onOpenHistorySearch: (() -> Void)?
 
     func clearActiveOwnerIfNeeded(tabID: UUID) {
         guard activeTabID == tabID else { return }
@@ -575,6 +588,7 @@ final class ActiveTerminalInputBridge {
         onHistoryUp = nil
         onHistoryDown = nil
         onResetHistoryNavigation = nil
+        onOpenHistorySearch = nil
     }
 }
 
@@ -698,6 +712,7 @@ struct TerminalInputBar: View {
                     onDismissAutocomplete: { bridge.onDismissAutocomplete?() },
                     onHistoryUp: { bridge.onHistoryUp?() },
                     onHistoryDown: { bridge.onHistoryDown?() },
+                    onOpenHistorySearch: { bridge.onOpenHistorySearch?() },
                     onEscape: handleEscape,
                     onCtrlC: handleCtrlC,
                     hasTerminalSelection: { bridge.hasTerminalSelection?() ?? false },
@@ -806,6 +821,7 @@ private struct TerminalCommandEditor: NSViewRepresentable {
     let onDismissAutocomplete: () -> Void
     let onHistoryUp: () -> String?
     let onHistoryDown: () -> String?
+    let onOpenHistorySearch: () -> Void
     let onEscape: () -> Void
     let onCtrlC: () -> Void
     let hasTerminalSelection: () -> Bool
@@ -962,6 +978,9 @@ private struct TerminalCommandEditor: NSViewRepresentable {
     }
 
     private func wireCallbacks(on textView: CommandInputTextView, coordinator: Coordinator) {
+        textView.isBarVisibleProvider = { [weak coordinator] in
+            coordinator?.parent.isVisible ?? false
+        }
         textView.isAutocompleteVisibleProvider = { [weak coordinator] in
             coordinator?.parent.isAutocompleteVisible ?? false
         }
@@ -991,6 +1010,9 @@ private struct TerminalCommandEditor: NSViewRepresentable {
         }
         textView.onHistoryDown = { [weak coordinator] in
             coordinator?.applyHistory(coordinator?.parent.onHistoryDown())
+        }
+        textView.onOpenHistorySearch = { [weak coordinator] in
+            coordinator?.parent.onOpenHistorySearch()
         }
         textView.onEscape = { [weak coordinator] in
             coordinator?.parent.onEscape()
@@ -1156,6 +1178,7 @@ private final class CommandInputTextView: NSTextView {
     private var failedFocusAttemptGeneration: Int = -1
     private var hasPendingFocusRequest = false
     private var hasPendingLayoutNotification = false
+    var isBarVisibleProvider: (() -> Bool)?
     var isAutocompleteVisibleProvider: (() -> Bool)?
     var onSubmit: (() -> Void)?
     var onTab: (() -> Void)?
@@ -1166,6 +1189,7 @@ private final class CommandInputTextView: NSTextView {
     var onDismissAutocomplete: (() -> Void)?
     var onHistoryUp: (() -> Void)?
     var onHistoryDown: (() -> Void)?
+    var onOpenHistorySearch: (() -> Void)?
     var onEscape: (() -> Void)?
     var onCtrlC: (() -> Void)?
     var hasTerminalSelectionProvider: (() -> Bool)?
@@ -1346,6 +1370,15 @@ private final class CommandInputTextView: NSTextView {
             return true
         }
 
+        if flags == .control
+            && event.charactersIgnoringModifiers?.lowercased() == "r"
+            && !isHiddenOrHasHiddenAncestor
+            && (isBarVisibleProvider?() ?? false)
+        {
+            onOpenHistorySearch?()
+            return true
+        }
+
         return super.performKeyEquivalent(with: event)
     }
 
@@ -1381,6 +1414,16 @@ private final class CommandInputTextView: NSTextView {
 
         if flags == .control && event.charactersIgnoringModifiers?.lowercased() == "c" {
             onCtrlC?()
+            return
+        }
+
+        if flags == .control
+            && event.charactersIgnoringModifiers?.lowercased() == "r"
+            && window?.firstResponder === self
+            && !isHiddenOrHasHiddenAncestor
+            && (isBarVisibleProvider?() ?? false)
+        {
+            onOpenHistorySearch?()
             return
         }
 

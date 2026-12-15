@@ -108,6 +108,61 @@ nonisolated enum CompletionTextMatcher {
         return 580 - min(120, startOffset * 3)
     }
 
+    /// Multi-token fuzzy matcher for `⌃R` reverse history search.
+    /// Every whitespace-separated query token must match via `score(query:candidate:)`.
+    static func fuzzyHistoryScore(query: String, candidate: String) -> Int? {
+        guard !candidate.isEmpty,
+            !candidate.contains("\n"),
+            !candidate.contains("\r")
+        else {
+            return nil
+        }
+
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let tokens = trimmedQuery.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !tokens.isEmpty else { return nil }
+
+        var tokenScoreSum = 0
+        for token in tokens {
+            guard let tokenScore = score(query: token, candidate: candidate) else {
+                return nil
+            }
+            tokenScoreSum += tokenScore
+        }
+
+        var combined = tokenScoreSum / tokens.count
+        let lowerCandidate = candidate.lowercased()
+        let lowerQuery = trimmedQuery.lowercased()
+
+        if tokens.count > 1 {
+            if lowerCandidate.hasPrefix(lowerQuery) {
+                combined += 160
+            } else if lowerCandidate.contains(lowerQuery) {
+                combined += 100
+            } else if tokensAppearInOrder(tokens.map { $0.lowercased() }, in: lowerCandidate) {
+                combined += 80
+            }
+        }
+
+        let lengthPenalty = min(60, max(0, candidate.count - trimmedQuery.count) / 2)
+        return max(1, combined - lengthPenalty)
+    }
+
+    private static func tokensAppearInOrder(_ lowerTokens: [String], in lowerCandidate: String)
+        -> Bool
+    {
+        var searchStart = lowerCandidate.startIndex
+        for token in lowerTokens {
+            if let range = lowerCandidate.range(of: token, range: searchStart..<lowerCandidate.endIndex)
+            {
+                searchStart = range.upperBound
+            } else {
+                return false
+            }
+        }
+        return true
+    }
+
     /// Decodes raw `~/.zsh_history` bytes, reversing zsh metafication (`0x83` + `byte ^ 0x20`),
     /// stripping extended-history `: timestamp:elapsed;` headers, and joining `\` continuations.
     static func parseZshHistory(data: Data) -> [String] {
@@ -394,6 +449,168 @@ actor CompletionEngine {
 
         let merged = deduplicateAndSort(sortedContextual + sortedHistory)
         return Array(merged.prefix(limit))
+    }
+
+    /// Merges session history, SQLite command history, and (in `.all` scope) cached `~/.zsh_history`
+    /// for `⌃R` reverse fuzzy history search.
+    func searchHistory(
+        query: String,
+        scope: HistorySearchScope,
+        sessionHistory: [String],
+        sqlHistory: [GlobalCommandHistoryEntry],
+        limit: Int = 50
+    ) async -> [HistorySearchResult] {
+        guard limit > 0 else { return [] }
+
+        if scope == .all {
+            reloadHistoryIfNeeded()
+        }
+
+        struct MergedStats {
+            var totalFrequency: Int
+            var workspaceFrequency: Int
+            var recencyOrder: Int
+            var isCurrentWorkspace: Bool
+        }
+
+        var merged: [String: MergedStats] = [:]
+        merged.reserveCapacity(
+            (scope == .all ? cachedHistoryEntries.count : 0) + sqlHistory.count + sessionHistory.count
+        )
+
+        var maxOrder = 0
+
+        if scope == .all {
+            for entry in cachedHistoryEntries {
+                let cleaned = entry.command.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !cleaned.isEmpty, !cleaned.contains("\n"), !cleaned.contains("\r") else {
+                    continue
+                }
+                if let existing = merged[cleaned] {
+                    merged[cleaned] = MergedStats(
+                        totalFrequency: existing.totalFrequency + entry.frequency,
+                        workspaceFrequency: existing.workspaceFrequency,
+                        recencyOrder: max(existing.recencyOrder, entry.recencyOrder),
+                        isCurrentWorkspace: existing.isCurrentWorkspace
+                    )
+                } else {
+                    merged[cleaned] = MergedStats(
+                        totalFrequency: entry.frequency,
+                        workspaceFrequency: 0,
+                        recencyOrder: entry.recencyOrder,
+                        isCurrentWorkspace: false
+                    )
+                }
+                if entry.recencyOrder > maxOrder {
+                    maxOrder = entry.recencyOrder
+                }
+            }
+        }
+
+        // Apply SQL history oldest -> newest so more recently executed commands get higher recencyOrder.
+        let chronologicalSQL = sqlHistory.sorted { lhs, rhs in
+            if lhs.lastUsedAt != rhs.lastUsedAt {
+                return lhs.lastUsedAt < rhs.lastUsedAt
+            }
+            return lhs.command < rhs.command
+        }
+        for entry in chronologicalSQL {
+            if scope == .workspace && entry.workspaceCount <= 0 {
+                continue
+            }
+            let cleaned = entry.command.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty, !cleaned.contains("\n"), !cleaned.contains("\r") else {
+                continue
+            }
+            maxOrder += 1
+            let prev = merged[cleaned]
+            let isWorkspace = (prev?.isCurrentWorkspace ?? false) || entry.workspaceCount > 0
+            merged[cleaned] = MergedStats(
+                totalFrequency: (prev?.totalFrequency ?? 0) + max(1, entry.totalCount),
+                workspaceFrequency: (prev?.workspaceFrequency ?? 0) + max(0, entry.workspaceCount),
+                recencyOrder: maxOrder,
+                isCurrentWorkspace: isWorkspace
+            )
+        }
+
+        // Session history is chronological (oldest -> newest) and belongs to the active workspace.
+        for command in sessionHistory {
+            let cleaned = command.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !cleaned.isEmpty, !cleaned.contains("\n"), !cleaned.contains("\r") else {
+                continue
+            }
+            maxOrder += 1
+            let prev = merged[cleaned]
+            merged[cleaned] = MergedStats(
+                totalFrequency: (prev?.totalFrequency ?? 0) + 1,
+                workspaceFrequency: (prev?.workspaceFrequency ?? 0) + 1,
+                recencyOrder: maxOrder,
+                isCurrentWorkspace: true
+            )
+        }
+
+        guard !merged.isEmpty else { return [] }
+
+        let trimmedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        let totalOrder = Double(max(1, maxOrder))
+
+        var ranked: [(result: HistorySearchResult, recencyOrder: Int)] = []
+        ranked.reserveCapacity(merged.count)
+
+        if trimmedQuery.isEmpty {
+            for (command, stats) in merged {
+                let recencyScore = Int((Double(stats.recencyOrder) / totalOrder) * 1000.0)
+                let workspaceLift = stats.isCurrentWorkspace ? 180 : 0
+                let frequencyBonus = min(40, stats.totalFrequency * 5)
+                let score = recencyScore + workspaceLift + frequencyBonus
+                ranked.append((
+                    HistorySearchResult(
+                        command: command,
+                        isCurrentWorkspace: stats.isCurrentWorkspace,
+                        score: score
+                    ),
+                    stats.recencyOrder
+                ))
+            }
+        } else {
+            for (command, stats) in merged {
+                guard
+                    let fuzzyScore = CompletionTextMatcher.fuzzyHistoryScore(
+                        query: trimmedQuery,
+                        candidate: command
+                    )
+                else {
+                    continue
+                }
+                let recencyBonus = Int((Double(stats.recencyOrder) / totalOrder) * 140.0)
+                let frequencyBonus = min(70, stats.totalFrequency * 10)
+                let workspaceBonus =
+                    stats.isCurrentWorkspace
+                    ? (120 + min(60, stats.workspaceFrequency * 15))
+                    : 0
+                let score = fuzzyScore + recencyBonus + frequencyBonus + workspaceBonus
+                ranked.append((
+                    HistorySearchResult(
+                        command: command,
+                        isCurrentWorkspace: stats.isCurrentWorkspace,
+                        score: score
+                    ),
+                    stats.recencyOrder
+                ))
+            }
+        }
+
+        ranked.sort { lhs, rhs in
+            if lhs.result.score != rhs.result.score {
+                return lhs.result.score > rhs.result.score
+            }
+            if lhs.recencyOrder != rhs.recencyOrder {
+                return lhs.recencyOrder > rhs.recencyOrder
+            }
+            return lhs.result.command.localizedStandardCompare(rhs.result.command) == .orderedAscending
+        }
+
+        return ranked.prefix(limit).map(\.result)
     }
 
     private func deduplicateAndSort(_ candidates: [CompletionItem]) -> [CompletionItem] {

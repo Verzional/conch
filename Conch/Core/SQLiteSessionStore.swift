@@ -54,6 +54,13 @@ nonisolated struct CommandFrequency: Equatable, Sendable {
     let lastUsedAt: TimeInterval
 }
 
+nonisolated struct GlobalCommandHistoryEntry: Equatable, Sendable {
+    let command: String
+    let totalCount: Int
+    let workspaceCount: Int
+    let lastUsedAt: TimeInterval
+}
+
 /// Off-`@MainActor` SQLite store for workspace/tab layout persistence and per-tab/workspace
 /// command history, backed by macOS's built-in `SQLite3` in WAL mode.
 actor SQLiteSessionStore {
@@ -556,6 +563,50 @@ actor SQLiteSessionStore {
             )
         }
         return frequencies
+    }
+
+    func allCommandHistoryFrequencies(
+        activeWorkspaceID: UUID,
+        limit: Int = 500
+    ) -> [GlobalCommandHistoryEntry] {
+        guard limit > 0, let handle = ensureOpen() else { return [] }
+
+        var stmt: OpaquePointer?
+        let sql = """
+            SELECT
+                command,
+                COUNT(*) AS total_count,
+                SUM(CASE WHEN workspace_id = ? THEN 1 ELSE 0 END) AS workspace_count,
+                MAX(created_at) AS last_used
+            FROM command_history
+            GROUP BY command
+            ORDER BY last_used DESC
+            LIMIT ?;
+            """
+        guard sqlite3_prepare_v2(handle, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else {
+            return []
+        }
+        defer { sqlite3_finalize(stmt) }
+
+        Self.bindText(activeWorkspaceID.uuidString, at: 1, in: stmt)
+        sqlite3_bind_int(stmt, 2, Int32(limit))
+
+        var entries: [GlobalCommandHistoryEntry] = []
+        while sqlite3_step(stmt) == SQLITE_ROW {
+            guard let command = Self.columnText(at: 0, in: stmt) else { continue }
+            let totalCount = Int(sqlite3_column_int(stmt, 1))
+            let workspaceCount = Int(sqlite3_column_int(stmt, 2))
+            let lastUsed = sqlite3_column_double(stmt, 3)
+            entries.append(
+                GlobalCommandHistoryEntry(
+                    command: command,
+                    totalCount: totalCount,
+                    workspaceCount: workspaceCount,
+                    lastUsedAt: lastUsed
+                )
+            )
+        }
+        return entries
     }
 
     /// Returns `true` only when the write actually landed: a non-empty content upsert whose

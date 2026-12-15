@@ -39,6 +39,9 @@ struct TerminalLeafView: View {
     @State private var bootSafetyTask: Task<Void, Never>?
     @State private var autocompleteState = AutocompletePopoverState()
     @State private var autocompleteTask: Task<Void, Never>?
+    @State private var historySearchState = HistorySearchState()
+    @State private var historySearchTask: Task<Void, Never>?
+    @State private var historySearchFocusRequestID = UUID()
     @State private var scrollbackSaveTask: Task<Void, Never>?
     @State private var searchState = TerminalSearchState()
     @State private var searchDebounceTask: Task<Void, Never>?
@@ -179,7 +182,8 @@ struct TerminalLeafView: View {
                     terminalOverlays
                 }
 
-                if isActive && shouldShowInputBar && !isOverlayActive && autocompleteState.isVisible
+                if isActive && shouldShowInputBar && !isOverlayActive && !historySearchState.isOpen
+                    && autocompleteState.isVisible
                 {
                     AutocompletePopoverView(
                         items: autocompleteState.items,
@@ -188,6 +192,38 @@ struct TerminalLeafView: View {
                         onAccept: acceptCompletion
                     )
                     .padding(.leading, autocompleteLeadingInset)
+                    .padding(.bottom, 6)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .transition(.opacity)
+                }
+
+                if isActive && shouldShowInputBar && !isOverlayActive && historySearchState.isOpen {
+                    Color.clear
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            cancelHistorySearch()
+                        }
+
+                    HistorySearchPopoverView(
+                        query: Binding(
+                            get: { historySearchState.query },
+                            set: { updateHistorySearchQuery($0) }
+                        ),
+                        scope: historySearchState.scope,
+                        results: historySearchState.results,
+                        selectedIndex: historySearchState.selectedIndex,
+                        font: autocompleteFont,
+                        focusRequestID: historySearchFocusRequestID,
+                        onScopeChange: changeHistorySearchScope,
+                        onMoveUp: { historySearchState.moveUp() },
+                        onMoveDown: { historySearchState.moveDown() },
+                        onStepNext: { historySearchState.stepNext() },
+                        onAccept: acceptHistorySearchResult,
+                        onAcceptSelected: acceptSelectedHistorySearchResult,
+                        onCancel: cancelHistorySearch
+                    )
+                    .padding(.leading, TerminalConfigAdapter.windowPaddingX)
+                    .padding(.trailing, TerminalConfigAdapter.windowPaddingX)
                     .padding(.bottom, 6)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .transition(.opacity)
@@ -253,6 +289,7 @@ struct TerminalLeafView: View {
                 hoveredLinkPreview = nil
                 clearHoveredBlockImmediately()
                 dismissAutocomplete(reset: true)
+                dismissHistorySearchSilently()
                 if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
                     teardownSearchSession()
                 }
@@ -265,6 +302,7 @@ struct TerminalLeafView: View {
                 }
                 clearHoveredBlockImmediately()
                 dismissAutocomplete(reset: true)
+                dismissHistorySearchSilently()
             } else if isActive {
                 syncFocus()
             }
@@ -289,6 +327,7 @@ struct TerminalLeafView: View {
             interactionController.setDockedInputActive(visible, on: state)
             if !visible {
                 dismissAutocomplete(reset: true)
+                dismissHistorySearchSilently()
             }
             if isActive {
                 syncInputBridge()
@@ -297,8 +336,14 @@ struct TerminalLeafView: View {
             }
         }
         .onChange(of: executionVisibility.isBarHidden) { _, hidden in
-            interactionController.setBlockHoverSuppressed(hidden)
+            interactionController.setBlockHoverSuppressed(hidden || historySearchState.isOpen)
             if hidden {
+                clearHoveredBlockImmediately()
+            }
+        }
+        .onChange(of: historySearchState.isOpen) { _, open in
+            interactionController.setBlockHoverSuppressed(executionVisibility.isBarHidden || open)
+            if open {
                 clearHoveredBlockImmediately()
             }
         }
@@ -426,6 +471,9 @@ struct TerminalLeafView: View {
             bootRevealTask?.cancel()
             bootSafetyTask?.cancel()
             autocompleteTask?.cancel()
+            historySearchTask?.cancel()
+            historySearchTask = nil
+            historySearchState.close()
             scrollbackSaveTask?.cancel()
             if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
                 teardownSearchSession()
@@ -439,7 +487,9 @@ struct TerminalLeafView: View {
     private var terminalOverlays: some View {
         ZStack(alignment: .topTrailing) {
             // Block-anchored floating 3-icon clipboard pill
-            if let target = hoveredBlockTarget, !executionVisibility.isBarHidden, !isOverlayActive {
+            if let target = hoveredBlockTarget, !executionVisibility.isBarHidden, !isOverlayActive,
+                !historySearchState.isOpen
+            {
                 BlockCopyPill(
                     block: target.block,
                     onCopy: { mode in performBlockCopy(block: target.block, mode: mode) },
@@ -673,6 +723,7 @@ struct TerminalLeafView: View {
             return commandHistory.navigateDown()
         }
         inputBridge.onResetHistoryNavigation = { commandHistory.resetNavigation() }
+        inputBridge.onOpenHistorySearch = openHistorySearch
     }
 
     private func focusInputBarImmediately() {
@@ -688,7 +739,7 @@ struct TerminalLeafView: View {
     }
 
     private func syncFocus() {
-        guard isActive && !isOverlayActive else {
+        guard isActive && !isOverlayActive && !historySearchState.isOpen else {
             if isActive {
                 inputBridge.isFocused = false
             }
@@ -701,11 +752,13 @@ struct TerminalLeafView: View {
             isBarVisible: shouldShowInputBar
         ) {
             DispatchQueue.main.async {
-                if TerminalInputBarPolicy.shouldFocusBar(
-                    isActive: isActive,
-                    isOverlayActive: isOverlayActive,
-                    isBarVisible: shouldShowInputBar
-                ) {
+                if !historySearchState.isOpen,
+                    TerminalInputBarPolicy.shouldFocusBar(
+                        isActive: isActive,
+                        isOverlayActive: isOverlayActive,
+                        isBarVisible: shouldShowInputBar
+                    )
+                {
                     inputBridge.isFocused = true
                     inputBridge.focusProxy.focusImmediately()
                 }
@@ -719,6 +772,9 @@ struct TerminalLeafView: View {
     // MARK: - Autocomplete
 
     private func handleDraftChange(_ newDraft: String) {
+        if historySearchState.isOpen {
+            return
+        }
         if newDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             || newDraft.contains("\n")
         {
@@ -747,6 +803,7 @@ struct TerminalLeafView: View {
         guard isActive,
             shouldShowInputBar,
             !isOverlayActive,
+            !historySearchState.isOpen,
             !state.isMouseCaptured,
             !commandHistory.isNavigating,
             !draft.contains("\n"),
@@ -856,6 +913,146 @@ struct TerminalLeafView: View {
             autocompleteState.reset()
         } else {
             autocompleteState.dismiss(forDraft: inputDraft)
+        }
+    }
+
+    // MARK: - Reverse Fuzzy History Search (⌃R)
+
+    private func openHistorySearch() {
+        guard isActive, shouldShowInputBar, !isOverlayActive else { return }
+        if historySearchState.isOpen {
+            historySearchState.stepNext()
+            return
+        }
+        dismissAutocomplete(reset: true)
+        clearHoveredBlockImmediately()
+        inputBridge.isFocused = false
+        historySearchState.open(currentDraft: inputDraft)
+        historySearchFocusRequestID = UUID()
+        scheduleHistorySearchQuery(debounceMilliseconds: 0)
+    }
+
+    private func updateHistorySearchQuery(_ rawQuery: String) {
+        let previous = historySearchState.query
+        historySearchState.updateQuery(rawQuery)
+        guard historySearchState.query != previous else { return }
+        scheduleHistorySearchQuery(debounceMilliseconds: 25)
+    }
+
+    private func changeHistorySearchScope(_ newScope: HistorySearchScope) {
+        historySearchState.setScope(newScope)
+        historySearchFocusRequestID = UUID()
+        scheduleHistorySearchQuery(debounceMilliseconds: 0)
+    }
+
+    private func scheduleHistorySearchQuery(debounceMilliseconds: Int) {
+        historySearchTask?.cancel()
+        historySearchTask = nil
+
+        guard historySearchState.isOpen, isActive, shouldShowInputBar, !isOverlayActive else {
+            return
+        }
+
+        let snapshotQuery = historySearchState.query
+        let snapshotScope = historySearchState.scope
+        let sessionEntries = commandHistory.entries
+        let store = sessionStore
+        let wsID = workspaceID
+
+        historySearchTask = Task {
+            if debounceMilliseconds > 0 {
+                try? await Task.sleep(for: .milliseconds(debounceMilliseconds))
+            }
+            guard !Task.isCancelled else { return }
+
+            let sqlHistory = await store.allCommandHistoryFrequencies(
+                activeWorkspaceID: wsID,
+                limit: 500
+            )
+            guard !Task.isCancelled else { return }
+
+            let results = await CompletionEngine.shared.searchHistory(
+                query: snapshotQuery,
+                scope: snapshotScope,
+                sessionHistory: sessionEntries,
+                sqlHistory: sqlHistory,
+                limit: 50
+            )
+
+            guard !Task.isCancelled,
+                historySearchState.isOpen,
+                historySearchState.query == snapshotQuery,
+                historySearchState.scope == snapshotScope,
+                isActive,
+                shouldShowInputBar,
+                !isOverlayActive
+            else {
+                return
+            }
+
+            historySearchState.applyResults(results)
+        }
+    }
+
+    private func acceptHistorySearchResult(_ result: HistorySearchResult) {
+        historySearchTask?.cancel()
+        historySearchTask = nil
+        historySearchState.close()
+        commandHistory.resetNavigation()
+        autocompleteState.dismiss(forDraft: result.command)
+        inputDraft = result.command
+        if isActive && inputBridge.activeTabID == tab.id {
+            inputBridge.draft = result.command
+            inputBridge.isFocused = true
+        }
+        DispatchQueue.main.async {
+            if isActive && shouldShowInputBar && !isOverlayActive && !historySearchState.isOpen {
+                inputBridge.focusProxy.focusAtEnd()
+            }
+        }
+    }
+
+    private func acceptSelectedHistorySearchResult() {
+        if let selected = historySearchState.selectedResult {
+            acceptHistorySearchResult(selected)
+        } else {
+            cancelHistorySearch()
+        }
+    }
+
+    private func cancelHistorySearch() {
+        let restored = historySearchState.savedDraft
+        historySearchTask?.cancel()
+        historySearchTask = nil
+        historySearchState.close()
+        autocompleteState.dismiss(forDraft: restored)
+        if inputDraft != restored {
+            inputDraft = restored
+        }
+        if isActive && inputBridge.activeTabID == tab.id {
+            if inputBridge.draft != restored {
+                inputBridge.draft = restored
+            }
+            inputBridge.isFocused = true
+        }
+        DispatchQueue.main.async {
+            if isActive && shouldShowInputBar && !isOverlayActive && !historySearchState.isOpen {
+                inputBridge.focusProxy.focusAtEnd()
+            }
+        }
+    }
+
+    private func dismissHistorySearchSilently() {
+        guard historySearchState.isOpen else { return }
+        let restored = historySearchState.savedDraft
+        historySearchTask?.cancel()
+        historySearchTask = nil
+        historySearchState.close()
+        if inputDraft != restored {
+            inputDraft = restored
+        }
+        if isActive && inputBridge.activeTabID == tab.id && inputBridge.draft != restored {
+            inputBridge.draft = restored
         }
     }
 
