@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-15
+
+### Added
+
+- **notifications:** add native macOS background alerts and settings
+- **terminal:** add native scrollback search overlay and shortcuts
+
+### Fixed
+
+- **workspaces:** align unstaged changes popover header baseline
+
 ## [1.0.9] - 2026-12-14
 
 ### Changed
