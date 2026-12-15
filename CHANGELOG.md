@@ -7,6 +7,23 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-15
+
+### Added
+
+- **app:** add Cmd+N multi-window support with isolated secondary sessions
+- **settings:** restyle settings window with monochrome controls and seamless titlebar
+- **terminal:** add Ctrl+R reverse fuzzy command history search
+
+### Fixed
+
+- **terminal:** preserve caret on history scope toggle and guard focus handoff
+- **settings:** use theme palette canvas color and clear focus on reopen
+- **app:** bind workspace picker sheet, cross-window alerts, and config reload broadcast
+- **workspaces:** center unstaged changes popover header controls
+- **terminal:** match history search scope switcher to flat tab pill style
+- **terminal:** polish history search scope toggle, column alignment, and count display
+
 ## [1.1.0] - 2026-12-15
 
 ### Added
