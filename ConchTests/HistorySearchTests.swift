@@ -308,4 +308,14 @@ struct HistorySearchTests {
             )
         )
     }
+
+    @Test func historySearchFocusRequestDistinguishesOpenAndScopeToggle() {
+        let onOpen = HistorySearchFocusRequest(selectAll: true)
+        let onScopeToggle = HistorySearchFocusRequest(selectAll: false)
+
+        #expect(onOpen.selectAll == true)
+        #expect(onScopeToggle.selectAll == false)
+        #expect(onOpen.id != onScopeToggle.id)
+        #expect(onOpen != onScopeToggle)
+    }
 }

@@ -92,6 +92,18 @@ nonisolated struct HistorySearchState: Equatable, Sendable {
     }
 }
 
+/// Focus request token for `HistorySearchPopoverView` distinguishing initial open (select all)
+/// from in-place scope toggles (preserve query and place caret at end).
+nonisolated struct HistorySearchFocusRequest: Equatable, Sendable {
+    let id: UUID
+    let selectAll: Bool
+
+    init(id: UUID = UUID(), selectAll: Bool) {
+        self.id = id
+        self.selectAll = selectAll
+    }
+}
+
 /// Upward-anchored calm monochrome reverse fuzzy history search popover rendered
 /// directly above `TerminalInputBar` with zero PTY reflow (`SIGWINCH`).
 @MainActor
@@ -101,7 +113,7 @@ struct HistorySearchPopoverView: View {
     let results: [HistorySearchResult]
     let selectedIndex: Int
     let font: Font
-    let focusRequestID: UUID
+    let focusRequest: HistorySearchFocusRequest
     let onScopeChange: (HistorySearchScope) -> Void
     let onMoveUp: () -> Void
     let onMoveDown: () -> Void
@@ -187,7 +199,7 @@ struct HistorySearchPopoverView: View {
                 placeholder: "Search history…",
                 textColor: NSColor(palette.textPrimary),
                 placeholderColor: NSColor(palette.textMuted),
-                focusRequestID: focusRequestID,
+                focusRequest: focusRequest,
                 onMoveUp: onMoveUp,
                 onMoveDown: onMoveDown,
                 onStepNext: onStepNext,
@@ -324,7 +336,7 @@ private struct HistorySearchTextField: NSViewRepresentable {
     let placeholder: String
     let textColor: NSColor
     let placeholderColor: NSColor
-    let focusRequestID: UUID
+    let focusRequest: HistorySearchFocusRequest
     let onMoveUp: () -> Void
     let onMoveDown: () -> Void
     let onStepNext: () -> Void
@@ -354,40 +366,49 @@ private struct HistorySearchTextField: NSViewRepresentable {
         field.onCancel = { [weak coordinator = context.coordinator] in
             coordinator?.parent.onCancel()
         }
-        applyAppearance(to: field)
+        applyAppearance(to: field, coordinator: context.coordinator)
         field.stringValue = text
-        context.coordinator.lastFocusRequestID = focusRequestID
-        scheduleFocusAndSelect(field)
+        context.coordinator.lastFocusRequestID = focusRequest.id
+        scheduleFocus(field, selectAll: focusRequest.selectAll)
         return field
     }
 
     func updateNSView(_ field: HistorySearchNSField, context: Context) {
         context.coordinator.parent = self
-        applyAppearance(to: field)
+        applyAppearance(to: field, coordinator: context.coordinator)
 
         if field.stringValue != text {
             field.stringValue = text
         }
 
-        if context.coordinator.lastFocusRequestID != focusRequestID {
-            context.coordinator.lastFocusRequestID = focusRequestID
-            scheduleFocusAndSelect(field)
+        if context.coordinator.lastFocusRequestID != focusRequest.id {
+            context.coordinator.lastFocusRequestID = focusRequest.id
+            scheduleFocus(field, selectAll: focusRequest.selectAll)
         }
     }
 
-    private func applyAppearance(to field: NSTextField) {
-        field.textColor = textColor
-        let attributes: [NSAttributedString.Key: Any] = [
-            .foregroundColor: placeholderColor,
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-        ]
-        field.placeholderAttributedString = NSAttributedString(
-            string: placeholder,
-            attributes: attributes
-        )
+    private func applyAppearance(to field: NSTextField, coordinator: Coordinator) {
+        if coordinator.lastTextColor != textColor {
+            coordinator.lastTextColor = textColor
+            field.textColor = textColor
+        }
+        if coordinator.lastPlaceholderColor != placeholderColor
+            || coordinator.lastPlaceholder != placeholder
+        {
+            coordinator.lastPlaceholderColor = placeholderColor
+            coordinator.lastPlaceholder = placeholder
+            let attributes: [NSAttributedString.Key: Any] = [
+                .foregroundColor: placeholderColor,
+                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+            ]
+            field.placeholderAttributedString = NSAttributedString(
+                string: placeholder,
+                attributes: attributes
+            )
+        }
     }
 
-    private func scheduleFocusAndSelect(_ field: NSTextField) {
+    private func scheduleFocus(_ field: NSTextField, selectAll: Bool) {
         DispatchQueue.main.async { [weak field] in
             guard let field,
                 let window = field.window,
@@ -399,7 +420,12 @@ private struct HistorySearchTextField: NSViewRepresentable {
                 return
             }
             window.makeFirstResponder(field)
-            field.selectText(nil)
+            if selectAll {
+                field.selectText(nil)
+            } else if let editor = field.currentEditor() {
+                let length = (field.stringValue as NSString).length
+                editor.selectedRange = NSRange(location: length, length: 0)
+            }
             if let editor = field.currentEditor() as? NSTextView {
                 Self.configureFieldEditor(editor, insertionColor: field.textColor)
             }
@@ -431,6 +457,9 @@ private struct HistorySearchTextField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: HistorySearchTextField
         var lastFocusRequestID: UUID?
+        var lastTextColor: NSColor?
+        var lastPlaceholderColor: NSColor?
+        var lastPlaceholder: String?
 
         init(parent: HistorySearchTextField) {
             self.parent = parent

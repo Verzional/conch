@@ -42,7 +42,7 @@ struct TerminalLeafView: View {
     @State private var autocompleteTask: Task<Void, Never>?
     @State private var historySearchState = HistorySearchState()
     @State private var historySearchTask: Task<Void, Never>?
-    @State private var historySearchFocusRequestID = UUID()
+    @State private var historySearchFocusRequest = HistorySearchFocusRequest(selectAll: true)
     @State private var scrollbackSaveTask: Task<Void, Never>?
     @State private var searchState = TerminalSearchState()
     @State private var searchDebounceTask: Task<Void, Never>?
@@ -216,7 +216,7 @@ struct TerminalLeafView: View {
                         results: historySearchState.results,
                         selectedIndex: historySearchState.selectedIndex,
                         font: autocompleteFont,
-                        focusRequestID: historySearchFocusRequestID,
+                        focusRequest: historySearchFocusRequest,
                         onScopeChange: changeHistorySearchScope,
                         onMoveUp: { historySearchState.moveUp() },
                         onMoveDown: { historySearchState.moveDown() },
@@ -393,7 +393,7 @@ struct TerminalLeafView: View {
                 TerminalNotificationPolicy.shouldDeliver(
                     notificationsEnabled: config.notificationsEnabled,
                     isAppActive: NSApp.isActive,
-                    isTabActive: isActive
+                    isTabActive: isFrontmostTab
                 )
             {
                 let payload = TerminalNotificationPolicy.makeCommandCompletionPayload(
@@ -413,7 +413,7 @@ struct TerminalLeafView: View {
                 TerminalNotificationPolicy.shouldDeliver(
                     notificationsEnabled: config.notificationsEnabled,
                     isAppActive: NSApp.isActive,
-                    isTabActive: isActive
+                    isTabActive: isFrontmostTab
                 )
             else {
                 return
@@ -432,7 +432,7 @@ struct TerminalLeafView: View {
                 TerminalNotificationPolicy.shouldDeliver(
                     notificationsEnabled: config.notificationsEnabled,
                     isAppActive: NSApp.isActive,
-                    isTabActive: isActive
+                    isTabActive: isFrontmostTab
                 )
             else {
                 return
@@ -733,14 +733,22 @@ struct TerminalLeafView: View {
         inputBridge.onOpenHistorySearch = openHistorySearch
     }
 
+    private var isFrontmostTab: Bool {
+        isActive && (state.attachedPlatformView?.window?.isKeyWindow ?? true)
+    }
+
     private func focusInputBarImmediately() {
-        guard isActive, !isOverlayActive, shouldShowInputBar else { return }
+        guard isActive, !isOverlayActive, !historySearchState.isOpen, shouldShowInputBar else {
+            return
+        }
         inputBridge.isFocused = true
         inputBridge.focusProxy.focusImmediately()
     }
 
     private func redirectTypingToInputBar(_ event: NSEvent) {
-        guard isActive, !isOverlayActive, shouldShowInputBar else { return }
+        guard isActive, !isOverlayActive, !historySearchState.isOpen, shouldShowInputBar else {
+            return
+        }
         inputBridge.isFocused = true
         inputBridge.focusProxy.focusAndHandleKeyEvent(event)
     }
@@ -935,7 +943,7 @@ struct TerminalLeafView: View {
         clearHoveredBlockImmediately()
         inputBridge.isFocused = false
         historySearchState.open(currentDraft: inputDraft)
-        historySearchFocusRequestID = UUID()
+        historySearchFocusRequest = HistorySearchFocusRequest(selectAll: true)
         scheduleHistorySearchQuery(debounceMilliseconds: 0)
     }
 
@@ -948,7 +956,7 @@ struct TerminalLeafView: View {
 
     private func changeHistorySearchScope(_ newScope: HistorySearchScope) {
         historySearchState.setScope(newScope)
-        historySearchFocusRequestID = UUID()
+        historySearchFocusRequest = HistorySearchFocusRequest(selectAll: false)
         scheduleHistorySearchQuery(debounceMilliseconds: 0)
     }
 
