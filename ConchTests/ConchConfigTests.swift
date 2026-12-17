@@ -10,10 +10,29 @@ struct ConchConfigTests {
         #expect(config.fontSize == 13.0)
         #expect(config.theme == .ghosttyDark)
         #expect(config.defaultShell.isEmpty)
-        #expect(config.externalEditor == "code")
+        #expect(config.externalEditor == "")
         #expect(config.notificationsEnabled == true)
         #expect(config.notificationThresholdSeconds == 5)
         #expect(config.normalizedDefaultShell == nil)
+        #expect(config.dockedInputBar == true)
+    }
+
+    @Test func parsesSerializesAndRoundTripsDockedInputBar() {
+        #expect(ConchConfig.parse("docked_input_bar = false").dockedInputBar == false)
+        #expect(ConchConfig.parse("docked-input-bar = false").dockedInputBar == false)
+        #expect(ConchConfig.parse("docked_input_bar = true").dockedInputBar == true)
+        #expect(ConchConfig.parse("docked_input_bar = \"nope\"").dockedInputBar == true)
+        #expect(ConchConfig.parse("font_family = \"Menlo\"").dockedInputBar == true)
+
+        var classic = ConchConfig.default
+        classic.dockedInputBar = false
+        let classicTOML = classic.serializedTOML()
+        #expect(classicTOML.contains("docked_input_bar = false"))
+        #expect(ConchConfig.parse(classicTOML) == classic)
+
+        let dockedTOML = ConchConfig.default.serializedTOML()
+        #expect(dockedTOML.contains("docked_input_bar = true"))
+        #expect(ConchConfig.parse(dockedTOML) == .default)
     }
 
     @Test func parsesQuotedBareAndCommentedValues() {
@@ -191,6 +210,8 @@ struct ConchConfigTests {
         let state = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: true
         )
@@ -199,27 +220,78 @@ struct ConchConfigTests {
         #expect(FileManager.default.fileExists(atPath: configURL.path))
         let written = try String(contentsOf: configURL, encoding: .utf8)
         #expect(written.contains("[[presets.default.tabs]]"))
-        #expect(written.contains("name = \"Agent\""))
-        #expect(written.contains("name = \"Server\""))
         #expect(written.contains("name = \"Shell\""))
+        #expect(!written.split(separator: "\n").contains { $0 == "name = \"Agent\"" })
+        #expect(written.contains("# Example: add an AI agent"))
         #expect(ConchConfig.load(from: configURL) == .default)
     }
 
-    @Test func loadOrMaterializeCreatesMissingConfigWithDefaultPresets() throws {
+    @Test func builtInDefaultPresetIsNeutralShell() {
+        #expect(ConchConfig.builtInDefaultPreset == [TabRecipe(name: "Shell", kind: .shell, cmd: nil)])
+        #expect(ConchConfig.default.externalEditor == "")
+        #expect(ConchConfig.default.presets == ["default": ConchConfig.builtInDefaultPreset])
+    }
+
+    @Test func loadOrMaterializeFirstRunWithDetectedAgentCLIMaterializesAgentPreset() throws {
         let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-materialize-missing-\(UUID().uuidString)", isDirectory: true)
+            .appendingPathComponent("conch-materialize-agent-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: root) }
 
         let configURL = root.appendingPathComponent("nested/config.toml")
-        #expect(!FileManager.default.fileExists(atPath: configURL.path))
+        let loaded = ConchConfig.loadOrMaterialize(from: configURL) {
+            FirstRunDefaults(externalEditor: "cursor", detectedAgentCLI: "claude")
+        }
 
-        let loaded = ConchConfig.loadOrMaterialize(from: configURL)
+        let expectedPreset = [
+            TabRecipe(name: "Agent", kind: .agent, cmd: "claude"),
+            TabRecipe(name: "Shell", kind: .shell, cmd: nil),
+        ]
+        #expect(loaded.externalEditor == "cursor")
+        #expect(loaded.presets["default"] == expectedPreset)
+
+        let written = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(written.contains("external_editor = \"cursor\""))
+        #expect(written.contains("cmd = \"claude\""))
+        #expect(!written.contains("# Example:"))
+        #expect(ConchConfig.load(from: configURL) == loaded)
+    }
+
+    @Test func loadOrMaterializeFirstRunWithoutAgentCLIWritesNeutralPresetAndTemplate() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-materialize-none-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("nested/config.toml")
+        let loaded = ConchConfig.loadOrMaterialize(from: configURL) { .none }
         #expect(loaded == .default)
-        #expect(FileManager.default.fileExists(atPath: configURL.path))
 
         let written = try String(contentsOf: configURL, encoding: .utf8)
         #expect(written.contains("[[presets.default.tabs]]"))
-        #expect(ConchConfig.load(from: configURL) == .default)
+        #expect(written.contains("# Example: add an AI agent or dev server tab to `conch spawn`:"))
+        #expect(written.contains("# [[presets.default.tabs]]"))
+        #expect(written.contains("# cmd = \"claude\""))
+        #expect(written.contains("# cmd = \"npm run dev\""))
+        #expect(ConchConfig.load(from: configURL) == loaded)
+        #expect(ConchConfig.load(from: configURL).presets["default"] == ConchConfig.builtInDefaultPreset)
+    }
+
+    @Test func loadOrMaterializeSkipsDetectionWhenConfigAlreadyExists() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-materialize-skip-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        try "font_family = \"Menlo\"\n".write(to: configURL, atomically: true, encoding: .utf8)
+
+        var probed = false
+        let loaded = ConchConfig.loadOrMaterialize(from: configURL) {
+            probed = true
+            return FirstRunDefaults(externalEditor: "cursor", detectedAgentCLI: "claude")
+        }
+        #expect(!probed)
+        #expect(loaded.externalEditor == "")
+        #expect(loaded.presets["default"] == ConchConfig.builtInDefaultPreset)
     }
 
     @Test func loadOrMaterializeBackfillsLegacyConfigWhilePreservingUserKeys() throws {

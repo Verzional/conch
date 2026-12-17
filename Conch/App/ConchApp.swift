@@ -241,6 +241,18 @@ private struct ConchCommands: Commands {
 
             Divider()
 
+            Menu("Spawn Preset") {
+                let presetNames = activeAppState?.config.orderedPresetNames ?? []
+                ForEach(presetNames.isEmpty ? ["default"] : presetNames, id: \.self) { name in
+                    Button(name == "default" ? "Default" : name) {
+                        activeAppState?.spawnPresetFromMenu(named: name)
+                    }
+                }
+            }
+            .disabled(activeAppState?.activeWorkspace == nil)
+
+            Divider()
+
             ForEach(1...9, id: \.self) { index in
                 Button("Select Tab \(index)") {
                     activeAppState?.selectTabInActiveWorkspace(at: index)

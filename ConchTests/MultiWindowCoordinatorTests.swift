@@ -73,6 +73,8 @@ struct MultiWindowCoordinatorTests {
         let coordinator = AppWindowCoordinator(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             startWatchingWorkspaces: false
         )
@@ -128,6 +130,8 @@ struct MultiWindowCoordinatorTests {
         let coordinator = AppWindowCoordinator(
             userDefaults: makeIsolatedDefaults(),
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             startWatchingWorkspaces: false
         )
@@ -175,6 +179,8 @@ struct MultiWindowCoordinatorTests {
         let coordinator = AppWindowCoordinator(
             userDefaults: makeIsolatedDefaults(),
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             startWatchingWorkspaces: false
         )
@@ -231,6 +237,8 @@ struct MultiWindowCoordinatorTests {
         let coordinator = AppWindowCoordinator(
             userDefaults: makeIsolatedDefaults(),
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             startWatchingWorkspaces: false
         )
@@ -333,6 +341,8 @@ struct MultiWindowCoordinatorTests {
         let coordinator = AppWindowCoordinator(
             userDefaults: makeIsolatedDefaults(),
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             startWatchingWorkspaces: false
         )
@@ -366,6 +376,8 @@ struct MultiWindowCoordinatorTests {
         let coordinator = AppWindowCoordinator(
             userDefaults: makeIsolatedDefaults(),
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             startWatchingWorkspaces: false
         )
@@ -410,6 +422,8 @@ struct MultiWindowCoordinatorTests {
         let coordinator = AppWindowCoordinator(
             userDefaults: makeIsolatedDefaults(),
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             startWatchingWorkspaces: false
         )
@@ -447,6 +461,8 @@ struct MultiWindowCoordinatorTests {
         let coordinator = AppWindowCoordinator(
             userDefaults: makeIsolatedDefaults(),
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             startWatchingWorkspaces: false
         )

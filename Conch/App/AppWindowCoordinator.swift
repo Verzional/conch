@@ -66,6 +66,7 @@ final class AppWindowCoordinator {
     @ObservationIgnored let notificationCoordinator: NotificationCoordinator
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let configURL: URL
+    @ObservationIgnored private let dockedModeFileURL: URL?
     @ObservationIgnored private let startWatchingWorkspaces: Bool
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
     @ObservationIgnored private var sessions: [UUID: WindowSession] = [:]
@@ -83,6 +84,8 @@ final class AppWindowCoordinator {
     init(
         userDefaults: UserDefaults = .standard,
         configURL: URL = ConchConfig.defaultURL,
+        detectFirstRun: () -> FirstRunDefaults = { FirstRunDefaults.detect() },
+        dockedModeFileURL: URL? = ConchShellIntegration.defaultDockedModeFileURL(),
         databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL,
         startWatchingWorkspaces: Bool = true,
         notificationCoordinator: NotificationCoordinator = NotificationCoordinator()
@@ -90,7 +93,10 @@ final class AppWindowCoordinator {
         self.userDefaults = userDefaults
         self.configURL = configURL
         self.sessionStore = SQLiteSessionStore(databaseURL: databaseURL)
-        self.config = ConchConfig.loadOrMaterialize(from: configURL)
+        self.dockedModeFileURL = dockedModeFileURL
+        let loaded = ConchConfig.loadOrMaterialize(from: configURL, detectFirstRun: detectFirstRun)
+        Self.syncDockedMode(loaded, url: dockedModeFileURL)
+        self.config = loaded
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.notificationCoordinator = notificationCoordinator
 
@@ -117,9 +123,11 @@ final class AppWindowCoordinator {
                 ?? FileManager.default.homeDirectoryForCurrentUser
         }
 
+        // The coordinator owns the shared mode file; window states must not write it.
         let appState = AppState(
             userDefaults: userDefaults,
             configURL: configURL,
+            dockedModeFileURL: nil,
             databaseURL: sessionStore.databaseURL,
             loadPersistedWorkspaces: isPrimary,
             startWatchingWorkspaces: startWatchingWorkspaces,
@@ -190,6 +198,7 @@ final class AppWindowCoordinator {
             newConfig.notificationThresholdSeconds
         )
         guard sanitized != config else { return }
+        Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
 
         for session in sessions.values {
@@ -213,11 +222,19 @@ final class AppWindowCoordinator {
             reloadedConfig.notificationThresholdSeconds
         )
         guard sanitized != config else { return }
+        Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
 
         for session in sessions.values {
             session.appState.applySharedConfig(sanitized)
         }
+    }
+
+    /// Writes the shared live mode file before SwiftUI observes the new config so every
+    /// running zsh `precmd` already sees the new docked/classic mode.
+    private static func syncDockedMode(_ config: ConchConfig, url: URL?) {
+        guard let url else { return }
+        ConchShellIntegration.syncDockedModeFile(enabled: config.dockedInputBar, url: url)
     }
 
     func handleWindowWillClose(windowID: UUID) {

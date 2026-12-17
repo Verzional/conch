@@ -6,6 +6,8 @@
 # - Keeps the initial/post-clear cursor anchored to the bottom row across launch resizes (TRAPWINCH)
 # - Suppresses duplicate idle prompt without clearing or shifting command output
 # - Replaces only the echoed command line(s) in preexec with a monochrome `❯ <command>` header
+# - Live docked/classic switching: every hook re-reads `$CONCH_DOCKED_MODE_FILE` (zero-fork) so
+#   toggling Settings → Docked Input Bar restores/suppresses the user's real prompt on next precmd
 
 (( ${+_conch_integration_loaded} )) && return
 typeset -g _conch_integration_loaded=1
@@ -29,11 +31,28 @@ typeset -g _CONCH_AT_INITIAL_ANCHOR=0
 typeset -g _CONCH_RAN_INITIAL_COMMAND=0
 typeset -g _conch_fallback_command_ran=0
 typeset -g PROMPT_EOL_MARK=""
+typeset -g _conch_sentinel_prompt=$'%{\e]133;B\a%}'
+typeset -g _conch_saved_prompt="${PROMPT-}"
+typeset -g _conch_saved_rprompt="${RPROMPT-}"
+typeset -g _conch_saved_prompt2="${PROMPT2-}"
+
+# Returns success while Conch's docked input bar owns input. Reads one line from the shared
+# live mode file with builtin `read` (no fork); falls back to the launch-time `CONCH_DOCKED_INPUT`.
+_conch_is_docked() {
+  local _conch_mode=
+  if [[ -n "${CONCH_DOCKED_MODE_FILE:-}" && -r "$CONCH_DOCKED_MODE_FILE" ]]; then
+    IFS= builtin read -r _conch_mode < "$CONCH_DOCKED_MODE_FILE" 2>/dev/null
+  fi
+  [[ -n "$_conch_mode" ]] || _conch_mode="${CONCH_DOCKED_INPUT:-1}"
+  [[ "$_conch_mode" != "0" ]]
+}
 
 clear() {
   command clear "$@"
-  _CONCH_AT_INITIAL_ANCHOR=1
-  builtin printf '\e[999;1H'
+  if _conch_is_docked; then
+    _CONCH_AT_INITIAL_ANCHOR=1
+    builtin printf '\e[999;1H'
+  fi
 }
 
 # Chain any existing TRAPWINCH so launch-time / fullscreen resizes keep an empty
@@ -46,7 +65,7 @@ TRAPWINCH() {
   if (( $+functions[_conch_orig_trapwinch] )); then
     _conch_orig_trapwinch "$@"
   fi
-  if (( _CONCH_AT_INITIAL_ANCHOR )); then
+  if (( _CONCH_AT_INITIAL_ANCHOR )) && _conch_is_docked; then
     builtin printf '\e[999;1H'
   fi
 }
@@ -72,18 +91,47 @@ _conch_precmd() {
     precmd_functions=(${precmd_functions:#_conch_precmd} _conch_precmd)
   fi
 
-  PROMPT=$'%{\e]133;B\a%}'
-  PS1="$PROMPT"
-  RPROMPT=""
-  RPS1=""
-  PROMPT2=""
-  PS2=""
+  local _conch_is_initial=0
+  local _conch_docked=1
+  _conch_is_docked || _conch_docked=0
 
-  # Wipe any startup output, anchor to the bottom row, and hide the idle cursor BEFORE
+  if (( ! _conch_docked )); then
+    # Classic mode: restore the user's real prompt unless a dynamic theme (Starship, p10k)
+    # already refreshed `PROMPT` earlier in this precmd, keep the cursor visible, and never wipe.
+    if [[ "$PROMPT" == "$_conch_sentinel_prompt" ]]; then
+      PROMPT="$_conch_saved_prompt"
+      PS1="$PROMPT"
+      RPROMPT="$_conch_saved_rprompt"
+      RPS1="$RPROMPT"
+      PROMPT2="$_conch_saved_prompt2"
+      PS2="$PROMPT2"
+    fi
+    _CONCH_AT_INITIAL_ANCHOR=0
+    if (( ! _conch_did_initial_anchor )); then
+      _conch_did_initial_anchor=1
+      _conch_is_initial=1
+    fi
+    builtin printf '\e[?25h'
+  else
+    if [[ "$PROMPT" != "$_conch_sentinel_prompt" ]]; then
+      _conch_saved_prompt="$PROMPT"
+      _conch_saved_rprompt="$RPROMPT"
+      _conch_saved_prompt2="$PROMPT2"
+    fi
+    PROMPT="$_conch_sentinel_prompt"
+    PS1="$PROMPT"
+    RPROMPT=""
+    RPS1=""
+    PROMPT2=""
+    PS2=""
+  fi
+
+  # Docked: wipe any startup output, anchor to the bottom row, and hide the idle cursor BEFORE
   # emitting the initial post-wipe OSC 7 readiness signal. When a one-shot preset command
   # just ran (`_CONCH_RAN_INITIAL_COMMAND == 1`), preserve its exit/error output above the dock.
-  local _conch_is_initial=0
-  if (( ! _conch_did_initial_anchor )); then
+  if (( ! _conch_docked )); then
+    : # Classic mode was fully handled above (no wipe, visible cursor).
+  elif (( ! _conch_did_initial_anchor )); then
     _conch_did_initial_anchor=1
     _conch_is_initial=1
     if (( _CONCH_RAN_INITIAL_COMMAND )); then
@@ -115,6 +163,17 @@ _conch_precmd() {
 
 _conch_preexec() {
   local _conch_cmd="$1"
+
+  # Classic mode: leave the native terminal echo untouched.
+  if ! _conch_is_docked; then
+    _CONCH_AT_INITIAL_ANCHOR=0
+    if (( ! ${+_ghostty_integration_loaded} )); then
+      _conch_fallback_command_ran=1
+      builtin print -n -- $'\e]133;C\a'
+    fi
+    return
+  fi
+
   local _conch_cols=${COLUMNS:-80}
   (( _conch_cols < 1 )) && _conch_cols=80
 
@@ -169,7 +228,11 @@ if (( ! ${+CONCH_INITIAL_COMMAND} || ${#CONCH_INITIAL_COMMAND} == 0 )) \
   _CONCH_AT_INITIAL_ANCHOR=0
   builtin printf '\e[2J\e[3J\e[999;1H'
   command cat -- "$CONCH_RESTORE_SCROLLBACK_FILE"
-  builtin printf '\e[0m\n\e[?25l'
+  if _conch_is_docked; then
+    builtin printf '\e[0m\n\e[?25l'
+  else
+    builtin printf '\e[0m\n\e[?25h'
+  fi
   command rm -f -- "$CONCH_RESTORE_SCROLLBACK_FILE" 2>/dev/null
   unset CONCH_RESTORE_SCROLLBACK_FILE
 fi

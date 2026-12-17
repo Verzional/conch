@@ -353,6 +353,8 @@ struct WorkspaceWatcherTests {
         let appState = AppState(
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             loadPersistedWorkspaces: false,
             startWatchingWorkspaces: false
@@ -427,6 +429,8 @@ struct WorkspaceWatcherTests {
         let appState = AppState(
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             loadPersistedWorkspaces: false,
             startWatchingWorkspaces: false
@@ -541,6 +545,8 @@ struct WorkspaceWatcherTests {
         let appState = AppState(
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             loadPersistedWorkspaces: false,
             startWatchingWorkspaces: true

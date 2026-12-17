@@ -37,6 +37,64 @@ struct TerminalConfigAdapterTests {
         #expect(abs(ghostty.blue - 22.0 / 255.0) < 0.0001)
     }
 
+    @Test func dockedModeFileSyncWritesAtomicFlagAndEnvironmentExportsMode() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent("conch-docked-mode-\(UUID().uuidString)", isDirectory: true)
+        defer { try? fm.removeItem(at: root) }
+        let modeURL = root.appendingPathComponent("nested/docked-mode")
+
+        ConchShellIntegration.syncDockedModeFile(enabled: true, url: modeURL)
+        #expect(try String(contentsOf: modeURL, encoding: .utf8) == "1\n")
+        ConchShellIntegration.syncDockedModeFile(enabled: false, url: modeURL)
+        #expect(try String(contentsOf: modeURL, encoding: .utf8) == "0\n")
+
+        let defaultURL = ConchShellIntegration.defaultDockedModeFileURL()
+        #expect(defaultURL.lastPathComponent == "docked-mode")
+        #expect(defaultURL.path.hasSuffix("com.Verzional.Conch/shell-integration/docked-mode"))
+
+        let staged = URL(fileURLWithPath: "/tmp/conch-zsh", isDirectory: true)
+        let classicEnv = ConchShellIntegration.environmentVariables(
+            tabKind: .shell,
+            initialCommand: nil,
+            defaultShell: "/bin/zsh",
+            dockedInputBar: false,
+            dockedModeFilePath: modeURL.path,
+            userEnvironment: ["SHELL": "/bin/zsh"],
+            stagedDirectoryURL: staged
+        )
+        #expect(classicEnv["CONCH_DOCKED_INPUT"] == "0")
+        #expect(classicEnv["CONCH_DOCKED_MODE_FILE"] == modeURL.path)
+
+        let dockedEnv = ConchShellIntegration.environmentVariables(
+            tabKind: .shell,
+            initialCommand: nil,
+            defaultShell: "/bin/zsh",
+            userEnvironment: ["SHELL": "/bin/zsh"],
+            stagedDirectoryURL: staged
+        )
+        #expect(dockedEnv["CONCH_DOCKED_INPUT"] == "1")
+        #expect(dockedEnv["CONCH_DOCKED_MODE_FILE"] == nil)
+    }
+
+    @Test func bootstrapperStartsClassicTabsWithTerminalOwnedInput() {
+        var config = ConchConfig.default
+        config.defaultShell = "/bin/zsh"
+        config.dockedInputBar = false
+
+        let tab = TerminalTab(name: "Shell", kind: .shell, initialCommand: nil)
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: tab,
+            workingDirectory: URL(fileURLWithPath: "/tmp", isDirectory: true),
+            config: config,
+            isActive: true
+        )
+        let view = tab.terminalState.makePlatformView?() as? ConchTerminalView
+        #expect(view?.isDockedInputActive == false)
+        #expect(tab.terminalState.configuration.envVars["CONCH_DOCKED_INPUT"] == "0")
+        #expect(tab.terminalState.configuration.envVars["CONCH_DOCKED_MODE_FILE"] != nil)
+    }
+
     @Test func bootstrapperConfiguresBeforeMountAndIsIdempotent() {
         let tab = TerminalTab(name: "Server", kind: .server, initialCommand: "pnpm dev")
         let firstDir = URL(fileURLWithPath: "/tmp/first", isDirectory: true)
@@ -131,6 +189,8 @@ struct TerminalConfigAdapterTests {
         let state = AppState(
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             loadPersistedWorkspaces: false
         )

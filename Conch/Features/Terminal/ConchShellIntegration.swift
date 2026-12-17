@@ -27,6 +27,8 @@ enum ConchShellIntegration {
         defaultShell: String?,
         ghosttyResourcesPath: String? = nil,
         restoredScrollbackFilePath: String? = nil,
+        dockedInputBar: Bool = true,
+        dockedModeFilePath: String? = ConchShellIntegration.defaultDockedModeFileURL().path,
         userEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) -> [String: String] {
         guard isZshShell(defaultShell: defaultShell, userEnvironment: userEnvironment) else {
@@ -43,6 +45,8 @@ enum ConchShellIntegration {
             defaultShell: defaultShell,
             ghosttyResourcesPath: ghosttyResourcesPath,
             restoredScrollbackFilePath: restoredScrollbackFilePath,
+            dockedInputBar: dockedInputBar,
+            dockedModeFilePath: dockedModeFilePath,
             userEnvironment: userEnvironment,
             stagedDirectoryURL: stagedDirectory
         )
@@ -55,6 +59,8 @@ enum ConchShellIntegration {
         defaultShell: String?,
         ghosttyResourcesPath: String? = nil,
         restoredScrollbackFilePath: String? = nil,
+        dockedInputBar: Bool = true,
+        dockedModeFilePath: String? = nil,
         userEnvironment: [String: String],
         stagedDirectoryURL: URL?
     ) -> [String: String] {
@@ -68,7 +74,15 @@ enum ConchShellIntegration {
         var env: [String: String] = [
             "ZDOTDIR": stagedDirectoryURL.path,
             "CONCH_SHELL_INTEGRATION_DIR": stagedDirectoryURL.path,
+            "CONCH_DOCKED_INPUT": dockedInputBar ? "1" : "0",
         ]
+
+        if let dockedModeFilePath = dockedModeFilePath?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !dockedModeFilePath.isEmpty
+        {
+            env["CONCH_DOCKED_MODE_FILE"] = dockedModeFilePath
+        }
 
         if let ghosttyResourcesPath = ghosttyResourcesPath?
             .trimmingCharacters(in: .whitespacesAndNewlines),
@@ -99,6 +113,34 @@ enum ConchShellIntegration {
         }
 
         return env
+    }
+
+    /// Shared live mode file read by every Conch zsh `precmd` (`1` = docked input bar, `0` = classic).
+    nonisolated static func defaultDockedModeFileURL(fileManager: FileManager = .default) -> URL {
+        fileManager.temporaryDirectory
+            .appendingPathComponent("com.Verzional.Conch", isDirectory: true)
+            .appendingPathComponent("shell-integration", isDirectory: true)
+            .appendingPathComponent("docked-mode", isDirectory: false)
+    }
+
+    /// Atomically writes the live docked/classic mode so running shells switch on their next `precmd`.
+    nonisolated static func syncDockedModeFile(
+        enabled: Bool,
+        url: URL? = nil,
+        fileManager: FileManager = .default
+    ) {
+        let target = url ?? defaultDockedModeFileURL(fileManager: fileManager)
+        let payload = Data((enabled ? "1\n" : "0\n").utf8)
+        if let existing = try? Data(contentsOf: target), existing == payload { return }
+        do {
+            try fileManager.createDirectory(
+                at: target.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
+            try payload.write(to: target, options: .atomic)
+        } catch {
+            // Shells fall back to `CONCH_DOCKED_INPUT` when the mode file is unavailable.
+        }
     }
 
     nonisolated static func defaultScrollbackRestoreDirectory(

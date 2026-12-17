@@ -99,6 +99,8 @@ final class AppState {
     @ObservationIgnored private let startWatchingWorkspaces: Bool
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let configURL: URL
+    /// Shared live docked-mode file; `nil` when an `AppWindowCoordinator` owns it (or in tests).
+    @ObservationIgnored private let dockedModeFileURL: URL?
     @ObservationIgnored private let onConfigChange: ((ConchConfig) -> Void)?
     @ObservationIgnored private let onExternalConfigReload: ((ConchConfig) -> Void)?
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
@@ -113,6 +115,8 @@ final class AppState {
     init(
         userDefaults: UserDefaults = .standard,
         configURL: URL = ConchConfig.defaultURL,
+        detectFirstRun: () -> FirstRunDefaults = { FirstRunDefaults.detect() },
+        dockedModeFileURL: URL? = ConchShellIntegration.defaultDockedModeFileURL(),
         databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL,
         loadPersistedWorkspaces: Bool = true,
         startWatchingWorkspaces: Bool = true,
@@ -127,7 +131,12 @@ final class AppState {
         self.configURL = configURL
         self.persistsSession = persistsSession
         self.sessionStore = sessionStore ?? SQLiteSessionStore(databaseURL: databaseURL)
-        self.config = initialConfig ?? ConchConfig.loadOrMaterialize(from: configURL)
+        self.dockedModeFileURL = dockedModeFileURL
+        let resolvedConfig =
+            initialConfig
+            ?? ConchConfig.loadOrMaterialize(from: configURL, detectFirstRun: detectFirstRun)
+        Self.syncDockedMode(resolvedConfig, url: dockedModeFileURL)
+        self.config = resolvedConfig
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.onConfigChange = onConfigChange
         self.onExternalConfigReload = onExternalConfigReload
@@ -234,7 +243,15 @@ final class AppState {
 
     func applySharedConfig(_ sanitized: ConchConfig) {
         guard sanitized != config else { return }
+        Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
+    }
+
+    /// Writes the shared live mode file before SwiftUI observes the new config so every
+    /// running zsh `precmd` already sees the new docked/classic mode.
+    private static func syncDockedMode(_ config: ConchConfig, url: URL?) {
+        guard let url else { return }
+        ConchShellIntegration.syncDockedModeFile(enabled: config.dockedInputBar, url: url)
     }
 
     func updateConfig(_ newConfig: ConchConfig) {
@@ -248,6 +265,7 @@ final class AppState {
         sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
             newConfig.notificationThresholdSeconds)
         guard sanitized != config else { return }
+        Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
 
         let url = configURL
@@ -363,6 +381,21 @@ final class AppState {
         return tab
     }
 
+    /// Menu-driven preset spawn (Classic-mode friendly): replaces the active tab only when it is an
+    /// untouched idle shell, otherwise appends so a running server or agent is never killed.
+    @discardableResult
+    func spawnPresetFromMenu(named presetName: String?) -> [TerminalTab] {
+        guard let workspace = activeWorkspace else { return [] }
+        let replaceable = workspace.activeTab.flatMap { tab in
+            Self.isUntouchedIdleShell(tab) ? tab.id : nil
+        }
+        return spawnPreset(named: presetName, in: workspace, replacingTabID: replaceable)
+    }
+
+    static func isUntouchedIdleShell(_ tab: TerminalTab) -> Bool {
+        tab.kind == .shell && !tab.hasUserCommandActivity && tab.initialCommand == nil
+    }
+
     /// Spawns a named global preset (or built-in `default` when `presetName` is `nil`)
     /// into `workspace`, replacing `replacingTabID` in place when provided (or appending otherwise),
     /// focuses the first spawned tab, and persists the updated tabs.
@@ -377,7 +410,7 @@ final class AppState {
             if let onExternalConfigReload {
                 onExternalConfigReload(latestConfig)
             } else {
-                config = latestConfig
+                applySharedConfig(latestConfig)
             }
         }
         guard let recipes = config.resolvedPreset(named: presetName), !recipes.isEmpty else {
@@ -465,7 +498,7 @@ final class AppState {
             if let onExternalConfigReload {
                 onExternalConfigReload(latestConfig)
             } else {
-                config = latestConfig
+                applySharedConfig(latestConfig)
             }
         }
         let resolvedIcon = config.resolvedTabIconSymbol(forTabName: trimmed)

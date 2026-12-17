@@ -94,12 +94,20 @@ struct SettingsView: View {
 
                 row("External Editor") {
                     MonochromeTextField(
-                        placeholder: "code",
+                        placeholder: "System default",
                         text: $editorDraft,
                         width: Self.controlWidth,
                         height: Self.rowHeight,
                         onCommit: commitDrafts
                     )
+                }
+
+                row("Docked Input Bar") {
+                    MonochromeToggle(
+                        label: "Docked Input Bar",
+                        isOn: dockedInputBarBinding
+                    )
+                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
                 }
             }
 
@@ -203,6 +211,17 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity)
         .frame(height: Self.rowHeight)
+    }
+
+    private var dockedInputBarBinding: Binding<Bool> {
+        Binding(
+            get: { coordinator.config.dockedInputBar },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.dockedInputBar = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
     }
 
     private var notificationsEnabledBinding: Binding<Bool> {

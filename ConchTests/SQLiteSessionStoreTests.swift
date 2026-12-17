@@ -198,6 +198,8 @@ struct SQLiteSessionStoreTests {
         let firstLaunch = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: true
         )
@@ -223,6 +225,8 @@ struct SQLiteSessionStoreTests {
         let secondLaunch = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: true
         )

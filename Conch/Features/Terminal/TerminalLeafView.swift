@@ -120,7 +120,16 @@ struct TerminalLeafView: View {
         TerminalInputBarPolicy.shouldShowBar(
             tabKind: tab.kind,
             isCommandHidden: executionVisibility.isBarHidden,
-            isMouseCaptured: state.isMouseCaptured
+            isMouseCaptured: state.isMouseCaptured,
+            isDockedInputEnabled: config.dockedInputBar
+        )
+    }
+
+    /// Whether this tab's shell runs Conch's zsh integration (and therefore reads the live mode file).
+    private var usesShellIntegration: Bool {
+        ConchShellIntegration.isZshShell(
+            defaultShell: config.normalizedDefaultShell,
+            userEnvironment: ProcessInfo.processInfo.environment
         )
     }
 
@@ -357,6 +366,9 @@ struct TerminalLeafView: View {
                 clearHoveredBlockImmediately()
                 dismissAutocomplete(reset: true)
             }
+        }
+        .onChange(of: config.dockedInputBar) { wasDocked, isDocked in
+            handleDockedInputBarToggle(wasDocked: wasDocked, isDocked: isDocked)
         }
         .onChange(of: config) { _, newConfig in
             interactionController.externalEditor = newConfig.externalEditor
@@ -751,6 +763,23 @@ struct TerminalLeafView: View {
         }
         inputBridge.isFocused = true
         inputBridge.focusProxy.focusAndHandleKeyEvent(event)
+    }
+
+    /// Live docked ↔ classic handoff. `shouldShowInputBar` flips on its own (hiding the persistent
+    /// bar via `inputBridge.isVisible` per LP-002 and handing focus/`⌃R` back to Ghostty).
+    /// Docked → Classic nudges idle zsh tabs with one Return so `_conch_precmd` immediately restores
+    /// the user's real prompt; Classic → Docked never injects input (a half-typed raw command must
+    /// not execute) and lets the next `precmd` resume suppression. Busy tabs stay untouched.
+    private func handleDockedInputBarToggle(wasDocked: Bool, isDocked: Bool) {
+        guard wasDocked, !isDocked else { return }
+        guard usesShellIntegration,
+            tab.hasCompletedInitialBoot,
+            !executionVisibility.isBarHidden,
+            !state.isMouseCaptured
+        else {
+            return
+        }
+        _ = state.sendKey(.enter)
     }
 
     private func syncFocus() {

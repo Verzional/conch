@@ -65,6 +65,44 @@ struct TerminalInputBarTests {
         }
     }
 
+    @Test func classicModeHidesBarAndReservesNoBottomHeight() {
+        for kind in [TerminalTab.Kind.shell, .agent, .server] {
+            #expect(
+                !TerminalInputBarPolicy.shouldShowBar(
+                    tabKind: kind,
+                    isCommandHidden: false,
+                    isMouseCaptured: false,
+                    isDockedInputEnabled: false
+                )
+            )
+            #expect(
+                TerminalInputBarPolicy.shouldShowBar(
+                    tabKind: kind,
+                    isCommandHidden: false,
+                    isMouseCaptured: false,
+                    isDockedInputEnabled: true
+                )
+            )
+        }
+
+        let classicVisible = TerminalInputBarPolicy.shouldShowBar(
+            tabKind: .shell,
+            isCommandHidden: false,
+            isMouseCaptured: false,
+            isDockedInputEnabled: false
+        )
+        for isActive in [true, false] {
+            #expect(
+                TerminalInputDockLayout.reservedBottomHeight(
+                    shouldShowInputBar: classicVisible,
+                    isActive: isActive,
+                    activeBarHeight: 96
+                ) == 0
+            )
+        }
+        #expect(TerminalInputBarPolicy.terminalAcceptsFirstResponder(isDockedInputActive: classicVisible))
+    }
+
     @Test func barFocusRespectsActiveOverlayAndVisibility() {
         #expect(
             TerminalInputBarPolicy.shouldFocusBar(

@@ -25,18 +25,17 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     static let `default` = ConchConfig()
 
     static let builtInDefaultPreset: [TabRecipe] = [
-        TabRecipe(name: "Agent", kind: .agent, cmd: "agy"),
-        TabRecipe(name: "Server", kind: .server, cmd: "pnpm dev"),
-        TabRecipe(name: "Shell", kind: .shell, cmd: nil),
+        TabRecipe(name: "Shell", kind: .shell, cmd: nil)
     ]
 
     var fontFamily: String = ConchConfig.fallbackFontFamily
     var fontSize: Double = ConchConfig.fallbackFontSize
     var theme: ConchThemePreset = .ghosttyDark
     var defaultShell: String = ""
-    var externalEditor: String = "code"
+    var externalEditor: String = ""
     var notificationsEnabled: Bool = true
     var notificationThresholdSeconds: Int = ConchConfig.fallbackNotificationThresholdSeconds
+    var dockedInputBar: Bool = true
     var presets: [String: [TabRecipe]] = ["default": ConchConfig.builtInDefaultPreset]
 
     func resolvedPreset(named rawName: String?) -> [TabRecipe]? {
@@ -56,6 +55,20 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             return Self.builtInDefaultPreset
         }
         return nil
+    }
+
+    /// Non-empty preset names with `default` first, then the rest alphabetically.
+    var orderedPresetNames: [String] {
+        var names: [String] = []
+        if presets["default"]?.isEmpty == false {
+            names.append("default")
+        }
+        for name in presets.keys.sorted() where name != "default" {
+            if presets[name]?.isEmpty == false {
+                names.append(name)
+            }
+        }
+        return names
     }
 
     func resolvedTabIconSymbol(forTabName name: String) -> String? {
@@ -168,6 +181,10 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                 if let enabled = parseBool(value) {
                     config.notificationsEnabled = enabled
                 }
+            case "docked_input_bar", "docked-input-bar":
+                if let enabled = parseBool(value) {
+                    config.dockedInputBar = enabled
+                }
             case "notification_threshold_seconds", "notification-threshold-seconds":
                 if let seconds = Int(value) {
                     config.notificationThresholdSeconds = clampedNotificationThreshold(seconds)
@@ -197,18 +214,9 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             external_editor = \(TOMLLite.quote(externalEditor))
             notifications_enabled = \(notificationsEnabled ? "true" : "false")
             notification_threshold_seconds = \(Self.clampedNotificationThreshold(notificationThresholdSeconds))
+            docked_input_bar = \(dockedInputBar ? "true" : "false")
 
             """
-
-        var orderedPresetNames: [String] = []
-        if presets["default"]?.isEmpty == false {
-            orderedPresetNames.append("default")
-        }
-        for name in presets.keys.sorted() where name != "default" {
-            if presets[name]?.isEmpty == false {
-                orderedPresetNames.append(name)
-            }
-        }
 
         if !orderedPresetNames.isEmpty {
             output += "\n# Tab presets for `conch spawn` and `conch spawn <name>`\n"
@@ -301,10 +309,46 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         return parse(contents)
     }
 
-    static func loadOrMaterialize(from url: URL = defaultURL) -> ConchConfig {
+    static let firstRunPresetTemplate = """
+
+        # Example: add an AI agent or dev server tab to `conch spawn`:
+        # [[presets.default.tabs]]
+        # name = "Agent"
+        # kind = "agent"
+        # cmd = "claude"
+        #
+        # [[presets.default.tabs]]
+        # name = "Server"
+        # kind = "server"
+        # cmd = "npm run dev"
+
+        """
+
+    /// Loads `config.toml`. Environment probing (`detectFirstRun`) runs only when the file does not exist yet.
+    static func loadOrMaterialize(
+        from url: URL = defaultURL,
+        detectFirstRun: () -> FirstRunDefaults = { FirstRunDefaults.detect() }
+    ) -> ConchConfig {
         guard FileManager.default.fileExists(atPath: url.path) else {
-            try? ConchConfig.default.save(to: url)
-            return .default
+            let detected = detectFirstRun()
+            var config = ConchConfig.default
+            config.externalEditor = detected.externalEditor
+
+            var toml: String
+            if let cli = detected.detectedAgentCLI {
+                config.presets["default"] = [
+                    TabRecipe(name: "Agent", kind: .agent, cmd: cli),
+                    TabRecipe(name: "Shell", kind: .shell, cmd: nil),
+                ]
+                toml = config.serializedTOML()
+            } else {
+                config.presets["default"] = builtInDefaultPreset
+                toml = config.serializedTOML() + firstRunPresetTemplate
+            }
+            try? FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? Data(toml.utf8).write(to: url, options: .atomic)
+            return config
         }
         guard let data = try? Data(contentsOf: url),
             let contents = String(data: data, encoding: .utf8)

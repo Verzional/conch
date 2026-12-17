@@ -22,11 +22,97 @@ struct AppStateWorkspaceTests {
         let state = AppState(
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
             loadPersistedWorkspaces: loadPersistedWorkspaces,
             startWatchingWorkspaces: false
         )
         return (state, defaults, suiteName)
+    }
+
+    @Test func appStateFirstRunMaterializesDetectedAgentPresetAndPreservesExistingConfig() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let configURL = root.appendingPathComponent("config.toml")
+        let defaults = UserDefaults(suiteName: "conch.tests.\(UUID().uuidString)") ?? .standard
+
+        let first = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            detectFirstRun: { FirstRunDefaults(externalEditor: "zed", detectedAgentCLI: "claude") },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false,
+            persistsSession: false
+        )
+        #expect(first.config.externalEditor == "zed")
+        #expect(first.config.presets["default"]?.map(\.name) == ["Agent", "Shell"])
+        #expect(first.config.presets["default"]?.first?.cmd == "claude")
+
+        // A second launch must not re-probe or rewrite the materialized file.
+        let before = try String(contentsOf: configURL, encoding: .utf8)
+        let second = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            detectFirstRun: { FirstRunDefaults(externalEditor: "cursor", detectedAgentCLI: "codex") },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false,
+            persistsSession: false
+        )
+        #expect(second.config == first.config)
+        #expect(try String(contentsOf: configURL, encoding: .utf8) == before)
+    }
+
+    @Test func spawnPresetFromMenuReplacesOnlyUntouchedIdleShell() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+        let project = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        try """
+            [[presets.default.tabs]]
+            name = "Agent"
+            kind = "agent"
+            cmd = "claude"
+
+            [[presets.default.tabs]]
+            name = "Shell"
+            kind = "shell"
+            """.write(to: root.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+
+        let (state, defaults, suite) = makeAppState(root: root)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let workspace = state.addWorkspace(url: project)
+        let untouched = try #require(workspace.activeTab)
+
+        // 1. Untouched idle shell is replaced in place.
+        let replaced = state.spawnPresetFromMenu(named: "default")
+        #expect(replaced.map(\.name) == ["Agent", "Shell"])
+        #expect(workspace.tabs.map(\.name) == ["Agent", "Shell"])
+        #expect(!workspace.tabs.contains { $0.id == untouched.id })
+
+        // 2. Active Agent tab with a running initial command is preserved; preset is appended.
+        let agent = try #require(workspace.activeTab)
+        #expect(agent.initialCommand == "claude")
+        state.spawnPresetFromMenu(named: nil)
+        #expect(workspace.tabs.map(\.name) == ["Agent", "Shell", "Agent", "Shell"])
+        #expect(workspace.tabs.first?.id == agent.id)
+
+        // 3. Shell with user command activity is preserved; preset is appended.
+        let busyShell = state.addTab(to: workspace, name: "Shell", kind: .shell)
+        busyShell.hasUserCommandActivity = true
+        workspace.activeTabID = busyShell.id
+        let countBefore = workspace.tabs.count
+        state.spawnPresetFromMenu(named: "default")
+        #expect(workspace.tabs.count == countBefore + 2)
+        #expect(workspace.tabs.contains { $0.id == busyShell.id })
+
+        // 4. Unknown presets are a no-op.
+        #expect(state.spawnPresetFromMenu(named: "missing").isEmpty)
+        #expect(workspace.tabs.count == countBefore + 2)
     }
 
     @Test func addTabNamesShellsSequentially() {
@@ -143,9 +229,9 @@ struct AppStateWorkspaceTests {
         #expect(ConchSpawnCommandParser.parse("echo conch spawn") == nil)
 
         let defaultSpawned = state.spawnPreset(named: nil, in: workspace)
-        #expect(defaultSpawned.map(\.name) == ["Agent", "Server", "Shell"])
-        #expect(defaultSpawned.map(\.kind) == [.agent, .server, .shell])
-        #expect(defaultSpawned.map(\.initialCommand) == ["agy", "pnpm dev", nil])
+        #expect(defaultSpawned.map(\.name) == ["Shell"])
+        #expect(defaultSpawned.map(\.kind) == [.shell])
+        #expect(defaultSpawned.map(\.initialCommand) == [nil])
         #expect(workspace.activeTab?.id == defaultSpawned.first?.id)
 
         // Named global preset `web`
@@ -285,6 +371,8 @@ struct AppStateWorkspaceTests {
         let state = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: false
         )
@@ -304,6 +392,8 @@ struct AppStateWorkspaceTests {
         let reloaded = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: true
         )
@@ -326,6 +416,8 @@ struct AppStateWorkspaceTests {
         let state = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: false
         )
@@ -361,6 +453,8 @@ struct AppStateWorkspaceTests {
         let reloaded = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: true
         )
@@ -401,6 +495,8 @@ struct AppStateWorkspaceTests {
         let state = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: false
         )
@@ -421,6 +517,8 @@ struct AppStateWorkspaceTests {
         let reloaded = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: true
         )
@@ -442,6 +540,24 @@ struct AppStateWorkspaceTests {
 
         let project = root.appendingPathComponent("repo", isDirectory: true)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+
+        let fixtureConfig = """
+            [[presets.default.tabs]]
+            name = "Agent"
+            kind = "agent"
+            cmd = "agy"
+
+            [[presets.default.tabs]]
+            name = "Server"
+            kind = "server"
+            cmd = "pnpm dev"
+
+            [[presets.default.tabs]]
+            name = "Shell"
+            kind = "shell"
+            """
+        try fixtureConfig.write(
+            to: root.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
 
         let (state, defaults, suite) = makeAppState(root: root)
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -531,6 +647,8 @@ struct AppStateWorkspaceTests {
         let state = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: false
         )
@@ -589,6 +707,8 @@ struct AppStateWorkspaceTests {
         let reloaded = AppState(
             userDefaults: defaults,
             configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
             databaseURL: dbURL,
             loadPersistedWorkspaces: true
         )
