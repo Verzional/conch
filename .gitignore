@@ -34,3 +34,6 @@ mini-editor/.vite/
 
 # Repomix bundles
 repomix-output.*
+
+# CodeGraph local index
+.codegraph/

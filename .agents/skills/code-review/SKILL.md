@@ -5,7 +5,7 @@ description: Adversarial diff, PR, and codebase review checklist for Conch (nati
 
 # Code Review Skill
 
-Review changes or target files adversarially. Read `.agents/rules/04-learned-patterns.md` and relevant tests first so past incidents (`LP-XXX`) are checked actively.
+Review changes or target files adversarially. Read `.agents/rules/learned-patterns.md` and relevant tests first so past incidents (`LP-XXX`) are checked actively.
 
 ## Output Contract & Severity Rubric
 
@@ -52,7 +52,7 @@ If no issues exist in a category, omit it. End with a one-line **Verdict** (`App
 
 ## 5. Architecture & Shortcut Truth-Table Parity
 
-- [ ] VSA rules hold (`.agents/rules/02-swift-macos-architecture.md`): no sibling-slice imports; only `Features/Terminal/` imports `GhosttyTerminal` or uses `@ObservedObject` for `TerminalViewState`; `TerminalTab.terminalState` is `@ObservationIgnored`.
+- [ ] VSA rules hold (`.agents/rules/stack.md`): no sibling-slice imports; only `Features/Terminal/` imports `GhosttyTerminal` or uses `@ObservedObject` for `TerminalViewState`; `TerminalTab.terminalState` is `@ObservationIgnored`.
 - [ ] Every `.keyboardShortcut(...)` in `ConchApp.swift` and every standard macOS app chord (`⌘Q`, `⌘H`, `⌘M`, `⌘⌥H`, `⌘⌃F`, `⌘,`) is mirrored 1:1 in `TerminalHostShortcuts.isHostShortcut(...)` and respected by `CommandInputTextView.performKeyEquivalent`.
 - [ ] If `mini-editor/` exists: `MiniEditorDrawer` remains a floating `ZStack` overlay (zero PTY reflow), no TypeScript `any`, and `WKScriptMessageHandler` payloads are validated.
 
@@ -64,5 +64,5 @@ If no issues exist in a category, omit it. End with a one-line **Verdict** (`App
 
 ## 7. UI Chrome, Theme & Verification
 
-- [ ] Uses `@Environment(\.conchPalette)` + `ConchTheme` tokens; `errorRose` only for errors, `diffGreen`/`diffRed` only for git deltas; no `NSToolbar` or extra chrome (footers, visible scrollbars, title text).
-- [ ] Required verification tier (`.agents/rules/01-verification-loop.md`) actually ran and passed; new logic and bug fixes include deterministic Swift Testing coverage.
+- [ ] Uses `@Environment(\.conchPalette)` + `ConchTheme` tokens (`.agents/rules/ui.md`, `DESIGN.md`); `errorRose` only for errors, `diffGreen`/`diffRed` only for git deltas; no `NSToolbar` or extra chrome (footers, visible scrollbars, title text).
+- [ ] Required verification tier (`AGENTS.md`) actually ran and passed; new logic and bug fixes include deterministic Swift Testing coverage.

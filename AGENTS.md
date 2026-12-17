@@ -1,93 +1,51 @@
-# AGENTS.md — Conch Agentic Workflow Guide
+# AGENTS.md — Conch
 
-Welcome to **Conch**. This file specifies repository architecture, verification protocols, and pointers to domain rules and specialized skills.
+Minimalistic native macOS 15+ developer terminal built around a Workspace Sidebar (project containers) and Horizontal Tab Bar, keeping background terminal sessions alive per workspace.
 
----
+- **Stack:** Swift 6, SwiftUI + AppKit (`Lakr233/libghostty-spm`, `Sparkle`, `SQLite3` WAL, `FSEvents`), Xcode 27+ filesystem-synchronized target (`SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, `ENABLE_APP_SANDBOX = NO` must stay disabled).
+- **Branch Flow:** Trunk-based (`feature/* -> main`) · Conventional Commits (`feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `chore`); subjects describe domain concepts, never raw filenames or paths. Run `./scripts/install-hooks.sh` once per clone; never bypass hooks (`--no-verify`). Regenerate changelog via `./scripts/changelog.sh`.
 
-## 1. Project Overview & Tech Stack
-
-Conch is a minimalistic native macOS developer terminal built around a **Workspace Sidebar** (project containers) and a **Horizontal Tab Bar**. Each workspace keeps its terminal sessions (AI agent, dev server, shell) alive in the background. Product spec: `docs/PRD.md`; architecture spec: `docs/ARCHITECTURE.md`; roadmap: `docs/TASKS.md`.
-
-- **Core Stack:** Swift, SwiftUI + targeted AppKit/WebKit bridges, `Lakr233/libghostty-spm` (`GhosttyTerminal`). Xcode 27+, filesystem-synchronized project. Build settings: `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, `ENABLE_APP_SANDBOX = NO` (must stay disabled).
-- **UI & Styling:** "Calm Monochrome" tokens in `Conch/Components/ConchTheme.swift`; hidden-titlebar window chrome.
-- **Tooling:** `xcodebuild`, Swift Testing (`ConchTests`), XCUITest (`ConchUITests`); planned `pnpm` + Vite + TypeScript + CodeMirror 6 in `mini-editor/`.
-
----
-
-## 2. Directory Architecture
+## Directory Map
 
 ```text
 Conch/
 ├── AGENTS.md
+├── DESIGN.md              # Calm Monochrome Apple/SwiftUI token spec
 ├── CHANGELOG.md
+├── docs/                  # PRD, ARCHITECTURE, TASKS, DECISIONS (outside Xcode target)
+├── scripts/               # verify.sh, install-hooks.sh, changelog.sh, package.sh, release.sh, repomix.sh
+├── repomix.config.json    # Repomix context bundle config
 ├── .agents/
-│   ├── rules/
-│   │   ├── 00-general-engineering.md
-│   │   ├── 01-verification-loop.md
-│   │   ├── 02-swift-macos-architecture.md
-│   │   ├── 03-macos-design-standards.md
-│   │   └── 04-learned-patterns.md
-│   └── skills/
-│       ├── code-review/SKILL.md
-│       └── perf-audit/SKILL.md
-├── docs/                  # PRD.md, ARCHITECTURE.md, TASKS.md (outside the Xcode target)
-├── scripts/               # verify.sh, install-hooks.sh, changelog.sh, repomix.sh
-├── repomix.config.json    # Repomix Markdown bundle configuration
-├── mini-editor/           # Vite + TS + CodeMirror 6 bundle (outside the Xcode target)
+│   ├── hooks.json         # Fail-closed PreToolUse secret/lockfile/bloat/force-push guard
+│   ├── rules/             # Trigger-gated rules (stack.md, ui.md, learned-patterns.md)
+│   └── skills/            # Conch-specific code-review and perf-audit checklists
 ├── Conch.xcodeproj
-├── Conch/                 # App target (vertical slices)
-│   ├── App/               # Entry point, root layout, AppState
-│   ├── Core/              # Shared @Observable models
-│   ├── Features/          # Slices: Terminal, Workspaces, ...
-│   ├── Components/        # Shared UI primitives + ConchTheme
-│   └── Utilities/         # Cross-cutting SwiftUI/AppKit helpers
+├── Conch/                 # App target (App/, Core/, Features/, Components/, Utilities/, Resources/)
 ├── ConchTests/            # Swift Testing unit tests
 └── ConchUITests/          # XCUITest UI tests
 ```
 
----
+## Verification & Triage
 
-## 3. Engineering Operating Standards
+- **Skip:** Markdown (`*.md`), comments, `.agents/` edits, static assets, or purely cosmetic copy/spacing tweaks with zero logic change.
+- **Targeted First:** Run affected `ConchTests` suite/tests first before broader verification when iterating on a single slice.
+- **Fast (`./scripts/verify.sh`):** Required after behavioral code, types, tests, or build config changes (`xcodebuild ... -only-testing:ConchTests test`; also verifies `mini-editor/` if present).
+- **Full (`./scripts/verify.sh --full`):** Required for entitlement, target, dependency, window-chrome/responder changes, or pre-release checks (Release build + `ConchTests` + `ConchUITests`).
+- **Triage:** Keep passing output concise. On failure, read exact `file:line` output, inspect surrounding code before editing, fix natively with zero compiler/concurrency warnings, and re-run until green.
 
-### Git Branch & Commit Protocol
+## Codebase Navigation (CodeGraph)
 
-- Branch flow: trunk-based on `main` (`feature/* -> main`, or direct atomic commits to `main`).
-- Commit format: Conventional Commits (`<type>(<scope>): <subject>`). Run `./scripts/install-hooks.sh` once per clone to enforce it. Subjects describe domain concepts, never raw file names or paths.
-- Regenerate the changelog with `./scripts/changelog.sh`.
+- Prefer CLI graph queries (`codegraph explore "<query>"`, `codegraph callers <sym>`, `codegraph impact <sym>`, `codegraph query <name>`) before broad greps or multi-file reads.
+- Scope tests with `git diff --name-only HEAD | codegraph affected --stdin --quiet` when targeting changes; run `codegraph sync` if stale (`codegraph index` after upgrades).
+- Static analysis only—verify dynamic dispatch/reflection separately; never read the SQLite index directly.
 
-### Verification Scoping
+## Reference Index (Read On Demand)
 
-Follow `.agents/rules/01-verification-loop.md`:
-
-- **Skip checks:** Docs/markdown (`*.md`), comments, `.agents/` edits, static assets, or purely cosmetic copy/spacing tweaks with no logic change.
-- **Fast gatekeeper (`./scripts/verify.sh`):** Required after modifying behavioral logic, types, tests, or project config.
-- **Full build / release check (`./scripts/verify.sh --full`):** Required for entitlement/target/dependency changes or pre-release validation.
-
----
-
-## 4. Conventional Commit Standards
-
-| Type       | Description                                                      |
-| :--------- | :--------------------------------------------------------------- |
-| `feat`     | A new user-facing feature or capability                          |
-| `fix`      | A bug fix                                                        |
-| `refactor` | Code restructuring without functional change                     |
-| `perf`     | Performance improvement                                          |
-| `test`     | Adding or updating tests                                         |
-| `docs`     | Documentation changes                                            |
-| `style`    | Code formatting only (whitespace/indentation) — never UI changes |
-| `chore`    | Build scripts, tooling, or configuration                         |
-
----
-
-## 5. Domain Rules & Specialized Skills
-
-Consult `.agents/rules/` for architectural invariants and empirical post-mortems, and `.agents/skills/` for focused audits:
-
-- **General Engineering** (`.agents/rules/00-general-engineering.md`): Concurrency, null safety, tooling compliance, decomposition.
-- **Verification Loop** (`.agents/rules/01-verification-loop.md`): Execution tiers and triage.
-- **Architecture** (`.agents/rules/02-swift-macos-architecture.md`): VSA, `@Observable` boundary, terminal lifecycle.
-- **Design Standards** (`.agents/rules/03-macos-design-standards.md`): Tokens, window chrome, shortcuts.
-- **Learned Patterns** (`.agents/rules/04-learned-patterns.md`): Post-mortem ledger (`LP-XXX`).
-- **Code Review** (`.agents/skills/code-review/SKILL.md`): Adversarial diff/PR checklist before presenting changes.
-- **Performance Audit** (`.agents/skills/perf-audit/SKILL.md`): Rendering, resize, I/O, and test-speed audit.
+- `docs/ARCHITECTURE.md` — System map, VSA boundaries, data flow, invariants
+- `docs/PRD.md` — Scope, visual spec, keyboard shortcuts, acceptance criteria
+- `docs/TASKS.md` — Active milestone backlog & roadmap
+- `docs/DECISIONS.md` — Append-only architectural decision log (ADRs)
+- `DESIGN.md` — Calm Monochrome palettes, typography, chrome dimensions, motion
+- `.agents/rules/learned-patterns.md` — Empirical post-mortems (`LP-001`–`LP-007`)
+- `.agents/skills/code-review/SKILL.md` — Adversarial diff/PR checklist for Conch
+- `.agents/skills/perf-audit/SKILL.md` — Compositor, ViewBridge, I/O, and FD audit

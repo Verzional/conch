@@ -1,0 +1,16 @@
+{
+  "projectGuard": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file|write_file|edit_file|list_dir|find_by_name|grep_search|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "if [ -f hooks/pre-tool-guard.sh ]; then exec bash hooks/pre-tool-guard.sh; elif [ -f .agents/hooks/pre-tool-guard.sh ]; then exec bash .agents/hooks/pre-tool-guard.sh; else printf '{\"decision\":\"deny\",\"reason\":\"pre-tool-guard.sh missing\"}\\n'; fi",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
