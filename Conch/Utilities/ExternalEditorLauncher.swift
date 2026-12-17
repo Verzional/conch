@@ -55,7 +55,7 @@ nonisolated enum ExternalEditorLauncher {
 
         let args = arguments(for: location, editor: trimmedEditor)
         Task.detached(priority: .userInitiated) {
-            guard let executableURL = resolveExecutable(named: trimmedEditor) else {
+            guard let executableURL = EnvironmentDetector.resolveExecutable(named: trimmedEditor) else {
                 _ = await MainActor.run {
                     NSWorkspace.shared.open(location.url)
                 }
@@ -75,43 +75,5 @@ nonisolated enum ExternalEditorLauncher {
                 }
             }
         }
-    }
-
-    private static func resolveExecutable(named editor: String) -> URL? {
-        let fm = FileManager.default
-        if editor.contains("/") {
-            let expanded = (editor as NSString).expandingTildeInPath
-            return fm.isExecutableFile(atPath: expanded) ? URL(fileURLWithPath: expanded) : nil
-        }
-
-        var searchPaths = [
-            "/opt/homebrew/bin",
-            "/usr/local/bin",
-            "/usr/bin",
-            "/bin",
-            fm.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin").path,
-        ]
-        if let envPath = ProcessInfo.processInfo.environment["PATH"] {
-            searchPaths.append(contentsOf: envPath.split(separator: ":").map(String.init))
-        }
-
-        for dir in searchPaths {
-            let candidate = URL(fileURLWithPath: dir).appendingPathComponent(editor).path
-            if fm.isExecutableFile(atPath: candidate) {
-                return URL(fileURLWithPath: candidate)
-            }
-        }
-
-        let bundleCLIs: [String: String] = [
-            "code": "/Applications/Visual Studio Code.app/Contents/Resources/app/bin/code",
-            "cursor": "/Applications/Cursor.app/Contents/Resources/app/bin/cursor",
-            "zed": "/Applications/Zed.app/Contents/MacOS/cli",
-            "subl": "/Applications/Sublime Text.app/Contents/SharedSupport/bin/subl",
-        ]
-        if let bundled = bundleCLIs[editor.lowercased()], fm.isExecutableFile(atPath: bundled) {
-            return URL(fileURLWithPath: bundled)
-        }
-
-        return nil
     }
 }
