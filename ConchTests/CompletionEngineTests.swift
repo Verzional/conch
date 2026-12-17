@@ -117,7 +117,7 @@ struct CompletionEngineTests {
 
     // MARK: - Bundled JSON Specs & Nested Subcommands/Flags
 
-    @Test func loadsAllSevenBundledSpecsAndResolvesNestedSubcommandsAndAliases() async throws {
+    @Test func loadsAllTenBundledSpecsAndResolvesNestedSubcommandsAndAliases() async throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("conch-specs-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
@@ -130,8 +130,10 @@ struct CompletionEngineTests {
             bundle: .main
         )
 
-        // Verify all 7 root specs + `agy` alias resolve from Bundle.main.
-        for root in ["git", "pnpm", "go", "cargo", "docker", "gh", "antigravity", "agy"] {
+        // Verify all 10 root specs + `agy` alias resolve from Bundle.main.
+        for root in [
+            "git", "pnpm", "npm", "bun", "yarn", "go", "cargo", "docker", "gh", "antigravity", "agy",
+        ] {
             let results = await engine.suggest(for: root, workingDirectory: tempDir)
             #expect(
                 results.contains(where: { $0.kind == .command && $0.insertText == root }),
@@ -211,6 +213,15 @@ struct CompletionEngineTests {
             $0.kind == .script && $0.insertText == "typecheck"
         }
         #expect(matchedTypecheck?.subtitle == "tsc --noEmit")
+
+        // 1b. npm / bun / yarn script generators
+        for command in ["npm run typ", "bun run typ", "bun typ", "yarn run typ", "yarn typ"] {
+            let items = await engine.suggest(for: command, workingDirectory: root)
+            #expect(
+                items.contains { $0.kind == .script && $0.insertText == "typecheck" },
+                "Expected package script suggestion for '\(command)'"
+            )
+        }
 
         // 2. Git branches from a nested subdirectory (walks up to find `.git`)
         let branches = await engine.suggest(for: "git switch ", workingDirectory: nestedDir)

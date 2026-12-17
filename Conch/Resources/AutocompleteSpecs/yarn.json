@@ -1,0 +1,40 @@
+{
+  "name": "yarn",
+  "description": "Yarn package manager",
+  "args": ["packageScript"],
+  "options": [
+    { "names": ["--version", "-v"], "description": "Show yarn version" },
+    { "names": ["--cwd"], "description": "Change working directory", "args": ["directory"] }
+  ],
+  "subcommands": [
+    {
+      "name": "run",
+      "description": "Run a package.json script",
+      "args": ["packageScript"],
+      "options": [
+        { "names": ["--if-present"], "description": "Skip if script is missing" }
+      ]
+    },
+    {
+      "name": "install",
+      "description": "Install project dependencies",
+      "options": [
+        { "names": ["--frozen-lockfile", "--immutable"], "description": "Fail if lockfile needs update" },
+        { "names": ["--production"], "description": "Install production dependencies only" }
+      ]
+    },
+    {
+      "name": "add",
+      "description": "Add a package dependency",
+      "options": [
+        { "names": ["--dev", "-D"], "description": "Save to devDependencies" },
+        { "names": ["--exact", "-E"], "description": "Pin exact package version" }
+      ]
+    },
+    { "name": "remove", "description": "Remove a package dependency" },
+    { "name": "upgrade", "description": "Upgrade dependencies" },
+    { "name": "dlx", "description": "Run package without installing" },
+    { "name": "workspaces", "description": "Manage workspaces" },
+    { "name": "outdated", "description": "Check for outdated packages" }
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "name": "bun",
+  "description": "Fast JavaScript runtime and package manager",
+  "args": ["packageScript"],
+  "options": [
+    { "names": ["--version", "-v"], "description": "Show bun version" },
+    { "names": ["--cwd"], "description": "Change working directory", "args": ["directory"] }
+  ],
+  "subcommands": [
+    {
+      "name": "run",
+      "description": "Run a package.json script or file",
+      "args": ["packageScript"],
+      "options": [
+        { "names": ["--watch"], "description": "Restart on file changes" },
+        { "names": ["--bun", "-b"], "description": "Force the Bun runtime" }
+      ]
+    },
+    {
+      "name": "install",
+      "description": "Install project dependencies",
+      "options": [
+        { "names": ["--frozen-lockfile"], "description": "Fail if lockfile needs update" },
+        { "names": ["--production", "-p"], "description": "Install production dependencies only" }
+      ]
+    },
+    { "name": "i", "description": "Install project dependencies (alias for install)" },
+    {
+      "name": "add",
+      "description": "Add a package dependency",
+      "options": [
+        { "names": ["--dev", "-d", "-D"], "description": "Save to devDependencies" },
+        { "names": ["--exact", "-E"], "description": "Pin exact package version" },
+        { "names": ["--global", "-g"], "description": "Install globally" }
+      ]
+    },
+    { "name": "remove", "description": "Remove a package dependency" },
+    { "name": "test", "description": "Run the test runner" },
+    { "name": "build", "description": "Bundle code for production" },
+    { "name": "dev", "description": "Start development server" },
+    { "name": "x", "description": "Run a package binary (bunx)" },
+    { "name": "upgrade", "description": "Upgrade Bun itself" },
+    { "name": "outdated", "description": "Check for outdated packages" }
+  ]
+}

@@ -276,7 +276,7 @@ actor CompletionEngine {
     }
 
     private static let bundledSpecNames = [
-        "git", "pnpm", "go", "cargo", "docker", "gh", "antigravity",
+        "git", "pnpm", "npm", "bun", "yarn", "go", "cargo", "docker", "gh", "antigravity",
     ]
 
     private static let directoryOnlyCommands: Set<String> = [

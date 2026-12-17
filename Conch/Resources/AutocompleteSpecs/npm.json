@@ -1,0 +1,52 @@
+{
+  "name": "npm",
+  "description": "Node package manager",
+  "options": [
+    { "names": ["--save-dev", "-D"], "description": "Save to devDependencies" },
+    { "names": ["--global", "-g"], "description": "Operate on global packages" },
+    { "names": ["--workspace", "-w"], "description": "Target a workspace", "args": ["directory"] },
+    { "names": ["--version", "-v"], "description": "Show npm version" }
+  ],
+  "subcommands": [
+    {
+      "name": "run",
+      "description": "Run a package.json script",
+      "args": ["packageScript"],
+      "options": [
+        { "names": ["--if-present"], "description": "Skip if script is missing" },
+        { "names": ["--workspace", "-w"], "description": "Run in a workspace", "args": ["directory"] }
+      ]
+    },
+    {
+      "name": "install",
+      "description": "Install project dependencies",
+      "options": [
+        { "names": ["--save-dev", "-D"], "description": "Save to devDependencies" },
+        { "names": ["--global", "-g"], "description": "Install globally" },
+        { "names": ["--workspace", "-w"], "description": "Install in a workspace", "args": ["directory"] }
+      ]
+    },
+    { "name": "i", "description": "Install project dependencies (alias for install)" },
+    { "name": "ci", "description": "Clean install from lockfile" },
+    { "name": "test", "description": "Run test script" },
+    { "name": "start", "description": "Run start script" },
+    {
+      "name": "uninstall",
+      "description": "Remove a package dependency",
+      "options": [
+        { "names": ["--global", "-g"], "description": "Uninstall globally" },
+        { "names": ["--workspace", "-w"], "description": "Uninstall in a workspace", "args": ["directory"] }
+      ]
+    },
+    {
+      "name": "update",
+      "description": "Update dependencies",
+      "options": [
+        { "names": ["--global", "-g"], "description": "Update global packages" }
+      ]
+    },
+    { "name": "outdated", "description": "Check for outdated packages" },
+    { "name": "exec", "description": "Run a command from a local or remote package" },
+    { "name": "init", "description": "Create a package.json" }
+  ]
+}
