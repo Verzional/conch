@@ -69,6 +69,10 @@ final class TerminalPane: Identifiable {
     @ObservationIgnored
     var needsConfirmClose: (() -> Bool)?
 
+    var hasActiveProcess: Bool {
+        isCommandRunning || (needsConfirmClose?() ?? false)
+    }
+
     var hasPendingScrollbackCapture: Bool {
         scrollbackGeneration != lastCapturedScrollbackGeneration
     }

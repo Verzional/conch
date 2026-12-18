@@ -47,7 +47,11 @@ final class TerminalTab: Identifiable {
     }
 
     var hasActiveProcess: Bool {
-        allPanes.contains { $0.isCommandRunning || ($0.needsConfirmClose?() ?? false) }
+        allPanes.contains(where: \.hasActiveProcess)
+    }
+
+    var activeProcessCount: Int {
+        allPanes.filter(\.hasActiveProcess).count
     }
 
     // MARK: - Single-pane compatibility forwarders to `focusedPane`

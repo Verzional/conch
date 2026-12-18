@@ -57,6 +57,18 @@ final class Workspace: Identifiable {
         tabs.contains { $0.hasError }
     }
 
+    var hasActiveProcess: Bool {
+        tabs.contains(where: \.hasActiveProcess)
+    }
+
+    var activeTabCount: Int {
+        tabs.filter(\.hasActiveProcess).count
+    }
+
+    var activeProcessCount: Int {
+        tabs.reduce(0) { $0 + $1.activeProcessCount }
+    }
+
     var hasLineDiff: Bool {
         linesAdded > 0 || linesRemoved > 0
     }
@@ -103,6 +115,7 @@ final class Workspace: Identifiable {
         let removed = tabs.remove(at: index)
         for pane in removed.allPanes {
             pane.captureScrollbackForPersistence = nil
+            pane.needsConfirmClose = nil
         }
         if activeTabID == id {
             let nextIndex = min(index, tabs.count - 1)

@@ -168,6 +168,17 @@ final class TerminalInteractionController {
         }
     }
 
+    func needsConfirmClose(paneIsCommandRunning: Bool) -> Bool {
+        if paneIsCommandRunning {
+            return true
+        }
+        guard let state else { return false }
+        if state.isMouseCaptured || state.surface?.isMouseCaptured == true {
+            return true
+        }
+        return false
+    }
+
     func performSearch(query: String) {
         guard let state, state.surface != nil else { return }
         if query.isEmpty {

@@ -208,8 +208,14 @@ struct TerminalLeafView: View {
             pane.wantsDockedInputBar = shouldShowInputBar
             pane.isCommandRunning = executionVisibility.isCommandInFlight
             configureInteractionController()
+            let controller = interactionController
+            let targetPane = pane
+            pane.needsConfirmClose = { [weak controller, weak targetPane] in
+                guard let targetPane else { return false }
+                return controller?.needsConfirmClose(paneIsCommandRunning: targetPane.isCommandRunning)
+                    ?? targetPane.isCommandRunning
+            }
             if persistsSession {
-                let controller = interactionController
                 pane.captureScrollbackForPersistence = { [weak controller] in
                     controller?.captureScrollbackForPersistence() ?? .skipped
                 }
@@ -450,6 +456,7 @@ struct TerminalLeafView: View {
         .onDisappear {
             inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
             pane.captureScrollbackForPersistence = nil
+            pane.needsConfirmClose = nil
             clearBlockHoverTask?.cancel()
             hideBarGraceTask?.cancel()
             bootRevealTask?.cancel()
@@ -584,6 +591,7 @@ struct TerminalLeafView: View {
         case .none:
             break
         case .hideImmediately:
+            pane.isCommandRunning = executionVisibility.isCommandInFlight
             interactionController.setDockedInputActive(false, on: state)
             if isFocused {
                 inputBridge.isVisible = false
@@ -591,6 +599,7 @@ struct TerminalLeafView: View {
                 state.requestFocus()
             }
         case .startGraceTimer:
+            pane.isCommandRunning = executionVisibility.isCommandInFlight
             hideBarGraceTask = Task {
                 try? await Task.sleep(
                     for: .milliseconds(CommandExecutionVisibilityState.graceDelayMilliseconds)
@@ -617,6 +626,7 @@ struct TerminalLeafView: View {
         hideBarGraceTask?.cancel()
         hideBarGraceTask = nil
         let didRestoreBar = executionVisibility.commandFinished()
+        pane.isCommandRunning = executionVisibility.isCommandInFlight
         interactionController.setDockedInputActive(shouldShowInputBar, on: state)
         interactionController.attachPlatformViewHooks(on: state, isActive: isVisibleInTab)
         if isFocused {
