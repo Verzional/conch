@@ -16,6 +16,43 @@ nonisolated enum ConchThemePreset: String, CaseIterable, Identifiable, Codable, 
     }
 }
 
+nonisolated enum OptionAsAltMode: String, CaseIterable, Identifiable, Codable, Sendable {
+    case off = "false"
+    case both = "true"
+    case left = "left"
+    case right = "right"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .off: "Off"
+        case .both: "Both"
+        case .left: "Left"
+        case .right: "Right"
+        }
+    }
+}
+
+nonisolated struct ConfigDiagnostic: Identifiable, Equatable, Sendable {
+    let id: String
+    let line: Int
+    let message: String
+    let rawLine: String
+
+    init(line: Int, message: String, rawLine: String) {
+        self.id = "\(line):\(message)"
+        self.line = line
+        self.message = message
+        self.rawLine = rawLine
+    }
+}
+
+nonisolated struct ConchConfigLoadResult: Equatable, Sendable {
+    let config: ConchConfig
+    let warnings: [ConfigDiagnostic]
+}
+
 nonisolated struct ConchConfig: Equatable, Sendable {
     static let fontSizeRange: ClosedRange<Double> = 9.0...32.0
     static let fallbackFontFamily = "SF Mono"
@@ -36,6 +73,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var notificationsEnabled: Bool = true
     var notificationThresholdSeconds: Int = ConchConfig.fallbackNotificationThresholdSeconds
     var dockedInputBar: Bool = true
+    var optionAsAlt: OptionAsAltMode = .off
     var presets: [String: [TabRecipe]] = ["default": ConchConfig.builtInDefaultPreset]
 
     func resolvedPreset(named rawName: String?) -> [TabRecipe]? {
@@ -121,10 +159,16 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     }
 
     static func parse(_ toml: String) -> ConchConfig {
+        parseWithDiagnostics(toml).config
+    }
+
+    static func parseWithDiagnostics(_ toml: String) -> ConchConfigLoadResult {
         var config = ConchConfig()
+        var warnings: [ConfigDiagnostic] = []
         var parsedPresets: [String: [TabRecipe]] = [:]
         var sawAnyPresetSection = false
         var currentPresetName: String?
+        var inUnknownSection = false
         var currentTab: PartialPresetTab?
 
         func flushPresetTab() {
@@ -134,8 +178,16 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             currentTab = nil
         }
 
-        for rawLine in toml.split(whereSeparator: \.isNewline) {
-            let trimmed = TOMLLite.stripComment(String(rawLine))
+        let normalized =
+            toml
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+        let lines = normalized.split(separator: "\n", omittingEmptySubsequences: false)
+
+        for (index, rawSubstring) in lines.enumerated() {
+            let lineNumber = index + 1
+            let rawLine = String(rawSubstring)
+            let trimmed = TOMLLite.stripComment(rawLine)
                 .trimmingCharacters(in: .whitespaces)
             if trimmed.isEmpty { continue }
 
@@ -144,14 +196,36 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                 if let presetName = parsePresetTabsHeader(trimmed) {
                     sawAnyPresetSection = true
                     currentPresetName = presetName
+                    inUnknownSection = false
                     currentTab = PartialPresetTab()
                 } else {
                     currentPresetName = nil
+                    inUnknownSection = true
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Unknown section '\(trimmed)'",
+                            rawLine: rawLine
+                        )
+                    )
                 }
                 continue
             }
 
-            guard let (key, value) = TOMLLite.keyValue(from: trimmed) else { continue }
+            guard let (key, value) = TOMLLite.keyValue(from: trimmed) else {
+                warnings.append(
+                    ConfigDiagnostic(
+                        line: lineNumber,
+                        message: "Malformed line (expected 'key = value')",
+                        rawLine: rawLine
+                    )
+                )
+                continue
+            }
+
+            if inUnknownSection {
+                continue
+            }
 
             if currentPresetName != nil {
                 switch key {
@@ -159,7 +233,14 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                 case "kind": currentTab?.kind = value
                 case "cmd": currentTab?.cmd = value
                 case "icon": currentTab?.icon = value
-                default: continue
+                default:
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Unknown preset key '\(key)'",
+                            rawLine: rawLine
+                        )
+                    )
                 }
                 continue
             }
@@ -168,11 +249,29 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             case "font_family", "font-family":
                 config.fontFamily = value
             case "font_size", "font-size":
-                if let size = Double(value) {
+                if let size = Double(value), size.isFinite {
                     config.fontSize = clampedFontSize(size)
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid font_size '\(value)'",
+                            rawLine: rawLine
+                        )
+                    )
                 }
             case "theme":
-                config.theme = ConchThemePreset(rawValue: value.lowercased()) ?? .ghosttyDark
+                if let preset = ConchThemePreset(rawValue: value.lowercased()) {
+                    config.theme = preset
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Unknown theme '\(value)'",
+                            rawLine: rawLine
+                        )
+                    )
+                }
             case "default_shell", "default-shell":
                 config.defaultShell = value
             case "external_editor", "external-editor":
@@ -180,10 +279,26 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             case "notifications_enabled", "notifications-enabled":
                 if let enabled = parseBool(value) {
                     config.notificationsEnabled = enabled
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid boolean for '\(key)': '\(value)'",
+                            rawLine: rawLine
+                        )
+                    )
                 }
             case "docked_input_bar", "docked-input-bar":
                 if let enabled = parseBool(value) {
                     config.dockedInputBar = enabled
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid boolean for '\(key)': '\(value)'",
+                            rawLine: rawLine
+                        )
+                    )
                 }
             case "notification_threshold_seconds", "notification-threshold-seconds":
                 if let seconds = Int(value) {
@@ -191,9 +306,37 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                 } else if let doubleVal = Double(value), doubleVal.isFinite {
                     config.notificationThresholdSeconds = clampedNotificationThreshold(
                         Int(doubleVal.rounded()))
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid notification_threshold_seconds '\(value)'",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "option_as_alt", "option-as-alt":
+                let normalizedMode = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                if let mode = OptionAsAltMode(rawValue: normalizedMode) {
+                    config.optionAsAlt = mode
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid option_as_alt '\(value)'",
+                            rawLine: rawLine
+                        )
+                    )
                 }
             default:
-                continue
+                warnings.append(
+                    ConfigDiagnostic(
+                        line: lineNumber,
+                        message: "Unknown key '\(key)'",
+                        rawLine: rawLine
+                    )
+                )
             }
         }
 
@@ -201,7 +344,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         if sawAnyPresetSection {
             config.presets = parsedPresets
         }
-        return config
+        return ConchConfigLoadResult(config: config, warnings: warnings)
     }
 
     func serializedTOML() -> String {
@@ -215,6 +358,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             notifications_enabled = \(notificationsEnabled ? "true" : "false")
             notification_threshold_seconds = \(Self.clampedNotificationThreshold(notificationThresholdSeconds))
             docked_input_bar = \(dockedInputBar ? "true" : "false")
+            option_as_alt = \(TOMLLite.quote(optionAsAlt.rawValue))
 
             """
 
@@ -300,13 +444,17 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         }
     }
 
-    static func load(from url: URL = defaultURL) -> ConchConfig {
+    static func loadWithDiagnostics(from url: URL = defaultURL) -> ConchConfigLoadResult {
         guard let data = try? Data(contentsOf: url),
             let contents = String(data: data, encoding: .utf8)
         else {
-            return .default
+            return ConchConfigLoadResult(config: .default, warnings: [])
         }
-        return parse(contents)
+        return parseWithDiagnostics(contents)
+    }
+
+    static func load(from url: URL = defaultURL) -> ConchConfig {
+        loadWithDiagnostics(from: url).config
     }
 
     static let firstRunPresetTemplate = """
@@ -324,11 +472,11 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
         """
 
-    /// Loads `config.toml`. Environment probing (`detectFirstRun`) runs only when the file does not exist yet.
-    static func loadOrMaterialize(
+    /// Loads `config.toml` with diagnostics. Environment probing (`detectFirstRun`) runs only when the file does not exist yet.
+    static func loadOrMaterializeWithDiagnostics(
         from url: URL = defaultURL,
         detectFirstRun: () -> FirstRunDefaults = { FirstRunDefaults.detect() }
-    ) -> ConchConfig {
+    ) -> ConchConfigLoadResult {
         guard FileManager.default.fileExists(atPath: url.path) else {
             let detected = detectFirstRun()
             var config = ConchConfig.default
@@ -348,18 +496,26 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             try? FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data(toml.utf8).write(to: url, options: .atomic)
-            return config
+            return ConchConfigLoadResult(config: config, warnings: [])
         }
         guard let data = try? Data(contentsOf: url),
             let contents = String(data: data, encoding: .utf8)
         else {
-            return .default
+            return ConchConfigLoadResult(config: .default, warnings: [])
         }
-        let parsed = parse(contents)
-        if !hasPresetSectionHeader(in: contents) {
-            try? parsed.save(to: url)
+        let result = parseWithDiagnostics(contents)
+        if !hasPresetSectionHeader(in: contents) && result.warnings.isEmpty {
+            try? result.config.save(to: url)
         }
-        return parsed
+        return result
+    }
+
+    /// Loads `config.toml`. Environment probing (`detectFirstRun`) runs only when the file does not exist yet.
+    static func loadOrMaterialize(
+        from url: URL = defaultURL,
+        detectFirstRun: () -> FirstRunDefaults = { FirstRunDefaults.detect() }
+    ) -> ConchConfig {
+        loadOrMaterializeWithDiagnostics(from: url, detectFirstRun: detectFirstRun).config
     }
 
     private static func hasPresetSectionHeader(in toml: String) -> Bool {

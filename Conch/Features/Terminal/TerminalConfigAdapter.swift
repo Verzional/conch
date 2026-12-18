@@ -115,6 +115,7 @@ enum TerminalConfigAdapter {
             )
             builder.withCustom("link-url", "true")
             builder.withCustom("link-previews", "true")
+            builder.withCustom("macos-option-as-alt", config.optionAsAlt.rawValue)
         }
     }
 

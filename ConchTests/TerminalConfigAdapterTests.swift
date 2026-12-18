@@ -443,4 +443,13 @@ struct TerminalConfigAdapterTests {
         #expect(!screenDump.contains("Last login:"))
         #expect(!screenDump.contains("The default interactive shell is now zsh"))
     }
+
+    @Test func terminalConfigurationEmitsMacOSOptionAsAlt() {
+        for mode in OptionAsAltMode.allCases {
+            var config = ConchConfig.default
+            config.optionAsAlt = mode
+            let terminalConfig = TerminalConfigAdapter.terminalConfiguration(for: config)
+            #expect(terminalConfig.rendered.contains("macos-option-as-alt = \(mode.rawValue)"))
+        }
+    }
 }

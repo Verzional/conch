@@ -413,4 +413,54 @@ struct ConchConfigTests {
         // Arbitrary custom name returns nil.
         #expect(parsed.resolvedTabIconSymbol(forTabName: "Scratchpad") == nil)
     }
+
+    @Test func optionAsAltParsesAndSerializesRoundTrip() {
+        for mode in OptionAsAltMode.allCases {
+            var config = ConchConfig.default
+            config.optionAsAlt = mode
+            let serialized = config.serializedTOML()
+            #expect(serialized.contains("option_as_alt = \"\(mode.rawValue)\""))
+            let result = ConchConfig.parseWithDiagnostics(serialized)
+            #expect(result.warnings.isEmpty)
+            #expect(result.config.optionAsAlt == mode)
+        }
+
+        // Dash variant & case-insensitivity.
+        let dashResult = ConchConfig.parseWithDiagnostics("option-as-alt = \"LEFT\"\n")
+        #expect(dashResult.warnings.isEmpty)
+        #expect(dashResult.config.optionAsAlt == .left)
+    }
+
+    @Test func parseWithDiagnosticsReportsExactOneBasedLineNumbers() {
+        let toml = [
+            "# Line 1 comment",
+            "",
+            "font_size = not-a-number",
+            "theme = \"nonexistent-theme\"",
+            "",
+            "notifications_enabled = maybe",
+            "docked_input_bar = nope",
+            "notification_threshold_seconds = soon",
+            "option_as_alt = sideways",
+            "unknown_key = 42",
+            "malformed line without equals",
+            "[unknown_section]",
+            "[[presets.default.tabs]]",
+            "name = \"Shell\"",
+            "bogus_preset_key = 1",
+        ].joined(separator: "\n")
+
+        let result = ConchConfig.parseWithDiagnostics(toml)
+        #expect(result.config.fontSize == ConchConfig.fallbackFontSize)
+        #expect(result.config.theme == .ghosttyDark)
+        #expect(result.config.notificationsEnabled == true)
+        #expect(result.config.dockedInputBar == true)
+        #expect(
+            result.config.notificationThresholdSeconds
+                == ConchConfig.fallbackNotificationThresholdSeconds)
+        #expect(result.config.optionAsAlt == .off)
+
+        let warningLines = result.warnings.map(\.line)
+        #expect(warningLines == [3, 4, 6, 7, 8, 9, 10, 11, 12, 15])
+    }
 }
