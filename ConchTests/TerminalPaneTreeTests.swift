@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import GhosttyTerminal
 import Testing
 
 @testable import Conch
@@ -160,5 +161,166 @@ struct TerminalPaneTreeTests {
         #expect(restored.pane(id: paneB.id)?.lastWorkingDirectory?.path == "/tmp/b")
         #expect(restored.pane(id: paneB.id)?.restoredScrollback == nil)
         #expect(restored.pane(id: paneC.id)?.restoredScrollback == "scrollback-c")
+    }
+
+    private func makeTempDirectory() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-split-tests-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    @Test func appStateSplitInheritsCWDConfiguresSurfaceAndPersistsAcrossRelaunch() async throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let workspaceDir = tempDir.appendingPathComponent("repo", isDirectory: true)
+        let subDir = workspaceDir.appendingPathComponent("src", isDirectory: true)
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+
+        let dbURL = tempDir.appendingPathComponent("session.sqlite")
+        let configURL = tempDir.appendingPathComponent("config.toml")
+        let suiteName = "conch.test.split.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let appState = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false,
+            persistsSession: true,
+            initialConfig: .default,
+            initialWorkspaceURL: workspaceDir
+        )
+
+        let workspace = try #require(appState.activeWorkspace)
+        let tab = try #require(workspace.activeTab)
+        let firstPane = tab.focusedPane
+        appState.updatePaneWorkingDirectory(subDir, for: firstPane, in: workspace)
+
+        appState.openTerminalSearch()
+        #expect(appState.isTerminalSearchOpen)
+
+        appState.splitFocusedPane(axis: .horizontal)
+        #expect(!appState.isTerminalSearchOpen)
+        #expect(tab.isSplit)
+        #expect(tab.allPanes.count == 2)
+
+        let secondPane = tab.focusedPane
+        #expect(secondPane.id != firstPane.id)
+        #expect(secondPane.lastWorkingDirectory?.standardizedFileURL == subDir.standardizedFileURL)
+        #expect(secondPane.hasConfiguredSurface)
+        #expect(secondPane.terminalState.isSurfaceVisible)
+
+        guard case .split(let splitID, let axis, _, _, _) = tab.rootNode else {
+            Issue.record("Expected split root node")
+            return
+        }
+        #expect(axis == .horizontal)
+
+        appState.updateSplitRatio(splitID: splitID, ratio: 0.99, in: tab, persist: true)
+        if case .split(_, _, let updatedRatio, _, _) = tab.rootNode {
+            #expect(updatedRatio == TerminalSplitNode.maxRatio)
+        } else {
+            Issue.record("Expected split root node after ratio update")
+        }
+
+        await appState.flushPersistence()
+
+        let relaunched = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true,
+            startWatchingWorkspaces: false,
+            persistsSession: true,
+            initialConfig: .default
+        )
+
+        let restoredTab = try #require(relaunched.activeWorkspace?.activeTab)
+        #expect(restoredTab.isSplit)
+        #expect(restoredTab.allPanes.map(\.id) == [firstPane.id, secondPane.id])
+        #expect(restoredTab.focusedPaneID == secondPane.id)
+        if case .split(_, let restoredAxis, let restoredRatio, _, _) = restoredTab.rootNode {
+            #expect(restoredAxis == .horizontal)
+            #expect(abs(restoredRatio - TerminalSplitNode.maxRatio) < 1e-6)
+        } else {
+            Issue.record("Expected restored split node")
+        }
+    }
+
+    @Test func appStateFocusNavigationAndCloseFocusedPaneBehavior() throws {
+        let tempDir = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let dbURL = tempDir.appendingPathComponent("session.sqlite")
+        let configURL = tempDir.appendingPathComponent("config.toml")
+        let suiteName = "conch.test.split.nav.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let appState = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false,
+            persistsSession: false,
+            initialConfig: .default,
+            initialWorkspaceURL: tempDir
+        )
+
+        let workspace = try #require(appState.activeWorkspace)
+        let firstTab = try #require(workspace.activeTab)
+        let secondTab = appState.addTab(to: workspace, name: "Second")
+        #expect(workspace.tabs.count == 2)
+        #expect(workspace.activeTab?.id == secondTab.id)
+
+        let paneA = secondTab.focusedPane
+        appState.splitFocusedPane(axis: .horizontal)
+        let paneB = secondTab.focusedPane
+        appState.splitFocusedPane(axis: .vertical)
+        let paneC = secondTab.focusedPane
+        #expect(secondTab.allPanes.map(\.id) == [paneA.id, paneB.id, paneC.id])
+
+        // Directional navigation closes search and moves geometrically.
+        appState.openTerminalSearch()
+        appState.focusPane(direction: .up)
+        #expect(!appState.isTerminalSearchOpen)
+        #expect(secondTab.focusedPaneID == paneB.id)
+
+        appState.focusPane(direction: .left)
+        #expect(secondTab.focusedPaneID == paneA.id)
+
+        // Adjacent cycling wraps in order.
+        appState.openTerminalSearch()
+        appState.focusAdjacentPane(offset: -1)
+        #expect(!appState.isTerminalSearchOpen)
+        #expect(secondTab.focusedPaneID == paneC.id)
+
+        appState.focusAdjacentPane(offset: 1)
+        #expect(secondTab.focusedPaneID == paneA.id)
+
+        // Closing focused pane removes only that pane while keeping the tab open.
+        appState.closeFocusedPane()
+        #expect(workspace.tabs.count == 2)
+        #expect(secondTab.allPanes.map(\.id) == [paneB.id, paneC.id])
+        #expect(secondTab.focusedPaneID == paneC.id)
+
+        appState.closeFocusedPane()
+        #expect(workspace.tabs.count == 2)
+        #expect(!secondTab.isSplit)
+        #expect(secondTab.allPanes.map(\.id) == [paneB.id])
+        #expect(secondTab.focusedPaneID == paneB.id)
+
+        // Closing when only 1 pane remains closes the tab.
+        appState.closeFocusedPane()
+        #expect(workspace.tabs.count == 1)
+        #expect(workspace.activeTab?.id == firstTab.id)
     }
 }

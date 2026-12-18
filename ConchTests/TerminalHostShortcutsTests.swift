@@ -12,7 +12,7 @@ struct TerminalHostShortcutsTests {
     }
 
     @Test func commandChordsAreHostShortcuts() {
-        for key in ["t", "w", "n", "k", "b", "o", "f", "g", "q", "h", "m", ","] {
+        for key in ["t", "w", "n", "k", "b", "o", "f", "g", "d", "[", "]", "q", "h", "m", ","] {
             #expect(isHost(key, [.command]), "⌘\(key)")
         }
         for digit in 1...9 {
@@ -31,12 +31,24 @@ struct TerminalHostShortcutsTests {
     @Test func diffDrawerBlockCopyAndSearchShortcutsIgnoreCase() {
         #expect(isHost("d", [.command, .shift]))
         #expect(isHost("D", [.command, .shift]))
+        #expect(isHost("e", [.command, .shift]))
+        #expect(isHost("E", [.command, .shift]))
         #expect(isHost("c", [.command, .shift]))
         #expect(isHost("C", [.command, .shift]))
         #expect(isHost("g", [.command, .shift]))
         #expect(isHost("G", [.command, .shift]))
         #expect(isHost("w", [.command, .shift]))
         #expect(isHost("W", [.command, .shift]))
+    }
+
+    @Test func splitPaneShortcutsAreHostOwned() {
+        #expect(isHost("d", [.command]))
+        #expect(isHost("D", [.command, .shift]))
+        #expect(isHost("[", [.command]))
+        #expect(isHost("]", [.command]))
+        for arrowKeyCode: UInt16 in [123, 124, 125, 126] {
+            #expect(isHost("", keyCode: arrowKeyCode, [.command, .option]))
+        }
     }
 
     @Test func searchShortcutsPreserveFullScreenAndPlainOrControlKeys() {
@@ -86,6 +98,8 @@ struct TerminalHostShortcutsTests {
         #expect(!isHost("0", [.command]))
         #expect(!isHost("c", [.control]))
         #expect(!isHost("d", [.control]))
+        #expect(!isHost("r", [.control]))
+        #expect(!isHost("d", [.command, .option]))
         #expect(!isHost("t", []))
         #expect(!isHost("", keyCode: 126, []))
         #expect(!isHost("", keyCode: 126, [.option]))
