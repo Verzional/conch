@@ -1,10 +1,11 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import GhosttyTerminal
 
-/// Pure per-tab boot-veil readiness state machine.
+/// Pure per-pane boot-veil readiness state machine.
 ///
-/// Newly spawned tabs start veiled (`isReady == false`) so Metal first-frame setup and
+/// Newly spawned panes start veiled (`isReady == false`) so Metal first-frame setup and
 /// initial shell wipe/anchor never flash on screen. Once uncovered, `isReady` stays `true`
 /// permanently across tab and workspace switches.
 nonisolated struct TerminalSurfaceBootState: Equatable, Sendable {
@@ -65,7 +66,7 @@ nonisolated struct TerminalSurfaceBootState: Equatable, Sendable {
 }
 
 /// Configures `TerminalViewState` synchronously before SwiftUI mounts `TerminalSurfaceView`,
-/// preventing a default-theme / double-surface initialization flash on new tabs.
+/// preventing a default-theme / double-surface initialization flash on new tabs and panes.
 @MainActor
 enum TerminalSurfaceBootstrapper {
     static func configureIfNeeded(
@@ -74,26 +75,52 @@ enum TerminalSurfaceBootstrapper {
         config: ConchConfig,
         isActive: Bool
     ) {
-        guard !tab.hasConfiguredSurface else { return }
-        tab.hasConfiguredSurface = true
+        for pane in tab.allPanes {
+            configureIfNeeded(
+                pane: pane,
+                tab: tab,
+                workingDirectory: workingDirectory,
+                config: config,
+                isActive: isActive
+            )
+        }
+    }
 
-        let state = tab.terminalState
+    static func configureIfNeeded(
+        pane: TerminalPane,
+        tab: TerminalTab,
+        workingDirectory: URL,
+        config: ConchConfig,
+        isActive: Bool
+    ) {
+        guard !pane.hasConfiguredSurface else { return }
+        pane.hasConfiguredSurface = true
+
+        let state = pane.terminalState
         let backgroundColor = TerminalConfigAdapter.backgroundCGColor(for: config)
+        let linkUnderlineColor = ConchTheme.palette(for: config.theme).nsLinkUnderlineColor.cgColor
 
         let stagedDirectory = ConchShellIntegration.preparedStagingDirectory(
             defaultShell: config.normalizedDefaultShell
         )
         let hasShellIntegration = stagedDirectory != nil
+        let hasInitialCommand =
+            TerminalInputBarPolicy.sanitizedSubmission(pane.initialCommand ?? "") != nil
+        let initiallyDocked = TerminalInputBarPolicy.shouldShowBar(
+            tabKind: pane.kind,
+            isCommandHidden: hasInitialCommand,
+            isMouseCaptured: false,
+            isDockedInputEnabled: config.dockedInputBar,
+            supportsShellIntegration: hasShellIntegration
+        )
+        pane.wantsDockedInputBar = initiallyDocked
 
         if state.makePlatformView == nil {
-            let initiallyDocked =
-                config.dockedInputBar
-                && hasShellIntegration
-                && TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "") == nil
             state.makePlatformView = {
                 ConchTerminalView(
                     frame: .zero,
                     backgroundColor: backgroundColor,
+                    linkUnderlineColor: linkUnderlineColor,
                     isDockedInputActive: initiallyDocked
                 )
             }
@@ -105,20 +132,20 @@ enum TerminalSurfaceBootstrapper {
         )
         var restoredScrollbackPath: String?
         if hasShellIntegration,
-            tab.initialCommand == nil,
-            let restored = tab.restoredScrollback,
+            pane.initialCommand == nil,
+            let restored = pane.restoredScrollback,
             !restored.isEmpty,
-            let stagedURL = ConchShellIntegration.stageRestoredScrollback(restored, for: tab.id)
+            let stagedURL = ConchShellIntegration.stageRestoredScrollback(restored, for: pane.id)
         {
             restoredScrollbackPath = stagedURL.path
-            tab.restoredScrollback = nil
+            pane.restoredScrollback = nil
         }
 
         let shellIntegrationEnv: [String: String]
         if let stagedDirectory {
             shellIntegrationEnv = ConchShellIntegration.environmentVariables(
-                tabKind: tab.kind,
-                initialCommand: tab.initialCommand,
+                tabKind: pane.kind,
+                initialCommand: pane.initialCommand,
                 defaultShell: config.normalizedDefaultShell,
                 ghosttyResourcesPath: GhosttyRuntimeResources.directoryURL?.path,
                 restoredScrollbackFilePath: restoredScrollbackPath,
@@ -131,15 +158,16 @@ enum TerminalSurfaceBootstrapper {
             shellIntegrationEnv = [:]
         }
         let launchCommand = ConchShellIntegration.launchCommand(
-            tabKind: tab.kind,
-            initialCommand: tab.initialCommand,
+            tabKind: pane.kind,
+            initialCommand: pane.initialCommand,
             defaultShell: config.normalizedDefaultShell,
-            bashRcFilePath: stagedDirectory?.appendingPathComponent(".bashrc", isDirectory: false).path,
+            bashRcFilePath: stagedDirectory?.appendingPathComponent(".bashrc", isDirectory: false)
+                .path,
             useShellIntegration: !shellIntegrationEnv.isEmpty
         )
 
         let initialDirectory = resolvedInitialWorkingDirectory(
-            tab: tab,
+            pane: pane,
             workspaceDirectory: workingDirectory
         )
 
@@ -152,13 +180,14 @@ enum TerminalSurfaceBootstrapper {
             waitAfterCommand: nil,
             resizeThrottleMilliseconds: 40
         )
+        _ = tab
     }
 
     private static func resolvedInitialWorkingDirectory(
-        tab: TerminalTab,
+        pane: TerminalPane,
         workspaceDirectory: URL
     ) -> URL {
-        if let lastCWD = tab.lastWorkingDirectory {
+        if let lastCWD = pane.lastWorkingDirectory {
             var isDir: ObjCBool = false
             if FileManager.default.fileExists(atPath: lastCWD.path, isDirectory: &isDir),
                 isDir.boolValue
@@ -170,8 +199,15 @@ enum TerminalSurfaceBootstrapper {
     }
 
     static func applyAppearance(config: ConchConfig, to tab: TerminalTab) {
-        let state = tab.terminalState
+        for pane in tab.allPanes {
+            applyAppearance(config: config, to: pane)
+        }
+    }
+
+    static func applyAppearance(config: ConchConfig, to pane: TerminalPane) {
+        let state = pane.terminalState
         let backgroundColor = TerminalConfigAdapter.backgroundCGColor(for: config)
+        let linkUnderlineColor = ConchTheme.palette(for: config.theme).nsLinkUnderlineColor.cgColor
 
         state.controller.setTheme(TerminalConfigAdapter.terminalTheme(for: config))
         state.controller.setTerminalConfiguration(
@@ -180,6 +216,7 @@ enum TerminalSurfaceBootstrapper {
 
         if let terminalView = state.attachedPlatformView as? ConchTerminalView {
             terminalView.setThemeBackgroundColor(backgroundColor)
+            terminalView.updateLinkUnderlineColor(linkUnderlineColor)
         } else {
             let hasShellIntegration = ConchShellIntegration.isIntegrationAvailable(
                 defaultShell: config.normalizedDefaultShell
@@ -187,11 +224,12 @@ enum TerminalSurfaceBootstrapper {
             let initiallyDocked =
                 config.dockedInputBar
                 && hasShellIntegration
-                && TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "") == nil
+                && TerminalInputBarPolicy.sanitizedSubmission(pane.initialCommand ?? "") == nil
             state.makePlatformView = {
                 ConchTerminalView(
                     frame: .zero,
                     backgroundColor: backgroundColor,
+                    linkUnderlineColor: linkUnderlineColor,
                     isDockedInputActive: initiallyDocked
                 )
             }

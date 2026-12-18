@@ -520,7 +520,7 @@ final class TerminalInputFocusProxy {
 @Observable
 @MainActor
 final class ActiveTerminalInputBridge {
-    var activeTabID: UUID?
+    var activePaneID: UUID?
     var isVisible: Bool = false
     var folderName: String = ""
     var draft: String = ""
@@ -565,13 +565,13 @@ final class ActiveTerminalInputBridge {
     @ObservationIgnored
     var onOpenHistorySearch: (() -> Void)?
 
-    func clearActiveOwnerIfNeeded(tabID: UUID) {
-        guard activeTabID == tabID else { return }
+    func clearActiveOwnerIfNeeded(paneID: UUID) {
+        guard activePaneID == paneID else { return }
         clearActiveOwner()
     }
 
     func clearActiveOwner() {
-        activeTabID = nil
+        activePaneID = nil
         isVisible = false
         isFocused = false
         isAutocompleteVisible = false
@@ -743,7 +743,7 @@ struct TerminalInputBar: View {
         .onChange(of: totalBarHeight) { _, newHeight in
             reportBarHeightIfNeeded(newHeight)
         }
-        .onChange(of: bridge.activeTabID) { _, _ in
+        .onChange(of: bridge.activePaneID) { _, _ in
             if bridge.draft.isEmpty {
                 measuredContentHeight = lineHeight
             }

@@ -16,44 +16,13 @@ struct TerminalHostView: View {
                             workspace.id == appState.activeWorkspace?.id
                             && tab.id == workspace.activeTab?.id
 
-                        TerminalLeafView(
+                        TerminalTabContainerView(
                             tab: tab,
-                            workspaceID: workspace.id,
-                            workspaceName: workspace.name,
-                            workingDirectory: workspace.rootURL,
+                            workspace: workspace,
                             isActive: isActive,
-                            config: appState.config,
-                            isOverlayActive: appState.isQuickSwitcherOpen
-                                || appState.isUnstagedPopoverOpen
-                                || appState.isDiffDrawerOpen
-                                || appState.isTerminalSearchOpen,
-                            isSearchOpen: isActive && appState.isTerminalSearchOpen,
-                            searchCommandRequest: isActive ? appState.searchCommandRequest : nil,
-                            sessionStore: appState.sessionStore,
-                            persistsSession: appState.persistsSession,
+                            appState: appState,
                             inputBridge: inputBridge,
-                            blockCopyRequest: isActive ? appState.blockCopyRequest : nil,
-                            onCloseSearch: { appState.closeTerminalSearch() },
-                            onSpawnPreset: { presetName in
-                                _ = appState.spawnPreset(
-                                    named: presetName,
-                                    in: workspace,
-                                    replacingTabID: tab.id
-                                )
-                            },
-                            onWorkingDirectoryChange: { newDirectory in
-                                appState.updateTabWorkingDirectory(
-                                    newDirectory, for: tab, in: workspace
-                                )
-                            },
-                            onNotify: { payload, isBell in
-                                notificationCoordinator?.postNotification(
-                                    payload: payload,
-                                    workspaceID: workspace.id,
-                                    tabID: tab.id,
-                                    isBell: isBell
-                                )
-                            }
+                            notificationCoordinator: notificationCoordinator
                         )
                     }
                 }
@@ -79,6 +48,81 @@ struct TerminalHostView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(TerminalConfigAdapter.backgroundColor(for: appState.config))
+    }
+}
+
+@MainActor
+private struct TerminalTabContainerView: View {
+    let tab: TerminalTab
+    let workspace: Workspace
+    let isActive: Bool
+    let appState: AppState
+    let inputBridge: ActiveTerminalInputBridge
+    let notificationCoordinator: NotificationCoordinator?
+
+    private var reservedInputBarHeight: CGFloat {
+        let activeBarHeight =
+            isActive ? inputBridge.barHeight : TerminalInputDockLayout.restingReservedHeight
+        return TerminalInputDockLayout.reservedBottomHeight(
+            shouldShowInputBar: tab.focusedPane.wantsDockedInputBar,
+            isActive: isActive,
+            activeBarHeight: activeBarHeight
+        )
+    }
+
+    var body: some View {
+        let pane = tab.focusedPane
+        VStack(spacing: 0) {
+            TerminalLeafView(
+                pane: pane,
+                tab: tab,
+                workspaceID: workspace.id,
+                workspaceName: workspace.name,
+                workingDirectory: workspace.rootURL,
+                isActive: isActive,
+                config: appState.config,
+                isOverlayActive: appState.isQuickSwitcherOpen
+                    || appState.isUnstagedPopoverOpen
+                    || appState.isDiffDrawerOpen
+                    || appState.isTerminalSearchOpen,
+                isSearchOpen: isActive && appState.isTerminalSearchOpen,
+                searchCommandRequest: isActive ? appState.searchCommandRequest : nil,
+                sessionStore: appState.sessionStore,
+                persistsSession: appState.persistsSession,
+                inputBridge: inputBridge,
+                blockCopyRequest: isActive ? appState.blockCopyRequest : nil,
+                onCloseSearch: { appState.closeTerminalSearch() },
+                onSpawnPreset: { presetName in
+                    _ = appState.spawnPreset(
+                        named: presetName,
+                        in: workspace,
+                        replacingTabID: tab.id
+                    )
+                },
+                onWorkingDirectoryChange: { newDirectory in
+                    appState.updatePaneWorkingDirectory(
+                        newDirectory, for: pane, in: workspace
+                    )
+                },
+                onNotify: { payload, isBell in
+                    notificationCoordinator?.postNotification(
+                        payload: payload,
+                        workspaceID: workspace.id,
+                        tabID: tab.id,
+                        isBell: isBell
+                    )
+                }
+            )
+
+            if reservedInputBarHeight > 0 {
+                // Tab-level spacer reserves exact space beneath the tab's terminal surface(s)
+                // for the window's single persistent TerminalInputBar (keeping inactive tabs pinned
+                // at resting height for zero PTY SIGWINCH on tab switch).
+                Color.clear
+                    .frame(height: reservedInputBarHeight)
+                    .allowsHitTesting(false)
+            }
+        }
     }
 }
 

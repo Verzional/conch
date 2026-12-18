@@ -4,6 +4,7 @@ import SwiftUI
 
 @MainActor
 struct TerminalLeafView: View {
+    let pane: TerminalPane
     let tab: TerminalTab
     let workspaceID: UUID
     let workspaceName: String
@@ -54,6 +55,7 @@ struct TerminalLeafView: View {
     @Environment(\.conchPalette) private var palette
 
     init(
+        pane: TerminalPane,
         tab: TerminalTab,
         workspaceID: UUID,
         workspaceName: String = "",
@@ -72,6 +74,7 @@ struct TerminalLeafView: View {
         onWorkingDirectoryChange: @escaping (URL) -> Void = { _ in },
         onNotify: @escaping (TerminalNotificationPayload, Bool) -> Void = { _, _ in }
     ) {
+        self.pane = pane
         self.tab = tab
         self.workspaceID = workspaceID
         self.workspaceName = workspaceName
@@ -89,14 +92,14 @@ struct TerminalLeafView: View {
         self.onSpawnPreset = onSpawnPreset
         self.onWorkingDirectoryChange = onWorkingDirectoryChange
         self.onNotify = onNotify
-        self._state = ObservedObject(wrappedValue: tab.terminalState)
+        self._state = ObservedObject(wrappedValue: pane.terminalState)
         let sanitizedInitialCommand =
-            TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "")
+            TerminalInputBarPolicy.sanitizedSubmission(pane.initialCommand ?? "")
         let hasInitialCommand = sanitizedInitialCommand != nil
         self._lastSubmittedCommand = State(initialValue: sanitizedInitialCommand)
         let initialCommandAlreadyFinished =
-            tab.terminalState.lastCommandDurationNanos != nil
-            || tab.terminalState.lastCommandExitCode != nil
+            pane.terminalState.lastCommandDurationNanos != nil
+            || pane.terminalState.lastCommandExitCode != nil
         self._executionVisibility = State(
             initialValue: CommandExecutionVisibilityState(
                 initiallyRunningCommand: hasInitialCommand && !initialCommandAlreadyFinished
@@ -111,7 +114,7 @@ struct TerminalLeafView: View {
         self._bootState = State(
             initialValue: TerminalSurfaceBootState(
                 usesShellIntegration: usesShellIntegration,
-                initiallyReady: tab.hasCompletedInitialBoot
+                initiallyReady: pane.hasCompletedInitialBoot
             )
         )
     }
@@ -125,7 +128,7 @@ struct TerminalLeafView: View {
 
     private var shouldShowInputBar: Bool {
         TerminalInputBarPolicy.shouldShowBar(
-            tabKind: tab.kind,
+            tabKind: pane.kind,
             isCommandHidden: executionVisibility.isBarHidden,
             isMouseCaptured: state.isMouseCaptured,
             isDockedInputEnabled: config.dockedInputBar,
@@ -172,104 +175,86 @@ struct TerminalLeafView: View {
         return min(base + width + 8, 220)
     }
 
-    private var reservedInputBarHeight: CGFloat {
-        let activeBarHeight =
-            isActive ? inputBridge.barHeight : TerminalInputDockLayout.restingReservedHeight
-        return TerminalInputDockLayout.reservedBottomHeight(
-            shouldShowInputBar: shouldShowInputBar,
-            isActive: isActive,
-            activeBarHeight: activeBarHeight
-        )
-    }
-
     var body: some View {
-        VStack(spacing: 0) {
-            ZStack {
-                TerminalSurfaceView(context: state)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .clipped()
-                    .opacity(isActive ? 1 : 0)
-                    .animation(nil, value: isActive)
-                    .allowsHitTesting(isActive)
+        ZStack {
+            TerminalSurfaceView(context: state)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .clipped()
+                .opacity(isActive ? 1 : 0)
+                .animation(nil, value: isActive)
+                .allowsHitTesting(isActive)
 
-                if isActive && !bootState.isReady {
-                    TerminalConfigAdapter.backgroundColor(for: config)
-                        .allowsHitTesting(false)
-                        .transaction { $0.animation = nil }
-                }
-
-                if isActive {
-                    terminalOverlays
-                }
-
-                if isActive && shouldShowInputBar && !isOverlayActive && !historySearchState.isOpen
-                    && autocompleteState.isVisible
-                {
-                    AutocompletePopoverView(
-                        items: autocompleteState.items,
-                        selectedIndex: autocompleteState.selectedIndex,
-                        font: autocompleteFont,
-                        onAccept: acceptCompletion
-                    )
-                    .padding(.leading, autocompleteLeadingInset)
-                    .padding(.bottom, 6)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .transition(.opacity)
-                }
-
-                if isActive && shouldShowInputBar && !isOverlayActive && historySearchState.isOpen {
-                    Color.clear
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            cancelHistorySearch()
-                        }
-
-                    HistorySearchPopoverView(
-                        query: Binding(
-                            get: { historySearchState.query },
-                            set: { updateHistorySearchQuery($0) }
-                        ),
-                        scope: historySearchState.scope,
-                        results: historySearchState.results,
-                        selectedIndex: historySearchState.selectedIndex,
-                        font: autocompleteFont,
-                        focusRequest: historySearchFocusRequest,
-                        onScopeChange: changeHistorySearchScope,
-                        onMoveUp: { historySearchState.moveUp() },
-                        onMoveDown: { historySearchState.moveDown() },
-                        onStepNext: { historySearchState.stepNext() },
-                        onAccept: acceptHistorySearchResult,
-                        onAcceptSelected: acceptSelectedHistorySearchResult,
-                        onCancel: cancelHistorySearch
-                    )
-                    .padding(.leading, TerminalConfigAdapter.windowPaddingX)
-                    .padding(.trailing, TerminalConfigAdapter.windowPaddingX)
-                    .padding(.bottom, 6)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .transition(.opacity)
-                }
+            if isActive && !bootState.isReady {
+                TerminalConfigAdapter.backgroundColor(for: config)
+                    .allowsHitTesting(false)
+                    .transaction { $0.animation = nil }
             }
 
-            if reservedInputBarHeight > 0 {
-                // Lightweight spacer reserves exact space beneath TerminalSurfaceView for the
-                // window's single persistent TerminalInputBar (keeping inactive tabs pinned at
-                // resting height for zero PTY SIGWINCH on tab switch).
+            if isActive {
+                terminalOverlays
+            }
+
+            if isActive && shouldShowInputBar && !isOverlayActive && !historySearchState.isOpen
+                && autocompleteState.isVisible
+            {
+                AutocompletePopoverView(
+                    items: autocompleteState.items,
+                    selectedIndex: autocompleteState.selectedIndex,
+                    font: autocompleteFont,
+                    onAccept: acceptCompletion
+                )
+                .padding(.leading, autocompleteLeadingInset)
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .transition(.opacity)
+            }
+
+            if isActive && shouldShowInputBar && !isOverlayActive && historySearchState.isOpen {
                 Color.clear
-                    .frame(height: reservedInputBarHeight)
-                    .allowsHitTesting(false)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        cancelHistorySearch()
+                    }
+
+                HistorySearchPopoverView(
+                    query: Binding(
+                        get: { historySearchState.query },
+                        set: { updateHistorySearchQuery($0) }
+                    ),
+                    scope: historySearchState.scope,
+                    results: historySearchState.results,
+                    selectedIndex: historySearchState.selectedIndex,
+                    font: autocompleteFont,
+                    focusRequest: historySearchFocusRequest,
+                    onScopeChange: changeHistorySearchScope,
+                    onMoveUp: { historySearchState.moveUp() },
+                    onMoveDown: { historySearchState.moveDown() },
+                    onStepNext: { historySearchState.stepNext() },
+                    onAccept: acceptHistorySearchResult,
+                    onAcceptSelected: acceptSelectedHistorySearchResult,
+                    onCancel: cancelHistorySearch
+                )
+                .padding(.leading, TerminalConfigAdapter.windowPaddingX)
+                .padding(.trailing, TerminalConfigAdapter.windowPaddingX)
+                .padding(.bottom, 6)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .transition(.opacity)
             }
         }
         .onAppear {
             TerminalSurfaceBootstrapper.configureIfNeeded(
+                pane: pane,
                 tab: tab,
                 workingDirectory: workingDirectory,
                 config: config,
                 isActive: isActive
             )
+            pane.wantsDockedInputBar = shouldShowInputBar
+            pane.isCommandRunning = executionVisibility.isCommandInFlight
             configureInteractionController()
             if persistsSession {
                 let controller = interactionController
-                tab.captureScrollbackForPersistence = { [weak controller] in
+                pane.captureScrollbackForPersistence = { [weak controller] in
                     controller?.captureScrollbackForPersistence() ?? .skipped
                 }
             }
@@ -278,7 +263,7 @@ struct TerminalLeafView: View {
                 if executionVisibility.isBarHidden,
                     state.lastCommandDurationNanos != nil || state.lastCommandExitCode != nil
                 {
-                    tab.hasError = (state.lastCommandExitCode ?? 0) != 0
+                    pane.hasError = (state.lastCommandExitCode ?? 0) != 0
                     handleCommandFinished()
                 }
             }
@@ -299,7 +284,7 @@ struct TerminalLeafView: View {
             interactionController.setBlockHoverSuppressed(executionVisibility.isBarHidden)
             interactionController.attachPlatformViewHooks(on: state, isActive: active)
             if active {
-                if tab.hasCompletedInitialBoot && !bootState.isReady {
+                if pane.hasCompletedInitialBoot && !bootState.isReady {
                     completeInitialBoot()
                 } else {
                     armBootSafetyTimeoutIfNeeded()
@@ -333,19 +318,21 @@ struct TerminalLeafView: View {
             handleDraftChange(newDraft)
         }
         .onChange(of: activeFolderName) { _, newFolder in
-            if isActive && inputBridge.activeTabID == tab.id && inputBridge.folderName != newFolder
+            if isActive && inputBridge.activePaneID == pane.id
+                && inputBridge.folderName != newFolder
             {
                 inputBridge.folderName = newFolder
             }
         }
         .onChange(of: autocompleteState.isVisible) { _, visible in
-            if isActive && inputBridge.activeTabID == tab.id
+            if isActive && inputBridge.activePaneID == pane.id
                 && inputBridge.isAutocompleteVisible != visible
             {
                 inputBridge.isAutocompleteVisible = visible
             }
         }
         .onChange(of: shouldShowInputBar) { _, visible in
+            pane.wantsDockedInputBar = visible
             interactionController.setDockedInputActive(visible, on: state)
             if !visible {
                 dismissAutocomplete(reset: true)
@@ -356,6 +343,9 @@ struct TerminalLeafView: View {
                 scheduleSurfaceGeometrySync()
                 syncFocus()
             }
+        }
+        .onChange(of: executionVisibility.isCommandInFlight) { _, running in
+            pane.isCommandRunning = running
         }
         .onChange(of: executionVisibility.isBarHidden) { _, hidden in
             interactionController.setBlockHoverSuppressed(hidden || historySearchState.isOpen)
@@ -380,15 +370,15 @@ struct TerminalLeafView: View {
         }
         .onChange(of: config) { _, newConfig in
             interactionController.externalEditor = newConfig.externalEditor
-            TerminalSurfaceBootstrapper.applyAppearance(config: newConfig, to: tab)
+            TerminalSurfaceBootstrapper.applyAppearance(config: newConfig, to: pane)
         }
         .onReceive(state.$workingDirectory.dropFirst()) { pwd in
             guard let pwd, !pwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 return
             }
             handleBootTrigger(bootState.receivedShellReadySignal())
-            if tab.hasCompletedInitialBoot {
-                tab.markScrollbackDirty()
+            if pane.hasCompletedInitialBoot {
+                pane.markScrollbackDirty()
             }
             let resolvedURL: URL
             if pwd.lowercased().hasPrefix("file://"), let url = URL(string: pwd), url.isFileURL {
@@ -403,12 +393,12 @@ struct TerminalLeafView: View {
             let exitCode = state.lastCommandExitCode
             let submitted = lastSubmittedCommand
             lastSubmittedCommand = nil
-            tab.hasError = (exitCode ?? 0) != 0
+            pane.hasError = (exitCode ?? 0) != 0
 
             if TerminalNotificationPolicy.shouldNotifyCommandCompletion(
                 durationNanos: durationNanos,
                 thresholdSeconds: config.notificationThresholdSeconds,
-                hasCompletedInitialBoot: tab.hasCompletedInitialBoot
+                hasCompletedInitialBoot: pane.hasCompletedInitialBoot
             ),
                 TerminalNotificationPolicy.shouldDeliver(
                     notificationsEnabled: config.notificationsEnabled,
@@ -429,7 +419,7 @@ struct TerminalLeafView: View {
         }
         .onReceive(state.$lastDesktopNotificationAt.dropFirst()) { timestamp in
             guard timestamp != nil,
-                tab.hasCompletedInitialBoot,
+                pane.hasCompletedInitialBoot,
                 TerminalNotificationPolicy.shouldDeliver(
                     notificationsEnabled: config.notificationsEnabled,
                     isAppActive: NSApp.isActive,
@@ -448,7 +438,7 @@ struct TerminalLeafView: View {
         }
         .onReceive(state.$bellCount.dropFirst()) { count in
             guard count > 0,
-                tab.hasCompletedInitialBoot,
+                pane.hasCompletedInitialBoot,
                 TerminalNotificationPolicy.shouldDeliver(
                     notificationsEnabled: config.notificationsEnabled,
                     isAppActive: NSApp.isActive,
@@ -466,8 +456,8 @@ struct TerminalLeafView: View {
             onNotify(payload, true)
         }
         .onChange(of: state.title) { _, _ in
-            if tab.hasCompletedInitialBoot {
-                tab.markScrollbackDirty()
+            if pane.hasCompletedInitialBoot {
+                pane.markScrollbackDirty()
             }
             interactionController.invalidateBlockCache(clearHover: false)
         }
@@ -489,8 +479,8 @@ struct TerminalLeafView: View {
             handleSearchCommand(request)
         }
         .onDisappear {
-            inputBridge.clearActiveOwnerIfNeeded(tabID: tab.id)
-            tab.captureScrollbackForPersistence = nil
+            inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
+            pane.captureScrollbackForPersistence = nil
             clearBlockHoverTask?.cancel()
             hideBarGraceTask?.cancel()
             bootRevealTask?.cancel()
@@ -587,8 +577,8 @@ struct TerminalLeafView: View {
             return
         }
         commandHistory.append(sanitized)
-        tab.hasUserCommandActivity = true
-        tab.markScrollbackDirty()
+        pane.hasUserCommandActivity = true
+        pane.markScrollbackDirty()
         handleBootTrigger(bootState.userSubmittedCommand())
 
         // Intercept native `conch spawn [preset]` without forwarding to zsh.
@@ -650,10 +640,10 @@ struct TerminalLeafView: View {
     }
 
     private func handleCommandFinished() {
-        if tab.hasCompletedInitialBoot {
-            tab.hasUserCommandActivity = true
+        if pane.hasCompletedInitialBoot {
+            pane.hasUserCommandActivity = true
         }
-        tab.markScrollbackDirty()
+        pane.markScrollbackDirty()
         interactionController.invalidateBlockCache(clearHover: false)
         hideBarGraceTask?.cancel()
         hideBarGraceTask = nil
@@ -670,15 +660,16 @@ struct TerminalLeafView: View {
     }
 
     private func scheduleScrollbackSnapshotSave() {
-        guard persistsSession, tab.hasCompletedInitialBoot else { return }
+        guard persistsSession, pane.hasCompletedInitialBoot else { return }
         scrollbackSaveTask?.cancel()
         let store = sessionStore
+        let paneID = pane.id
         let tabID = tab.id
         scrollbackSaveTask = Task {
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            let capturedGeneration = tab.scrollbackGeneration
-            let hasActivity = tab.hasUserCommandActivity
+            let capturedGeneration = pane.scrollbackGeneration
+            let hasActivity = pane.hasUserCommandActivity
             guard
                 case .files(let files) = interactionController.captureScrollbackFilesForPersistence()
             else {
@@ -694,15 +685,15 @@ struct TerminalLeafView: View {
                     return false
                 }
                 // Never wipe previously saved scrollback with an empty capture unless the user
-                // actually ran commands in this tab (e.g. `clear`).
+                // actually ran commands in this pane (e.g. `clear`).
                 if (content?.isEmpty ?? true) && !hasActivity {
                     return false
                 }
-                return await store.saveTabScrollback(content, for: tabID)
+                return await store.savePaneScrollback(content, paneID: paneID, tabID: tabID)
             }.value
 
             guard persisted, !Task.isCancelled else { return }
-            tab.markScrollbackPersisted(generation: capturedGeneration)
+            pane.markScrollbackPersisted(generation: capturedGeneration)
         }
     }
 
@@ -712,7 +703,7 @@ struct TerminalLeafView: View {
 
     private func syncInputBridge() {
         guard isActive else { return }
-        inputBridge.activeTabID = tab.id
+        inputBridge.activePaneID = pane.id
         inputBridge.isVisible = shouldShowInputBar
         inputBridge.folderName = activeFolderName
         if inputBridge.draft != inputDraft {
@@ -781,7 +772,7 @@ struct TerminalLeafView: View {
     private func handleDockedInputBarToggle(wasDocked: Bool, isDocked: Bool) {
         guard wasDocked, !isDocked else { return }
         guard usesShellIntegration,
-            tab.hasCompletedInitialBoot,
+            pane.hasCompletedInitialBoot,
             !executionVisibility.isBarHidden,
             !state.isMouseCaptured
         else {
@@ -949,7 +940,7 @@ struct TerminalLeafView: View {
         autocompleteTask = nil
         autocompleteState.reset()
         inputDraft = updated
-        if isActive && inputBridge.activeTabID == tab.id {
+        if isActive && inputBridge.activePaneID == pane.id {
             inputBridge.draft = updated
             inputBridge.isAutocompleteVisible = false
             inputBridge.isFocused = true
@@ -1057,7 +1048,7 @@ struct TerminalLeafView: View {
         commandHistory.resetNavigation()
         autocompleteState.dismiss(forDraft: result.command)
         inputDraft = result.command
-        if isActive && inputBridge.activeTabID == tab.id {
+        if isActive && inputBridge.activePaneID == pane.id {
             inputBridge.draft = result.command
             inputBridge.isFocused = true
         }
@@ -1085,7 +1076,7 @@ struct TerminalLeafView: View {
         if inputDraft != restored {
             inputDraft = restored
         }
-        if isActive && inputBridge.activeTabID == tab.id {
+        if isActive && inputBridge.activePaneID == pane.id {
             if inputBridge.draft != restored {
                 inputBridge.draft = restored
             }
@@ -1107,7 +1098,7 @@ struct TerminalLeafView: View {
         if inputDraft != restored {
             inputDraft = restored
         }
-        if isActive && inputBridge.activeTabID == tab.id && inputBridge.draft != restored {
+        if isActive && inputBridge.activePaneID == pane.id && inputBridge.draft != restored {
             inputBridge.draft = restored
         }
     }
@@ -1174,7 +1165,7 @@ struct TerminalLeafView: View {
     }
 
     private func completeInitialBoot() {
-        tab.hasCompletedInitialBoot = true
+        pane.hasCompletedInitialBoot = true
         bootRevealTask?.cancel()
         bootRevealTask = nil
         bootSafetyTask?.cancel()
@@ -1218,8 +1209,8 @@ struct TerminalLeafView: View {
             handleBootTrigger(bootState.surfaceDidLayoutNonZero())
         }
         interactionController.onRawPTYInput = {
-            if tab.hasCompletedInitialBoot {
-                tab.markScrollbackDirty()
+            if pane.hasCompletedInitialBoot {
+                pane.markScrollbackDirty()
             }
         }
         interactionController.onSearchEvent = { event in
