@@ -104,7 +104,7 @@ struct TerminalLeafView: View {
         )
         let usesShellIntegration =
             !hasInitialCommand
-            && ConchShellIntegration.isZshShell(
+            && ConchShellIntegration.isIntegrationAvailable(
                 defaultShell: config.normalizedDefaultShell,
                 userEnvironment: ProcessInfo.processInfo.environment
             )
@@ -116,18 +116,26 @@ struct TerminalLeafView: View {
         )
     }
 
+    private var activeShell: SupportedShell {
+        ConchShellIntegration.classify(
+            defaultShell: config.normalizedDefaultShell,
+            userEnvironment: ProcessInfo.processInfo.environment
+        )
+    }
+
     private var shouldShowInputBar: Bool {
         TerminalInputBarPolicy.shouldShowBar(
             tabKind: tab.kind,
             isCommandHidden: executionVisibility.isBarHidden,
             isMouseCaptured: state.isMouseCaptured,
-            isDockedInputEnabled: config.dockedInputBar
+            isDockedInputEnabled: config.dockedInputBar,
+            supportsShellIntegration: usesShellIntegration
         )
     }
 
-    /// Whether this tab's shell runs Conch's zsh integration (and therefore reads the live mode file).
+    /// Whether this tab's shell runs Conch's shell integration (and therefore reads the live mode file).
     private var usesShellIntegration: Bool {
-        ConchShellIntegration.isZshShell(
+        ConchShellIntegration.isIntegrationAvailable(
             defaultShell: config.normalizedDefaultShell,
             userEnvironment: ProcessInfo.processInfo.environment
         )
@@ -862,6 +870,7 @@ struct TerminalLeafView: View {
         let sessionEntries = commandHistory.entries
         let store = sessionStore
         let wsID = workspaceID
+        let shell = activeShell
 
         autocompleteTask = Task {
             if debounceMilliseconds > 0 {
@@ -879,7 +888,8 @@ struct TerminalLeafView: View {
                 for: snapshotDraft,
                 workingDirectory: cwd,
                 sessionHistory: sessionEntries,
-                workspaceCommandFrequencies: workspaceFrequencies
+                workspaceCommandFrequencies: workspaceFrequencies,
+                shell: shell
             )
 
             guard !Task.isCancelled,
@@ -1002,6 +1012,7 @@ struct TerminalLeafView: View {
         let sessionEntries = commandHistory.entries
         let store = sessionStore
         let wsID = workspaceID
+        let shell = activeShell
 
         historySearchTask = Task {
             if debounceMilliseconds > 0 {
@@ -1020,6 +1031,7 @@ struct TerminalLeafView: View {
                 scope: snapshotScope,
                 sessionHistory: sessionEntries,
                 sqlHistory: sqlHistory,
+                shell: shell,
                 limit: 50
             )
 

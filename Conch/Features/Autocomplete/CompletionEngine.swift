@@ -250,6 +250,83 @@ nonisolated enum CompletionTextMatcher {
         }
         return String(line[line.index(after: semicolon)...])
     }
+
+    /// Parses `~/.bash_history` bytes, ignoring `#<digits>` timestamp comments (`HISTTIMEFORMAT`),
+    /// trimming whitespace, and skipping blank lines.
+    static func parseBashHistory(data: Data) -> [String] {
+        guard !data.isEmpty else { return [] }
+
+        let decoded = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        var commands: [String] = []
+        for rawLine in decoded.components(separatedBy: "\n") {
+            let trimmed = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty else { continue }
+            if trimmed.hasPrefix("#") {
+                let rest = trimmed.dropFirst()
+                if !rest.isEmpty && rest.allSatisfy(\.isASCII) && rest.allSatisfy(\.isNumber) {
+                    continue
+                }
+            }
+            commands.append(trimmed)
+        }
+        return commands
+    }
+
+    /// Parses Fish's YAML-like `fish_history` (`- cmd: <command>` entries, ignoring `when:`/`paths:`
+    /// metadata) and unescapes `\\` -> `\` and `\n` -> newline.
+    static func parseFishHistory(data: Data) -> [String] {
+        guard !data.isEmpty else { return [] }
+
+        let decoded = String(decoding: data, as: UTF8.self)
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .replacingOccurrences(of: "\r", with: "\n")
+
+        let prefix = "- cmd: "
+        var commands: [String] = []
+        for rawLine in decoded.components(separatedBy: "\n") {
+            guard rawLine.hasPrefix(prefix) else { continue }
+            let escapedPayload = rawLine.dropFirst(prefix.count)
+            let unescaped = unescapeFishHistoryPayload(escapedPayload)
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !unescaped.isEmpty {
+                commands.append(unescaped)
+            }
+        }
+        return commands
+    }
+
+    private static func unescapeFishHistoryPayload(_ payload: Substring) -> String {
+        var result = ""
+        result.reserveCapacity(payload.count)
+        var i = payload.startIndex
+        while i < payload.endIndex {
+            let ch = payload[i]
+            if ch == "\\" {
+                let next = payload.index(after: i)
+                if next < payload.endIndex {
+                    let escapedChar = payload[next]
+                    switch escapedChar {
+                    case "\\":
+                        result.append("\\")
+                        i = payload.index(after: next)
+                        continue
+                    case "n":
+                        result.append("\n")
+                        i = payload.index(after: next)
+                        continue
+                    default:
+                        break
+                    }
+                }
+            }
+            result.append(ch)
+            i = payload.index(after: i)
+        }
+        return result
+    }
 }
 
 /// Off-`@MainActor` autocomplete engine merging `~/.zsh_history`, curated bundled command specs,
@@ -295,27 +372,38 @@ actor CompletionEngine {
         "sh", "zsh", "bash", "py", "rb", "js", "ts", "mjs", "cjs", "command",
     ]
 
-    private let historyFileURL: URL
+    private struct HistoryCacheKey: Hashable {
+        let path: String
+        let shell: SupportedShell
+    }
+
+    private struct CachedShellHistory {
+        let fingerprint: FileFingerprint?
+        let entries: [HistoryEntry]
+    }
+
+    private let explicitHistoryFileURL: URL?
     private let homeDirectoryURL: URL
+    private let xdgDataHomeURL: URL?
     private let bundle: Bundle
 
     private var specsLoaded = false
     private var specsByName: [String: CommandSpec] = [:]
     private var rootSpecList: [CommandSpec] = []
 
-    private var cachedHistoryFingerprint: FileFingerprint?
-    private var cachedHistoryEntries: [HistoryEntry] = []
+    private var historyCache: [HistoryCacheKey: CachedShellHistory] = [:]
 
     private var cachedPackageScripts: CachedPackageScripts?
 
     init(
         historyFileURL: URL? = nil,
         homeDirectoryURL: URL = FileManager.default.homeDirectoryForCurrentUser,
-        bundle: Bundle = .main
+        bundle: Bundle = .main,
+        xdgDataHomeURL: URL? = nil
     ) {
         self.homeDirectoryURL = homeDirectoryURL
-        self.historyFileURL =
-            historyFileURL ?? homeDirectoryURL.appendingPathComponent(".zsh_history")
+        self.explicitHistoryFileURL = historyFileURL
+        self.xdgDataHomeURL = xdgDataHomeURL
         self.bundle = bundle
     }
 
@@ -324,6 +412,7 @@ actor CompletionEngine {
         workingDirectory: URL,
         sessionHistory: [String] = [],
         workspaceCommandFrequencies: [CommandFrequency] = [],
+        shell: SupportedShell = .zsh,
         limit: Int = 12
     ) async -> [CompletionItem] {
         let trimmedInput = input.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -422,7 +511,8 @@ actor CompletionEngine {
             trimmedInput: trimmedInput,
             strictPrefixOnly: isPathDrilling || context.tokenIndex >= 1,
             sessionHistory: sessionHistory,
-            workspaceCommandFrequencies: workspaceCommandFrequencies
+            workspaceCommandFrequencies: workspaceCommandFrequencies,
+            shell: shell
         )
 
         let sortedContextual = deduplicateAndSort(contextualCandidates)
@@ -451,20 +541,20 @@ actor CompletionEngine {
         return Array(merged.prefix(limit))
     }
 
-    /// Merges session history, SQLite command history, and (in `.all` scope) cached `~/.zsh_history`
+    /// Merges session history, SQLite command history, and (in `.all` scope) cached shell history
     /// for `⌃R` reverse fuzzy history search.
     func searchHistory(
         query: String,
         scope: HistorySearchScope,
         sessionHistory: [String],
         sqlHistory: [GlobalCommandHistoryEntry],
+        shell: SupportedShell = .zsh,
         limit: Int = 50
     ) async -> [HistorySearchResult] {
         guard limit > 0 else { return [] }
 
-        if scope == .all {
-            reloadHistoryIfNeeded()
-        }
+        let shellHistoryEntries: [HistoryEntry] =
+            scope == .all ? loadHistoryEntries(for: shell) : []
 
         struct MergedStats {
             var totalFrequency: Int
@@ -475,13 +565,13 @@ actor CompletionEngine {
 
         var merged: [String: MergedStats] = [:]
         merged.reserveCapacity(
-            (scope == .all ? cachedHistoryEntries.count : 0) + sqlHistory.count + sessionHistory.count
+            shellHistoryEntries.count + sqlHistory.count + sessionHistory.count
         )
 
         var maxOrder = 0
 
         if scope == .all {
-            for entry in cachedHistoryEntries {
+            for entry in shellHistoryEntries {
                 let cleaned = entry.command.trimmingCharacters(in: .whitespacesAndNewlines)
                 guard !cleaned.isEmpty, !cleaned.contains("\n"), !cleaned.contains("\r") else {
                     continue
@@ -824,17 +914,18 @@ actor CompletionEngine {
         trimmedInput: String,
         strictPrefixOnly: Bool,
         sessionHistory: [String],
-        workspaceCommandFrequencies: [CommandFrequency]
+        workspaceCommandFrequencies: [CommandFrequency],
+        shell: SupportedShell
     ) -> [CompletionItem] {
-        reloadHistoryIfNeeded()
+        let shellHistoryEntries = loadHistoryEntries(for: shell)
 
         var merged: [String: (frequency: Int, recencyOrder: Int, workspaceFrequency: Int)] = [:]
         merged.reserveCapacity(
-            cachedHistoryEntries.count + sessionHistory.count + workspaceCommandFrequencies.count
+            shellHistoryEntries.count + sessionHistory.count + workspaceCommandFrequencies.count
         )
 
         var maxOrder = 0
-        for entry in cachedHistoryEntries {
+        for entry in shellHistoryEntries {
             guard !entry.command.contains("\n"), !entry.command.contains("\r") else { continue }
             merged[entry.command] = (entry.frequency, entry.recencyOrder, 0)
             if entry.recencyOrder > maxOrder { maxOrder = entry.recencyOrder }
@@ -904,21 +995,69 @@ actor CompletionEngine {
         return items
     }
 
-    private func reloadHistoryIfNeeded() {
-        let fingerprint = fileFingerprint(at: historyFileURL)
-        if fingerprint == cachedHistoryFingerprint {
-            return
+    private func resolvedHistoryURL(for shell: SupportedShell) -> URL? {
+        if let explicitHistoryFileURL {
+            return explicitHistoryFileURL
         }
-        cachedHistoryFingerprint = fingerprint
+        switch shell {
+        case .zsh:
+            return homeDirectoryURL.appendingPathComponent(".zsh_history", isDirectory: false)
+        case .bash:
+            return homeDirectoryURL.appendingPathComponent(".bash_history", isDirectory: false)
+        case .fish:
+            let baseDataDir: URL
+            if let xdgDataHomeURL {
+                baseDataDir = xdgDataHomeURL
+            } else if homeDirectoryURL.standardizedFileURL
+                == FileManager.default.homeDirectoryForCurrentUser.standardizedFileURL,
+                let rawXDG = ProcessInfo.processInfo.environment["XDG_DATA_HOME"]?
+                    .trimmingCharacters(in: .whitespacesAndNewlines),
+                !rawXDG.isEmpty
+            {
+                baseDataDir = URL(fileURLWithPath: rawXDG, isDirectory: true)
+            } else {
+                baseDataDir = homeDirectoryURL
+                    .appendingPathComponent(".local", isDirectory: true)
+                    .appendingPathComponent("share", isDirectory: true)
+            }
+            return baseDataDir
+                .appendingPathComponent("fish", isDirectory: true)
+                .appendingPathComponent("fish_history", isDirectory: false)
+        case .unsupported:
+            return nil
+        }
+    }
+
+    private func loadHistoryEntries(for shell: SupportedShell) -> [HistoryEntry] {
+        guard let url = resolvedHistoryURL(for: shell) else {
+            return []
+        }
+
+        let cacheKey = HistoryCacheKey(path: url.standardizedFileURL.path, shell: shell)
+        let fingerprint = fileFingerprint(at: url)
+        if let cached = historyCache[cacheKey], cached.fingerprint == fingerprint {
+            return cached.entries
+        }
 
         guard fingerprint != nil,
-            let data = try? Data(contentsOf: historyFileURL)
+            let data = try? Data(contentsOf: url)
         else {
-            cachedHistoryEntries = []
-            return
+            historyCache[cacheKey] = CachedShellHistory(fingerprint: fingerprint, entries: [])
+            return []
         }
 
-        let commands = CompletionTextMatcher.parseZshHistory(data: data)
+        let commands: [String]
+        switch shell {
+        case .zsh:
+            commands = CompletionTextMatcher.parseZshHistory(data: data)
+        case .bash:
+            commands = CompletionTextMatcher.parseBashHistory(data: data)
+        case .fish:
+            commands = CompletionTextMatcher.parseFishHistory(data: data)
+        case .unsupported:
+            commands = []
+        }
+
         var counts: [String: (frequency: Int, lastOrder: Int)] = [:]
         counts.reserveCapacity(commands.count)
 
@@ -927,9 +1066,11 @@ actor CompletionEngine {
             counts[command] = ((prev?.frequency ?? 0) + 1, index + 1)
         }
 
-        cachedHistoryEntries = counts.map { key, value in
+        let entries = counts.map { key, value in
             HistoryEntry(command: key, frequency: value.frequency, recencyOrder: value.lastOrder)
         }
+        historyCache[cacheKey] = CachedShellHistory(fingerprint: fingerprint, entries: entries)
+        return entries
     }
 
     // MARK: - Dynamic Generators (Zero Subprocess)

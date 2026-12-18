@@ -76,6 +76,87 @@ struct CompletionEngineTests {
         #expect(parsed == ["git status", "echo café", "plain command", "echo one \ntwo"])
     }
 
+    @Test func parsesBashHistoryWithTimestampsAndFishHistoryWithEscapes() {
+        let bashRaw = Data(
+            """
+            #1710000001
+            git status
+            #1710000002
+              pnpm test --watch  
+
+            # not a timestamp comment
+            echo hello
+            """.utf8
+        )
+        #expect(
+            CompletionTextMatcher.parseBashHistory(data: bashRaw)
+                == ["git status", "pnpm test --watch", "# not a timestamp comment", "echo hello"]
+        )
+
+        let fishRaw = Data(
+            """
+            - cmd: git status
+              when: 1710000001
+            - cmd: echo foo\\\\bar\\\\baz
+              when: 1710000002
+              paths:
+                - /tmp/file.txt
+            - cmd: echo line1\\nline2
+              when: 1710000003
+            """.utf8
+        )
+        #expect(
+            CompletionTextMatcher.parseFishHistory(data: fishRaw)
+                == ["git status", #"echo foo\bar\baz"#, "echo line1\nline2"]
+        )
+    }
+
+    @Test func switchesShellHistorySourcesWithoutStaleCacheBleed() async throws {
+        let fakeHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-multish-hist-\(UUID().uuidString)", isDirectory: true)
+        let fishShareDir = fakeHome.appendingPathComponent(".local/share/fish", isDirectory: true)
+        try FileManager.default.createDirectory(at: fishShareDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fakeHome) }
+
+        try Data(": 1710000001:0;zsh-only-cmd --flag\n".utf8).write(
+            to: fakeHome.appendingPathComponent(".zsh_history")
+        )
+        try Data("#1710000002\nbash-only-cmd --flag\n".utf8).write(
+            to: fakeHome.appendingPathComponent(".bash_history")
+        )
+        try Data("- cmd: fish-only-cmd --flag\n  when: 1710000003\n".utf8).write(
+            to: fishShareDir.appendingPathComponent("fish_history")
+        )
+
+        let engine = CompletionEngine(homeDirectoryURL: fakeHome)
+
+        let zshResults = await engine.suggest(for: "zsh-only", workingDirectory: fakeHome, shell: .zsh)
+        #expect(zshResults.contains { $0.kind == .history && $0.insertText == "zsh-only-cmd --flag" })
+
+        let bashResults = await engine.suggest(
+            for: "bash-only",
+            workingDirectory: fakeHome,
+            shell: .bash
+        )
+        #expect(bashResults.contains { $0.kind == .history && $0.insertText == "bash-only-cmd --flag" })
+        let bashBleed = await engine.suggest(for: "zsh-only", workingDirectory: fakeHome, shell: .bash)
+        #expect(!bashBleed.contains { $0.insertText == "zsh-only-cmd --flag" })
+
+        let fishResults = await engine.suggest(
+            for: "fish-only",
+            workingDirectory: fakeHome,
+            shell: .fish
+        )
+        #expect(fishResults.contains { $0.kind == .history && $0.insertText == "fish-only-cmd --flag" })
+
+        let unsupportedResults = await engine.suggest(
+            for: "zsh-only",
+            workingDirectory: fakeHome,
+            shell: .unsupported
+        )
+        #expect(unsupportedResults.isEmpty)
+    }
+
     @Test func historySuggestionsRankDeduplicateAndReloadOnMtimeChange() async throws {
         let tempDir = FileManager.default.temporaryDirectory
             .appendingPathComponent("conch-hist-\(UUID().uuidString)", isDirectory: true)

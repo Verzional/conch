@@ -235,6 +235,61 @@ struct HistorySearchTests {
         #expect(pnpmMatches.first?.isCurrentWorkspace == true)
     }
 
+    @Test func searchHistorySwitchesAcrossZshBashFishAndUnsupportedShells() async throws {
+        let fakeHome = try makeTempDirectory()
+        let fishDir = fakeHome.appendingPathComponent(".local/share/fish", isDirectory: true)
+        try FileManager.default.createDirectory(at: fishDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fakeHome) }
+
+        try Data(": 1700000001:0;deploy-zsh-prod\n".utf8).write(
+            to: fakeHome.appendingPathComponent(".zsh_history")
+        )
+        try Data("#1700000002\ndeploy-bash-prod\n".utf8).write(
+            to: fakeHome.appendingPathComponent(".bash_history")
+        )
+        try Data("- cmd: deploy-fish-prod\n  when: 1700000003\n".utf8).write(
+            to: fishDir.appendingPathComponent("fish_history")
+        )
+
+        let engine = CompletionEngine(homeDirectoryURL: fakeHome)
+
+        let zshHits = await engine.searchHistory(
+            query: "deploy",
+            scope: .all,
+            sessionHistory: [],
+            sqlHistory: [],
+            shell: .zsh
+        )
+        #expect(zshHits.map(\.command) == ["deploy-zsh-prod"])
+
+        let bashHits = await engine.searchHistory(
+            query: "deploy",
+            scope: .all,
+            sessionHistory: [],
+            sqlHistory: [],
+            shell: .bash
+        )
+        #expect(bashHits.map(\.command) == ["deploy-bash-prod"])
+
+        let fishHits = await engine.searchHistory(
+            query: "deploy",
+            scope: .all,
+            sessionHistory: [],
+            sqlHistory: [],
+            shell: .fish
+        )
+        #expect(fishHits.map(\.command) == ["deploy-fish-prod"])
+
+        let unsupportedHits = await engine.searchHistory(
+            query: "deploy",
+            scope: .all,
+            sessionHistory: [],
+            sqlHistory: [],
+            shell: .unsupported
+        )
+        #expect(unsupportedHits.isEmpty)
+    }
+
     @Test func historySearchStateLifecycleAndWrappingNavigation() {
         var state = HistorySearchState()
         #expect(!state.isOpen)
