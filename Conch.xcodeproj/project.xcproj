@@ -52,16 +52,16 @@
       ],
       "package-product-members": [
         {
+          "package": "Sparkle",
+          "product-name": "Sparkle",
+          "build-phase": { "build-phase": "frameworks" },
+        }, {
           "package": "libghostty-spm",
           "product-name": "GhosttyTerminal",
           "build-phase": { "build-phase": "frameworks" },
         }, {
           "package": "libghostty-spm",
           "product-name": "GhosttyTheme",
-          "build-phase": { "build-phase": "frameworks" },
-        }, {
-          "package": "Sparkle",
-          "product-name": "Sparkle",
           "build-phase": { "build-phase": "frameworks" },
         },
       ],
@@ -188,6 +188,7 @@
     "CLANG_WARN_UNREACHABLE_CODE": "YES",
     "CLANG_WARN__DUPLICATE_METHOD_MATCH": "YES",
     "COPY_PHASE_STRIP": "NO",
+    "DEAD_CODE_STRIPPING": "YES",
     "DEBUG_INFORMATION_FORMAT[config=Debug]": "dwarf",
     "DEBUG_INFORMATION_FORMAT[config=Release]": "dwarf-with-dsym",
     "DEVELOPMENT_TEAM": "Y335V6WGLV",
