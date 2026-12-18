@@ -95,7 +95,7 @@ struct TerminalConfigAdapterTests {
         #expect(tab.terminalState.configuration.envVars["CONCH_DOCKED_MODE_FILE"] != nil)
     }
 
-    @Test func bootstrapperConfiguresBeforeMountAndIsIdempotent() {
+    @Test func bootstrapperConfiguresBeforeMountAndIsIdempotent() throws {
         let tab = TerminalTab(name: "Server", kind: .server, initialCommand: "pnpm dev")
         let firstDir = URL(fileURLWithPath: "/tmp/first", isDirectory: true)
         let secondDir = URL(fileURLWithPath: "/tmp/second", isDirectory: true)
@@ -159,7 +159,20 @@ struct TerminalConfigAdapterTests {
         let dockedAgentView = idleAgent.terminalState.makePlatformView?() as? ConchTerminalView
         #expect(dockedAgentView?.isDockedInputActive == true)
 
-        // Non-zsh shells keep the `-lic '...; exec <shell> -l'` fallback for initial commands.
+        // Bash receives first-class `--rcfile ... -i` integration and env vars.
+        let stagedBashDir = try #require(
+            ConchShellIntegration.preparedStagingDirectory(defaultShell: "/bin/bash", bundle: .main)
+        )
+        #expect(
+            FileManager.default.fileExists(
+                atPath: stagedBashDir.appendingPathComponent(".bashrc").path
+            )
+        )
+        #expect(
+            FileManager.default.fileExists(
+                atPath: stagedBashDir.appendingPathComponent("conch-integration").path
+            )
+        )
         var bashConfig = config
         bashConfig.defaultShell = "/bin/bash"
         let bashServer = TerminalTab(name: "Server", kind: .server, initialCommand: "pnpm dev")
@@ -169,11 +182,67 @@ struct TerminalConfigAdapterTests {
             config: bashConfig,
             isActive: true
         )
-        #expect(
-            bashServer.terminalState.configuration.command
-                == "/bin/bash -lic 'pnpm dev; exec '\\''/bin/bash'\\'' -l'"
+        #expect(bashServer.terminalState.configuration.command?.contains("/bin/bash --rcfile ") == true)
+        #expect(bashServer.terminalState.configuration.command?.contains(" -i") == true)
+        #expect(bashServer.terminalState.configuration.envVars["CONCH_SHELL_INTEGRATION_DIR"] != nil)
+        #expect(bashServer.terminalState.configuration.envVars["BASH_SILENCE_DEPRECATION_WARNING"] == "1")
+        #expect(bashServer.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"] == "pnpm dev")
+
+        // Fish receives first-class `-l` launch and XDG_DATA_DIRS injection from Bundle.main.
+        let stagedFishDir = try #require(
+            ConchShellIntegration.preparedStagingDirectory(
+                defaultShell: "/opt/homebrew/bin/fish",
+                bundle: .main
+            )
         )
-        #expect(bashServer.terminalState.configuration.envVars.isEmpty)
+        #expect(
+            FileManager.default.fileExists(
+                atPath: stagedFishDir
+                    .appendingPathComponent("fish/vendor_conf.d/conch-integration.fish").path
+            )
+        )
+        var fishConfig = config
+        fishConfig.defaultShell = "/opt/homebrew/bin/fish"
+        let fishTab = TerminalTab(name: "Shell", kind: .shell, initialCommand: nil)
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: fishTab,
+            workingDirectory: firstDir,
+            config: fishConfig,
+            isActive: true
+        )
+        #expect(fishTab.terminalState.configuration.command == "/opt/homebrew/bin/fish -l")
+        #expect(fishTab.terminalState.configuration.envVars["CONCH_FISH_XDG_DIR"] != nil)
+        #expect(fishTab.terminalState.configuration.envVars["XDG_DATA_DIRS"] != nil)
+        let fishView = fishTab.terminalState.makePlatformView?() as? ConchTerminalView
+        #expect(fishView?.isDockedInputActive == true)
+
+        // Unsupported shells gracefully fall back with empty env, raw PTY ownership, and `-lic` wrapper.
+        var nuConfig = config
+        nuConfig.defaultShell = "/opt/homebrew/bin/nu"
+        let nuServer = TerminalTab(name: "Server", kind: .server, initialCommand: "pnpm dev")
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: nuServer,
+            workingDirectory: firstDir,
+            config: nuConfig,
+            isActive: true
+        )
+        #expect(
+            nuServer.terminalState.configuration.command
+                == "/opt/homebrew/bin/nu -lic 'pnpm dev; exec '\\''/opt/homebrew/bin/nu'\\'' -l'"
+        )
+        #expect(nuServer.terminalState.configuration.envVars.isEmpty)
+
+        let nuIdle = TerminalTab(name: "Shell", kind: .shell, initialCommand: nil)
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: nuIdle,
+            workingDirectory: firstDir,
+            config: nuConfig,
+            isActive: true
+        )
+        #expect(nuIdle.terminalState.configuration.command == "/opt/homebrew/bin/nu")
+        #expect(nuIdle.terminalState.configuration.envVars.isEmpty)
+        let nuView = nuIdle.terminalState.makePlatformView?() as? ConchTerminalView
+        #expect(nuView?.isDockedInputActive == false)
     }
 
     @Test func appStatePreConfiguresTabsBeforeMount() throws {
@@ -309,5 +378,69 @@ struct TerminalConfigAdapterTests {
         #expect(signalTrigger == .none)
         #expect(layoutTrigger == .none)
         #expect(submitTrigger == .none)
+    }
+
+    @Test func liveBashSurfaceLoadsStagedRcfileWithoutLoginBanner() async throws {
+        var config = ConchConfig.default
+        config.defaultShell = "/bin/bash"
+        config.dockedInputBar = true
+
+        let tab = TerminalTab(name: "Bash", kind: .shell, initialCommand: nil)
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: tab,
+            workingDirectory: URL(fileURLWithPath: "/tmp", isDirectory: true),
+            config: config,
+            isActive: true
+        )
+
+        let state = tab.terminalState
+        #expect(state.configuration.command?.contains("--rcfile ") == true)
+        #expect(state.configuration.envVars["BASH_SILENCE_DEPRECATION_WARNING"] == "1")
+
+        let view = try #require(state.makePlatformView?() as? ConchTerminalView)
+        #expect(view.isDockedInputActive == true)
+        view.frame = NSRect(x: 0, y: 0, width: 640, height: 320)
+        view.delegate = state
+        view.controller = state.controller
+        view.configuration = state.configuration
+        view.setSurfaceVisible(true)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 320),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        window.contentView = view
+        window.layoutIfNeeded()
+
+        for _ in 0..<40 {
+            state.controller.tick()
+            try await Task.sleep(for: .milliseconds(25))
+            if state.workingDirectory != nil {
+                break
+            }
+        }
+        // Let one additional frame settle after OSC 7 so the initial screen wipe has landed.
+        try await Task.sleep(for: .milliseconds(40))
+        state.controller.tick()
+
+        var screenLines: [String] = []
+        if let surface = state.surface,
+            let metrics = state.surfaceSize,
+            metrics.rows > 0, metrics.columns > 0
+        {
+            for row in 0..<Int(metrics.rows) {
+                let start = row * Int(metrics.columns)
+                let end = start + Int(metrics.columns) - 1
+                if let text = surface.readCells(start...end, columns: Int(metrics.columns), viewport: true)?.text {
+                    screenLines.append(text)
+                }
+            }
+        }
+        let screenDump = screenLines.joined(separator: "\n")
+        #expect(state.workingDirectory == "/tmp" || state.workingDirectory == "/private/tmp")
+        #expect(!screenDump.contains("Last login:"))
+        #expect(!screenDump.contains("The default interactive shell is now zsh"))
     }
 }

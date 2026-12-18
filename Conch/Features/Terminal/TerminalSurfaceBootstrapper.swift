@@ -80,9 +80,15 @@ enum TerminalSurfaceBootstrapper {
         let state = tab.terminalState
         let backgroundColor = TerminalConfigAdapter.backgroundCGColor(for: config)
 
+        let stagedDirectory = ConchShellIntegration.preparedStagingDirectory(
+            defaultShell: config.normalizedDefaultShell
+        )
+        let hasShellIntegration = stagedDirectory != nil
+
         if state.makePlatformView == nil {
             let initiallyDocked =
                 config.dockedInputBar
+                && hasShellIntegration
                 && TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "") == nil
             state.makePlatformView = {
                 ConchTerminalView(
@@ -98,7 +104,8 @@ enum TerminalSurfaceBootstrapper {
             TerminalConfigAdapter.terminalConfiguration(for: config)
         )
         var restoredScrollbackPath: String?
-        if tab.initialCommand == nil,
+        if hasShellIntegration,
+            tab.initialCommand == nil,
             let restored = tab.restoredScrollback,
             !restored.isEmpty,
             let stagedURL = ConchShellIntegration.stageRestoredScrollback(restored, for: tab.id)
@@ -107,18 +114,28 @@ enum TerminalSurfaceBootstrapper {
             tab.restoredScrollback = nil
         }
 
-        let shellIntegrationEnv = ConchShellIntegration.environmentVariables(
-            tabKind: tab.kind,
-            initialCommand: tab.initialCommand,
-            defaultShell: config.normalizedDefaultShell,
-            ghosttyResourcesPath: GhosttyRuntimeResources.directoryURL?.path,
-            restoredScrollbackFilePath: restoredScrollbackPath,
-            dockedInputBar: config.dockedInputBar
-        )
+        let shellIntegrationEnv: [String: String]
+        if let stagedDirectory {
+            shellIntegrationEnv = ConchShellIntegration.environmentVariables(
+                tabKind: tab.kind,
+                initialCommand: tab.initialCommand,
+                defaultShell: config.normalizedDefaultShell,
+                ghosttyResourcesPath: GhosttyRuntimeResources.directoryURL?.path,
+                restoredScrollbackFilePath: restoredScrollbackPath,
+                dockedInputBar: config.dockedInputBar,
+                dockedModeFilePath: ConchShellIntegration.defaultDockedModeFileURL().path,
+                userEnvironment: ProcessInfo.processInfo.environment,
+                stagedDirectoryURL: stagedDirectory
+            )
+        } else {
+            shellIntegrationEnv = [:]
+        }
         let launchCommand = ConchShellIntegration.launchCommand(
             tabKind: tab.kind,
             initialCommand: tab.initialCommand,
-            defaultShell: config.normalizedDefaultShell
+            defaultShell: config.normalizedDefaultShell,
+            bashRcFilePath: stagedDirectory?.appendingPathComponent(".bashrc", isDirectory: false).path,
+            useShellIntegration: !shellIntegrationEnv.isEmpty
         )
 
         let initialDirectory = resolvedInitialWorkingDirectory(
@@ -164,8 +181,12 @@ enum TerminalSurfaceBootstrapper {
         if let terminalView = state.attachedPlatformView as? ConchTerminalView {
             terminalView.setThemeBackgroundColor(backgroundColor)
         } else {
+            let hasShellIntegration = ConchShellIntegration.isIntegrationAvailable(
+                defaultShell: config.normalizedDefaultShell
+            )
             let initiallyDocked =
                 config.dockedInputBar
+                && hasShellIntegration
                 && TerminalInputBarPolicy.sanitizedSubmission(tab.initialCommand ?? "") == nil
             state.makePlatformView = {
                 ConchTerminalView(

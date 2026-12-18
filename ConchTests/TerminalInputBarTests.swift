@@ -422,13 +422,13 @@ struct TerminalInputBarTests {
         #expect(idleServer["ZDOTDIR"] == "/tmp/conch-zsh")
         #expect(idleServer["CONCH_INITIAL_COMMAND"] == nil)
 
-        // Non-zsh shells are skipped gracefully across all tab kinds.
+        // Unsupported shells are skipped gracefully across all tab kinds.
         #expect(
             ConchShellIntegration.environmentVariables(
                 tabKind: .shell,
                 initialCommand: nil,
                 defaultShell: nil,
-                userEnvironment: ["SHELL": "/bin/bash"],
+                userEnvironment: ["SHELL": "/opt/homebrew/bin/nu"],
                 stagedDirectoryURL: staged
             ).isEmpty
         )
@@ -436,10 +436,267 @@ struct TerminalInputBarTests {
             ConchShellIntegration.environmentVariables(
                 tabKind: .agent,
                 initialCommand: "agcyolo",
-                defaultShell: "/opt/homebrew/bin/fish",
+                defaultShell: "/bin/tcsh",
                 userEnvironment: ["SHELL": "/bin/zsh"],
                 stagedDirectoryURL: staged
             ).isEmpty
+        )
+    }
+
+    @Test func supportedShellClassifierCoversZshBashFishUnsupportedAndEnvFallback() {
+        #expect(
+            ConchShellIntegration.classify(defaultShell: "/bin/zsh", userEnvironment: [:]) == .zsh
+        )
+        #expect(
+            ConchShellIntegration.classify(defaultShell: "-zsh", userEnvironment: [:]) == .zsh
+        )
+        #expect(
+            ConchShellIntegration.classify(defaultShell: "/bin/bash", userEnvironment: [:]) == .bash
+        )
+        #expect(
+            ConchShellIntegration.classify(
+                defaultShell: "/opt/homebrew/bin/bash --noprofile",
+                userEnvironment: [:]
+            ) == .bash
+        )
+        #expect(
+            ConchShellIntegration.classify(
+                defaultShell: "/opt/homebrew/bin/fish",
+                userEnvironment: [:]
+            ) == .fish
+        )
+        #expect(
+            ConchShellIntegration.classify(
+                defaultShell: "/opt/homebrew/bin/nu",
+                userEnvironment: [:]
+            ) == .unsupported
+        )
+        #expect(
+            ConchShellIntegration.classify(defaultShell: "/bin/tcsh", userEnvironment: [:])
+                == .unsupported
+        )
+        #expect(
+            ConchShellIntegration.classify(
+                defaultShell: nil,
+                userEnvironment: ["SHELL": "/opt/homebrew/bin/fish"]
+            ) == .fish
+        )
+        #expect(
+            ConchShellIntegration.classify(defaultShell: "  ", userEnvironment: [:]) == .zsh
+        )
+
+        #expect(SupportedShell.zsh.supportsIntegration)
+        #expect(SupportedShell.bash.supportsIntegration)
+        #expect(SupportedShell.fish.supportsIntegration)
+        #expect(!SupportedShell.unsupported.supportsIntegration)
+    }
+
+    @Test func shellIntegrationConfiguresBashAndFishEnvironments() {
+        let bashStaged = URL(fileURLWithPath: "/tmp/conch-bash", isDirectory: true)
+        let bashEnv = ConchShellIntegration.environmentVariables(
+            tabKind: .shell,
+            initialCommand: "pnpm dev",
+            defaultShell: "/bin/bash",
+            ghosttyResourcesPath: "/tmp/ghostty-res",
+            restoredScrollbackFilePath: "/tmp/restore.ansi",
+            dockedInputBar: true,
+            dockedModeFilePath: "/tmp/docked-mode",
+            userEnvironment: ["SHELL": "/bin/zsh"],
+            stagedDirectoryURL: bashStaged
+        )
+        #expect(bashEnv["CONCH_SHELL_INTEGRATION_DIR"] == "/tmp/conch-bash")
+        #expect(bashEnv["BASH_SILENCE_DEPRECATION_WARNING"] == "1")
+        #expect(bashEnv["CONCH_GHOSTTY_RESOURCES_DIR"] == "/tmp/ghostty-res")
+        #expect(bashEnv["CONCH_DOCKED_INPUT"] == "1")
+        #expect(bashEnv["CONCH_DOCKED_MODE_FILE"] == "/tmp/docked-mode")
+        #expect(bashEnv["CONCH_INITIAL_COMMAND"] == "pnpm dev")
+        #expect(bashEnv["CONCH_RESTORE_SCROLLBACK_FILE"] == "/tmp/restore.ansi")
+        #expect(bashEnv["ZDOTDIR"] == nil)
+        #expect(bashEnv["XDG_DATA_DIRS"] == nil)
+
+        let fishStaged = URL(fileURLWithPath: "/tmp/conch-fish", isDirectory: true)
+        let fishDefaultXdg = ConchShellIntegration.environmentVariables(
+            tabKind: .shell,
+            initialCommand: nil,
+            defaultShell: "/opt/homebrew/bin/fish",
+            ghosttyResourcesPath: "/tmp/ghostty-res",
+            restoredScrollbackFilePath: "/tmp/restore.ansi",
+            dockedInputBar: false,
+            dockedModeFilePath: "/tmp/docked-mode",
+            userEnvironment: [:],
+            stagedDirectoryURL: fishStaged
+        )
+        #expect(fishDefaultXdg["CONCH_FISH_XDG_DIR"] == "/tmp/conch-fish")
+        #expect(fishDefaultXdg["XDG_DATA_DIRS"] == "/tmp/conch-fish:/usr/local/share:/usr/share")
+        #expect(fishDefaultXdg["CONCH_DOCKED_INPUT"] == "0")
+        #expect(fishDefaultXdg["CONCH_DOCKED_MODE_FILE"] == "/tmp/docked-mode")
+        #expect(fishDefaultXdg["CONCH_GHOSTTY_RESOURCES_DIR"] == "/tmp/ghostty-res")
+        #expect(fishDefaultXdg["CONCH_RESTORE_SCROLLBACK_FILE"] == "/tmp/restore.ansi")
+
+        let fishCustomXdg = ConchShellIntegration.environmentVariables(
+            tabKind: .agent,
+            initialCommand: "agcyolo",
+            defaultShell: "/opt/homebrew/bin/fish",
+            userEnvironment: ["XDG_DATA_DIRS": "/opt/homebrew/share:/usr/share"],
+            stagedDirectoryURL: fishStaged
+        )
+        #expect(
+            fishCustomXdg["XDG_DATA_DIRS"] == "/tmp/conch-fish:/opt/homebrew/share:/usr/share"
+        )
+        #expect(fishCustomXdg["CONCH_INITIAL_COMMAND"] == "agcyolo")
+    }
+
+    @Test @MainActor func shellIntegrationStagesBashAndFishScriptsAndPassesSubprocessSmokeChecks() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-multish-test-\(UUID().uuidString)", isDirectory: true)
+        let bashDir = root.appendingPathComponent("bash", isDirectory: true)
+        let fishDir = root.appendingPathComponent("fish", isDirectory: true)
+        let fakeHome = root.appendingPathComponent("home", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let preparedBash = ConchShellIntegration.prepareBashDirectory(
+            bundle: .main,
+            stagingDirectory: bashDir
+        )
+        #expect(preparedBash == bashDir)
+        let stagedBashrc = bashDir.appendingPathComponent(".bashrc")
+        let stagedBashIntegration = bashDir.appendingPathComponent("conch-integration")
+        #expect(FileManager.default.fileExists(atPath: stagedBashrc.path))
+        #expect(FileManager.default.fileExists(atPath: stagedBashIntegration.path))
+
+        // Syntax-check both staged bash scripts with macOS /bin/bash 3.2.
+        for scriptURL in [stagedBashrc, stagedBashIntegration] {
+            let syntaxProc = Process()
+            syntaxProc.executableURL = URL(fileURLWithPath: "/bin/bash")
+            syntaxProc.arguments = ["-n", scriptURL.path]
+            let errPipe = Pipe()
+            syntaxProc.standardError = errPipe
+            try syntaxProc.run()
+            syntaxProc.waitUntilExit()
+            let errText = String(
+                decoding: errPipe.fileHandleForReading.readDataToEndOfFile(),
+                as: UTF8.self
+            )
+            #expect(syntaxProc.terminationStatus == 0, "Bash 3.2 syntax error: \(errText)")
+        }
+
+        // Interactive rcfile smoke test against macOS /bin/bash 3.2.
+        let smokeProc = Process()
+        smokeProc.executableURL = URL(fileURLWithPath: "/bin/bash")
+        smokeProc.arguments = ["--rcfile", stagedBashrc.path, "-i"]
+        smokeProc.environment = [
+            "HOME": fakeHome.path,
+            "PATH": "/usr/bin:/bin",
+            "TERM": "xterm-256color",
+            "CONCH_SHELL_INTEGRATION_DIR": bashDir.path,
+            "CONCH_DOCKED_INPUT": "1",
+        ]
+        let inPipe = Pipe()
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        smokeProc.standardInput = inPipe
+        smokeProc.standardOutput = outPipe
+        smokeProc.standardError = errPipe
+        try smokeProc.run()
+        inPipe.fileHandleForWriting.write(Data("echo CONCH_BASH_OK\nexit 0\n".utf8))
+        inPipe.fileHandleForWriting.closeFile()
+        smokeProc.waitUntilExit()
+        let stdoutText = String(
+            decoding: outPipe.fileHandleForReading.readDataToEndOfFile(),
+            as: UTF8.self
+        )
+        let stderrText = String(
+            decoding: errPipe.fileHandleForReading.readDataToEndOfFile(),
+            as: UTF8.self
+        )
+        #expect(smokeProc.terminationStatus == 0)
+        #expect(stdoutText.contains("CONCH_BASH_OK"))
+        #expect(!stderrText.lowercased().contains("syntax error"))
+
+        // Stage via Bundle.main default staging directories and verify availability check.
+        #expect(
+            ConchShellIntegration.isIntegrationAvailable(
+                defaultShell: "/bin/zsh",
+                userEnvironment: [:],
+                bundle: .main
+            )
+        )
+        #expect(
+            ConchShellIntegration.isIntegrationAvailable(
+                defaultShell: "/bin/bash",
+                userEnvironment: [:],
+                bundle: .main
+            )
+        )
+        #expect(
+            ConchShellIntegration.isIntegrationAvailable(
+                defaultShell: "/opt/homebrew/bin/fish",
+                userEnvironment: [:],
+                bundle: .main
+            )
+        )
+        #expect(
+            !ConchShellIntegration.isIntegrationAvailable(
+                defaultShell: "/opt/homebrew/bin/nu",
+                userEnvironment: [:],
+                bundle: .main
+            )
+        )
+
+        // When a bundle lacks integration scripts, isIntegrationAvailable falls back to false.
+        let emptyBundleDir = root.appendingPathComponent("Empty.bundle", isDirectory: true)
+        try FileManager.default.createDirectory(at: emptyBundleDir, withIntermediateDirectories: true)
+        let emptyBundle = try #require(Bundle(url: emptyBundleDir))
+        #expect(
+            !ConchShellIntegration.isIntegrationAvailable(
+                defaultShell: "/bin/bash",
+                userEnvironment: [:],
+                bundle: emptyBundle
+            )
+        )
+
+        // Stage fish vendor_conf.d script and syntax-check if fish is installed.
+        let preparedFish = ConchShellIntegration.prepareFishDirectory(
+            bundle: .main,
+            stagingDirectory: fishDir
+        )
+        #expect(preparedFish == fishDir)
+        let stagedFish = fishDir.appendingPathComponent("fish/vendor_conf.d/conch-integration.fish")
+        #expect(FileManager.default.fileExists(atPath: stagedFish.path))
+
+        let fishCandidates = ["/opt/homebrew/bin/fish", "/usr/local/bin/fish", "/usr/bin/fish"]
+        if let fishPath = fishCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            let fishCheck = Process()
+            fishCheck.executableURL = URL(fileURLWithPath: fishPath)
+            fishCheck.arguments = ["--no-execute", stagedFish.path]
+            let fishErr = Pipe()
+            fishCheck.standardError = fishErr
+            try fishCheck.run()
+            fishCheck.waitUntilExit()
+            let errText = String(
+                decoding: fishErr.fileHandleForReading.readDataToEndOfFile(),
+                as: UTF8.self
+            )
+            #expect(fishCheck.terminationStatus == 0, "Fish syntax error: \(errText)")
+        }
+    }
+
+    @Test func unsupportedShellHidesDockedBarAndReservesZeroBottomHeight() {
+        let visible = TerminalInputBarPolicy.shouldShowBar(
+            tabKind: .shell,
+            isCommandHidden: false,
+            isMouseCaptured: false,
+            isDockedInputEnabled: true,
+            supportsShellIntegration: false
+        )
+        #expect(!visible)
+        #expect(
+            TerminalInputDockLayout.reservedBottomHeight(
+                shouldShowInputBar: visible,
+                isActive: true,
+                activeBarHeight: 45
+            ) == 0
         )
     }
 
@@ -495,30 +752,64 @@ struct TerminalInputBarTests {
             ) == "/bin/zsh -l"
         )
 
-        // Non-zsh shells keep `-lic '<cmd>; exec <shell> -l'` for initialCommand and raw shell when idle.
+        // Bash launches via `/bin/sh -c 'exec <bash> --rcfile <rcPath> -i'` so libghostty's
+        // macOS `exec -l` wrapper does not prepend `-` to bash's argv[0] (which makes bash
+        // enter login-shell mode and ignore `--rcfile`).
         #expect(
             ConchShellIntegration.launchCommand(
                 tabKind: .server,
                 initialCommand: "pnpm dev",
                 defaultShell: "/bin/bash",
-                userEnvironment: ["SHELL": "/bin/zsh"]
-            ) == "/bin/bash -lic 'pnpm dev; exec '\\''/bin/bash'\\'' -l'"
+                userEnvironment: ["SHELL": "/bin/zsh"],
+                bashRcFilePath: "/tmp/conch-bash/.bashrc"
+            ) == "/bin/sh -c 'exec /bin/bash --rcfile /tmp/conch-bash/.bashrc -i'"
         )
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .shell,
+                initialCommand: nil,
+                defaultShell: "/opt/homebrew/bin/bash",
+                userEnvironment: ["SHELL": "/bin/zsh"],
+                bashRcFilePath: "/tmp/conch bash/.bashrc"
+            ) == "/bin/sh -c 'exec /opt/homebrew/bin/bash --rcfile '\\''/tmp/conch bash/.bashrc'\\'' -i'"
+        )
+        // If staging failed (`useShellIntegration: false`), bash falls back to raw/wrapped launch.
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .shell,
+                initialCommand: nil,
+                defaultShell: "/bin/bash",
+                userEnvironment: ["SHELL": "/bin/zsh"],
+                useShellIntegration: false
+            ) == "/bin/bash"
+        )
+
+        // Fish launches as `<fish> -l` (initialCommand delivered via CONCH_INITIAL_COMMAND).
         #expect(
             ConchShellIntegration.launchCommand(
                 tabKind: .agent,
                 initialCommand: "echo 'hi'",
                 defaultShell: "/opt/homebrew/bin/fish",
                 userEnvironment: ["SHELL": "/bin/zsh"]
-            ) == "/opt/homebrew/bin/fish -lic 'echo '\\''hi'\\''; exec '\\''/opt/homebrew/bin/fish'\\'' -l'"
+            ) == "/opt/homebrew/bin/fish -l"
+        )
+
+        // Unsupported shells keep `-lic '<cmd>; exec <shell> -l'` for initialCommand and raw shell when idle.
+        #expect(
+            ConchShellIntegration.launchCommand(
+                tabKind: .server,
+                initialCommand: "pnpm dev",
+                defaultShell: "/opt/homebrew/bin/nu",
+                userEnvironment: ["SHELL": "/bin/zsh"]
+            ) == "/opt/homebrew/bin/nu -lic 'pnpm dev; exec '\\''/opt/homebrew/bin/nu'\\'' -l'"
         )
         #expect(
             ConchShellIntegration.launchCommand(
                 tabKind: .shell,
                 initialCommand: nil,
-                defaultShell: "/bin/bash",
+                defaultShell: "/bin/tcsh",
                 userEnvironment: ["SHELL": "/bin/zsh"]
-            ) == "/bin/bash"
+            ) == "/bin/tcsh"
         )
     }
 

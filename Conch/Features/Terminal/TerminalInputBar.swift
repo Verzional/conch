@@ -374,10 +374,11 @@ nonisolated enum TerminalInputBarPolicy {
         tabKind: TerminalTab.Kind,
         isCommandHidden: Bool,
         isMouseCaptured: Bool,
-        isDockedInputEnabled: Bool = true
+        isDockedInputEnabled: Bool = true,
+        supportsShellIntegration: Bool = true
     ) -> Bool {
         _ = tabKind
-        return isDockedInputEnabled && !isCommandHidden && !isMouseCaptured
+        return isDockedInputEnabled && supportsShellIntegration && !isCommandHidden && !isMouseCaptured
     }
 
     static func shouldFocusBar(
