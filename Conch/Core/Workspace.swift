@@ -101,7 +101,9 @@ final class Workspace: Identifiable {
             return
         }
         let removed = tabs.remove(at: index)
-        removed.captureScrollbackForPersistence = nil
+        for pane in removed.allPanes {
+            pane.captureScrollbackForPersistence = nil
+        }
         if activeTabID == id {
             let nextIndex = min(index, tabs.count - 1)
             activeTabID = tabs[nextIndex].id

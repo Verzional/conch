@@ -623,4 +623,183 @@ struct SQLiteSessionStoreTests {
         clean.markScrollbackPersisted(generation: generation)
         #expect(clean.needsScrollbackPersistence)
     }
+
+    @Test func migratesV3DatabaseToV4PaneScrollbackAndStaysClearedAcrossReopen() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("v3-legacy.sqlite")
+        let wsID = UUID()
+        let tabID = UUID()
+
+        // Construct an authentic schema v3 SQLite database with `tab_scrollback`.
+        var handle: OpaquePointer?
+        #expect(sqlite3_open(dbURL.path, &handle) == SQLITE_OK)
+        let db = try #require(handle)
+        let v3Schema = """
+            PRAGMA foreign_keys = ON;
+            CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT);
+            CREATE TABLE workspaces (
+                id TEXT PRIMARY KEY,
+                path TEXT NOT NULL UNIQUE,
+                sort_order INTEGER NOT NULL,
+                active_tab_id TEXT
+            );
+            CREATE TABLE tabs (
+                id TEXT PRIMARY KEY,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                name TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                initial_command TEXT,
+                icon_symbol TEXT,
+                last_cwd TEXT,
+                sort_order INTEGER NOT NULL
+            );
+            CREATE TABLE command_history (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                workspace_id TEXT NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+                tab_id TEXT NOT NULL,
+                command TEXT NOT NULL,
+                cwd TEXT,
+                created_at REAL NOT NULL
+            );
+            CREATE TABLE tab_scrollback (
+                tab_id TEXT PRIMARY KEY REFERENCES tabs(id) ON DELETE CASCADE,
+                content TEXT NOT NULL,
+                updated_at REAL NOT NULL
+            );
+            INSERT INTO app_meta (key, value) VALUES ('schema_version', '3');
+            INSERT INTO app_meta (key, value) VALUES ('active_workspace_id', '\(wsID.uuidString)');
+            INSERT INTO workspaces (id, path, sort_order, active_tab_id)
+                VALUES ('\(wsID.uuidString)', '/tmp/v3-repo', 0, '\(tabID.uuidString)');
+            INSERT INTO tabs (id, workspace_id, name, kind, initial_command, icon_symbol, last_cwd, sort_order)
+                VALUES ('\(tabID.uuidString)', '\(wsID.uuidString)', 'Shell', 'shell', NULL, NULL, '/tmp/v3-repo', 0);
+            INSERT INTO tab_scrollback (tab_id, content, updated_at)
+                VALUES ('\(tabID.uuidString)', 'v3-migrated-output\u{1B}[0m', 100.0);
+            """
+        #expect(sqlite3_exec(db, v3Schema, nil, nil, nil) == SQLITE_OK)
+        sqlite3_close_v2(db)
+
+        // Opening in v4 migrates `tab_scrollback` -> `pane_scrollback` without data loss.
+        let migrated = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(migrated.hasSavedSession == true)
+        #expect(migrated.workspaces.count == 1)
+        #expect(migrated.workspaces[0].tabs[0].restoredScrollback == "v3-migrated-output\u{1B}[0m")
+        #expect(migrated.workspaces[0].tabs[0].paneScrollbacks[tabID] == "v3-migrated-output\u{1B}[0m")
+
+        // Clearing scrollback in v4 must stay cleared across reopen (legacy `tab_scrollback` was dropped).
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+        #expect(await store.saveTabScrollback(nil, for: tabID) == true)
+
+        let reopened = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(reopened.workspaces[0].tabs[0].restoredScrollback == nil)
+        #expect(reopened.workspaces[0].tabs[0].paneScrollbacks.isEmpty)
+    }
+
+    @Test func persistsAndRestoresSplitLayoutFocusedPaneAndPerPaneScrollbacks() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("split-v4.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let wsID = UUID()
+        let tabID = UUID()
+        let paneA = tabID
+        let paneB = UUID()
+        let splitID = UUID()
+        let layout = PersistedSplitNode.split(
+            id: splitID,
+            axis: .horizontal,
+            ratio: 0.45,
+            first: .leaf(paneID: paneA, lastWorkingDirectory: "/tmp/pane-a"),
+            second: .leaf(paneID: paneB, lastWorkingDirectory: "/tmp/pane-b")
+        )
+
+        let snapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: wsID,
+                    path: "/tmp/split-repo",
+                    sortOrder: 0,
+                    activeTabID: tabID,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tabID,
+                            name: "Shell",
+                            kind: .shell,
+                            initialCommand: nil,
+                            lastWorkingDirectory: "/tmp/pane-b",
+                            sortOrder: 0,
+                            splitLayout: layout,
+                            focusedPaneID: paneB
+                        )
+                    ]
+                )
+            ],
+            activeWorkspaceID: wsID,
+            hasSavedSession: true
+        )
+
+        store.saveSessionAndScrollbacksSync(
+            snapshot: snapshot,
+            paneScrollbacks: [
+                paneA: (tabID: tabID, content: "pane-a-scrollback"),
+                paneB: (tabID: tabID, content: "pane-b-scrollback"),
+            ]
+        )
+
+        let loaded = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(loaded.hasSavedSession == true)
+        let tab = try #require(loaded.workspaces.first?.tabs.first)
+        #expect(tab.splitLayout == layout)
+        #expect(tab.focusedPaneID == paneB)
+        #expect(tab.paneScrollbacks[paneA] == "pane-a-scrollback")
+        #expect(tab.paneScrollbacks[paneB] == "pane-b-scrollback")
+    }
+
+    @MainActor
+    @Test func distinguishesBrandNewDBFromIntentionallyEmptiedSession() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbURL = root.appendingPathComponent("empty-session.sqlite")
+        let configURL = root.appendingPathComponent("config.toml")
+        let defaults = UserDefaults(suiteName: "conch.test.\(UUID().uuidString)")!
+
+        // Brand-new DB has `hasSavedSession == false` -> seeds `$HOME`.
+        #expect(SQLiteSessionStore.loadSnapshotSync(from: dbURL).hasSavedSession == false)
+        let firstLaunch = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true,
+            startWatchingWorkspaces: false
+        )
+        #expect(firstLaunch.workspaces.count == 1)
+
+        // Removing the last workspace persists an intentionally empty session (`hasSavedSession == true`).
+        let onlyID = try #require(firstLaunch.workspaces.first?.id)
+        firstLaunch.removeWorkspace(id: onlyID)
+        await firstLaunch.flushPersistence()
+
+        let emptySnapshot = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(emptySnapshot.hasSavedSession == true)
+        #expect(emptySnapshot.workspaces.isEmpty)
+
+        // Relaunching keeps workspaces empty instead of re-seeding `$HOME`.
+        let secondLaunch = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true,
+            startWatchingWorkspaces: false
+        )
+        #expect(secondLaunch.workspaces.isEmpty)
+        #expect(secondLaunch.activeWorkspaceID == nil)
+    }
 }
