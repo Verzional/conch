@@ -1,0 +1,189 @@
+import AppKit
+import SwiftUI
+
+/// Renders all panes of a `TerminalTab` via a flat `ForEach(tab.allPanes)` positioned by
+/// `TerminalSplitLayout` frames so splitting or unsplitting never alters a pane's SwiftUI
+/// structural identity or recreates its underlying Ghostty `NSView`.
+@MainActor
+struct TerminalSplitContainerView: View {
+    let tab: TerminalTab
+    let workspace: Workspace
+    let isTabActive: Bool
+    let appState: AppState
+    let inputBridge: ActiveTerminalInputBridge
+    let notificationCoordinator: NotificationCoordinator?
+
+    private var isOverlayActive: Bool {
+        appState.isQuickSwitcherOpen
+            || appState.isUnstagedPopoverOpen
+            || appState.isDiffDrawerOpen
+            || appState.isTerminalSearchOpen
+    }
+
+    var body: some View {
+        GeometryReader { proxy in
+            let layout = TerminalSplitLayout.compute(node: tab.rootNode, in: proxy.size)
+            let isSplit = tab.isSplit
+
+            ZStack(alignment: .topLeading) {
+                ForEach(tab.allPanes) { pane in
+                    let frame = layout.paneFrames[pane.id] ?? .zero
+                    let isFocused = isTabActive && pane.id == tab.focusedPaneID
+
+                    TerminalLeafView(
+                        pane: pane,
+                        tab: tab,
+                        workspaceID: workspace.id,
+                        workspaceName: workspace.name,
+                        workingDirectory: workspace.rootURL,
+                        isVisibleInTab: isTabActive,
+                        isFocused: isFocused,
+                        isSplit: isSplit,
+                        config: appState.config,
+                        isOverlayActive: isOverlayActive,
+                        isSearchOpen: isFocused && appState.isTerminalSearchOpen,
+                        searchCommandRequest: isFocused ? appState.searchCommandRequest : nil,
+                        sessionStore: appState.sessionStore,
+                        persistsSession: appState.persistsSession,
+                        inputBridge: inputBridge,
+                        blockCopyRequest: isFocused ? appState.blockCopyRequest : nil,
+                        onFocusPane: {
+                            appState.focusPane(id: pane.id, in: tab, workspace: workspace)
+                        },
+                        onCloseSearch: { appState.closeTerminalSearch() },
+                        onSpawnPreset: { presetName in
+                            _ = appState.spawnPreset(
+                                named: presetName,
+                                in: workspace,
+                                replacingTabID: tab.id
+                            )
+                        },
+                        onWorkingDirectoryChange: { newDirectory in
+                            appState.updatePaneWorkingDirectory(
+                                newDirectory, for: pane, in: workspace
+                            )
+                        },
+                        onNotify: { payload, isBell in
+                            notificationCoordinator?.postNotification(
+                                payload: payload,
+                                workspaceID: workspace.id,
+                                tabID: tab.id,
+                                paneID: pane.id,
+                                isBell: isBell
+                            )
+                        }
+                    )
+                    .frame(width: frame.width, height: frame.height)
+                    .offset(x: frame.minX, y: frame.minY)
+                    .transaction { $0.animation = nil }
+                }
+
+                if isTabActive && !layout.dividers.isEmpty {
+                    ForEach(layout.dividers) { divider in
+                        SplitDividerView(divider: divider) { splitID, newRatio, persist in
+                            appState.updateSplitRatio(
+                                splitID: splitID,
+                                ratio: newRatio,
+                                in: tab,
+                                persist: persist
+                            )
+                        }
+                    }
+                }
+            }
+            .coordinateSpace(name: "splitContainer")
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+        }
+    }
+}
+
+@MainActor
+private struct SplitDividerView: View {
+    let divider: SplitDividerGeometry
+    let onRatioChange: (UUID, CGFloat, Bool) -> Void
+
+    @State private var isHovered = false
+    @State private var isDragging = false
+    @State private var hasPushedCursor = false
+    @Environment(\.conchPalette) private var palette
+
+    private var resizeCursor: NSCursor {
+        divider.axis == .horizontal ? .resizeLeftRight : .resizeUpDown
+    }
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            Rectangle()
+                .fill((isHovered || isDragging) ? palette.hairlineElevated : palette.hairline)
+                .frame(width: divider.lineFrame.width, height: divider.lineFrame.height)
+                .offset(x: divider.lineFrame.minX, y: divider.lineFrame.minY)
+                .allowsHitTesting(false)
+
+            Color.clear
+                .contentShape(Rectangle())
+                .frame(width: divider.hitFrame.width, height: divider.hitFrame.height)
+                .offset(x: divider.hitFrame.minX, y: divider.hitFrame.minY)
+                .onHover { hovering in
+                    isHovered = hovering
+                    updateCursorState()
+                }
+                .gesture(
+                    DragGesture(minimumDistance: 1, coordinateSpace: .named("splitContainer"))
+                        .onChanged { value in
+                            if !isDragging {
+                                isDragging = true
+                                updateCursorState()
+                            }
+                            let location =
+                                divider.axis == .horizontal
+                                ? value.location.x
+                                : value.location.y
+                            let newRatio = TerminalSplitLayout.ratio(
+                                forDragLocation: location,
+                                in: divider
+                            )
+                            onRatioChange(divider.id, newRatio, false)
+                        }
+                        .onEnded { value in
+                            let location =
+                                divider.axis == .horizontal
+                                ? value.location.x
+                                : value.location.y
+                            let newRatio = TerminalSplitLayout.ratio(
+                                forDragLocation: location,
+                                in: divider
+                            )
+                            isDragging = false
+                            updateCursorState()
+                            onRatioChange(divider.id, newRatio, true)
+                        }
+                )
+        }
+        .transaction { $0.animation = nil }
+        .onDisappear {
+            isHovered = false
+            isDragging = false
+            popCursorIfNeeded()
+        }
+    }
+
+    private func updateCursorState() {
+        if isHovered || isDragging {
+            pushCursorIfNeeded()
+        } else {
+            popCursorIfNeeded()
+        }
+    }
+
+    private func pushCursorIfNeeded() {
+        guard !hasPushedCursor else { return }
+        resizeCursor.push()
+        hasPushedCursor = true
+    }
+
+    private func popCursorIfNeeded() {
+        guard hasPushedCursor else { return }
+        NSCursor.pop()
+        hasPushedCursor = false
+    }
+}

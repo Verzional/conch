@@ -526,6 +526,16 @@ final class ActiveTerminalInputBridge {
     var draft: String = ""
     var isFocused: Bool = false
     var isAutocompleteVisible: Bool = false
+    var autocompleteItems: [CompletionItem] = []
+    var autocompleteSelectedIndex: Int = 0
+    var isHistorySearchOpen: Bool = false
+    var historySearchQuery: String = ""
+    var historySearchScope: HistorySearchScope = .all
+    var historySearchResults: [HistorySearchResult] = []
+    var historySearchSelectedIndex: Int = 0
+    var historySearchFocusRequest: HistorySearchFocusRequest = HistorySearchFocusRequest(
+        selectAll: true
+    )
     var barHeight: CGFloat = TerminalInputDockLayout.restingReservedHeight
     var prefixWidth: CGFloat = 0
 
@@ -557,6 +567,8 @@ final class ActiveTerminalInputBridge {
     @ObservationIgnored
     var onDismissAutocomplete: (() -> Void)?
     @ObservationIgnored
+    var onAcceptAutocompleteItem: ((CompletionItem) -> Void)?
+    @ObservationIgnored
     var onHistoryUp: (() -> String?)?
     @ObservationIgnored
     var onHistoryDown: (() -> String?)?
@@ -564,6 +576,22 @@ final class ActiveTerminalInputBridge {
     var onResetHistoryNavigation: (() -> Void)?
     @ObservationIgnored
     var onOpenHistorySearch: (() -> Void)?
+    @ObservationIgnored
+    var onHistorySearchQueryChange: ((String) -> Void)?
+    @ObservationIgnored
+    var onHistorySearchScopeChange: ((HistorySearchScope) -> Void)?
+    @ObservationIgnored
+    var onHistorySearchMoveUp: (() -> Void)?
+    @ObservationIgnored
+    var onHistorySearchMoveDown: (() -> Void)?
+    @ObservationIgnored
+    var onHistorySearchStepNext: (() -> Void)?
+    @ObservationIgnored
+    var onHistorySearchAccept: ((HistorySearchResult) -> Void)?
+    @ObservationIgnored
+    var onHistorySearchAcceptSelected: (() -> Void)?
+    @ObservationIgnored
+    var onHistorySearchCancel: (() -> Void)?
 
     func clearActiveOwnerIfNeeded(paneID: UUID) {
         guard activePaneID == paneID else { return }
@@ -575,6 +603,13 @@ final class ActiveTerminalInputBridge {
         isVisible = false
         isFocused = false
         isAutocompleteVisible = false
+        autocompleteItems = []
+        autocompleteSelectedIndex = 0
+        isHistorySearchOpen = false
+        historySearchQuery = ""
+        historySearchScope = .all
+        historySearchResults = []
+        historySearchSelectedIndex = 0
         onDraftChange = nil
         onUserEdit = nil
         onSubmit = nil
@@ -587,10 +622,19 @@ final class ActiveTerminalInputBridge {
         onAutocompleteEnter = nil
         onAutocompleteEscape = nil
         onDismissAutocomplete = nil
+        onAcceptAutocompleteItem = nil
         onHistoryUp = nil
         onHistoryDown = nil
         onResetHistoryNavigation = nil
         onOpenHistorySearch = nil
+        onHistorySearchQueryChange = nil
+        onHistorySearchScopeChange = nil
+        onHistorySearchMoveUp = nil
+        onHistorySearchMoveDown = nil
+        onHistorySearchStepNext = nil
+        onHistorySearchAccept = nil
+        onHistorySearchAcceptSelected = nil
+        onHistorySearchCancel = nil
     }
 }
 
@@ -1346,7 +1390,7 @@ private final class CommandInputTextView: NSTextView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
 
-        // Never swallow host menu-bar or system shortcuts (⌘T, ⌘W, ⌘N, ⌘⇧W, ⌘O, ⌘F, ⌘G, ⌘⇧G, ⌘1–9, ⌃⇧1–9, ⌃⇧↑/↓/←/→, ⌘K, ⌘B, ⌘⇧D, ⌘⇧C, ⌘,, ⌘Q).
+        // Never swallow host menu-bar or system shortcuts (⌘T, ⌘W, ⌘N, ⌘⇧W, ⌘D, ⌘⇧D, ⌘[, ⌘], ⌘⌥←/→/↑/↓, ⌘O, ⌘F, ⌘G, ⌘⇧G, ⌘1–9, ⌃⇧1–9, ⌃⇧↑/↓/←/→, ⌘K, ⌘B, ⌘⇧E, ⌘⇧C, ⌘,, ⌘Q).
         if TerminalHostShortcuts.isHostShortcut(
             charactersIgnoringModifiers: event.charactersIgnoringModifiers,
             keyCode: event.keyCode,

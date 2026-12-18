@@ -35,7 +35,11 @@ struct TerminalHostView: View {
             // never invalidate the workspace/tab ForEach tree above.
             TerminalInputBarOverlay(
                 bridge: inputBridge,
-                config: appState.config
+                config: appState.config,
+                isOverlayActive: appState.isQuickSwitcherOpen
+                    || appState.isUnstagedPopoverOpen
+                    || appState.isDiffDrawerOpen
+                    || appState.isTerminalSearchOpen
             )
         }
         .onChange(of: appState.activeWorkspace?.id) { _, activeWorkspaceID in
@@ -71,47 +75,14 @@ private struct TerminalTabContainerView: View {
     }
 
     var body: some View {
-        let pane = tab.focusedPane
         VStack(spacing: 0) {
-            TerminalLeafView(
-                pane: pane,
+            TerminalSplitContainerView(
                 tab: tab,
-                workspaceID: workspace.id,
-                workspaceName: workspace.name,
-                workingDirectory: workspace.rootURL,
-                isActive: isActive,
-                config: appState.config,
-                isOverlayActive: appState.isQuickSwitcherOpen
-                    || appState.isUnstagedPopoverOpen
-                    || appState.isDiffDrawerOpen
-                    || appState.isTerminalSearchOpen,
-                isSearchOpen: isActive && appState.isTerminalSearchOpen,
-                searchCommandRequest: isActive ? appState.searchCommandRequest : nil,
-                sessionStore: appState.sessionStore,
-                persistsSession: appState.persistsSession,
+                workspace: workspace,
+                isTabActive: isActive,
+                appState: appState,
                 inputBridge: inputBridge,
-                blockCopyRequest: isActive ? appState.blockCopyRequest : nil,
-                onCloseSearch: { appState.closeTerminalSearch() },
-                onSpawnPreset: { presetName in
-                    _ = appState.spawnPreset(
-                        named: presetName,
-                        in: workspace,
-                        replacingTabID: tab.id
-                    )
-                },
-                onWorkingDirectoryChange: { newDirectory in
-                    appState.updatePaneWorkingDirectory(
-                        newDirectory, for: pane, in: workspace
-                    )
-                },
-                onNotify: { payload, isBell in
-                    notificationCoordinator?.postNotification(
-                        payload: payload,
-                        workspaceID: workspace.id,
-                        tabID: tab.id,
-                        isBell: isBell
-                    )
-                }
+                notificationCoordinator: notificationCoordinator
             )
 
             if reservedInputBarHeight > 0 {
@@ -130,17 +101,92 @@ private struct TerminalTabContainerView: View {
 private struct TerminalInputBarOverlay: View {
     let bridge: ActiveTerminalInputBridge
     let config: ConchConfig
+    let isOverlayActive: Bool
 
     @State private var paneHeight: CGFloat = 0
 
+    private var popoverFont: Font {
+        let clamped = min(13.0, max(11.5, ConchConfig.clampedFontSize(config.fontSize) - 0.5))
+        return TerminalConfigAdapter.monospacedFont(for: config, size: CGFloat(clamped))
+    }
+
+    private var autocompleteLeadingInset: CGFloat {
+        let base = TerminalConfigAdapter.windowPaddingX
+        let width = bridge.prefixWidth
+        guard width > 0 else { return base }
+        return min(base + width + 8, 220)
+    }
+
+    private var showsAutocompletePopover: Bool {
+        bridge.isVisible
+            && !isOverlayActive
+            && !bridge.isHistorySearchOpen
+            && bridge.isAutocompleteVisible
+            && !bridge.autocompleteItems.isEmpty
+    }
+
+    private var showsHistorySearchPopover: Bool {
+        bridge.isVisible && !isOverlayActive && bridge.isHistorySearchOpen
+    }
+
     var body: some View {
-        VStack(spacing: 0) {
-            Spacer(minLength: 0)
-            TerminalInputBar(
-                bridge: bridge,
-                config: config,
-                availablePaneHeight: paneHeight > 0 ? paneHeight : nil
-            )
+        ZStack(alignment: .bottomLeading) {
+            if showsHistorySearchPopover {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        bridge.onHistorySearchCancel?()
+                    }
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                Spacer(minLength: 0)
+
+                if showsAutocompletePopover {
+                    AutocompletePopoverView(
+                        items: bridge.autocompleteItems,
+                        selectedIndex: bridge.autocompleteSelectedIndex,
+                        font: popoverFont,
+                        onAccept: { item in
+                            bridge.onAcceptAutocompleteItem?(item)
+                        }
+                    )
+                    .padding(.leading, autocompleteLeadingInset)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+                }
+
+                if showsHistorySearchPopover {
+                    HistorySearchPopoverView(
+                        query: Binding(
+                            get: { bridge.historySearchQuery },
+                            set: { bridge.onHistorySearchQueryChange?($0) }
+                        ),
+                        scope: bridge.historySearchScope,
+                        results: bridge.historySearchResults,
+                        selectedIndex: bridge.historySearchSelectedIndex,
+                        font: popoverFont,
+                        focusRequest: bridge.historySearchFocusRequest,
+                        onScopeChange: { bridge.onHistorySearchScopeChange?($0) },
+                        onMoveUp: { bridge.onHistorySearchMoveUp?() },
+                        onMoveDown: { bridge.onHistorySearchMoveDown?() },
+                        onStepNext: { bridge.onHistorySearchStepNext?() },
+                        onAccept: { bridge.onHistorySearchAccept?($0) },
+                        onAcceptSelected: { bridge.onHistorySearchAcceptSelected?() },
+                        onCancel: { bridge.onHistorySearchCancel?() }
+                    )
+                    .padding(.leading, TerminalConfigAdapter.windowPaddingX)
+                    .padding(.trailing, TerminalConfigAdapter.windowPaddingX)
+                    .padding(.bottom, 6)
+                    .transition(.opacity)
+                }
+
+                TerminalInputBar(
+                    bridge: bridge,
+                    config: config,
+                    availablePaneHeight: paneHeight > 0 ? paneHeight : nil
+                )
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         .background(

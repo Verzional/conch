@@ -115,8 +115,10 @@ final class AppWindowCoordinator {
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.notificationCoordinator = notificationCoordinator
 
-        self.notificationCoordinator.onSelectTab = { [weak self] workspaceID, tabID in
-            _ = self?.focusTabAcrossWindows(workspaceID: workspaceID, tabID: tabID)
+        self.notificationCoordinator.onSelectTab = { [weak self] workspaceID, tabID, paneID in
+            _ = self?.focusTabAcrossWindows(
+                workspaceID: workspaceID, tabID: tabID, paneID: paneID
+            )
         }
     }
 
@@ -363,10 +365,14 @@ final class AppWindowCoordinator {
         }
     }
 
-    /// Locates the window session owning `(workspaceID, tabID)`, focuses that workspace and tab,
-    /// activates Conch, and brings that specific `NSWindow` to front.
+    /// Locates the window session owning `(workspaceID, tabID)`, focuses that workspace, tab,
+    /// and optional split pane, activates Conch, and brings that specific `NSWindow` to front.
     @discardableResult
-    func focusTabAcrossWindows(workspaceID: UUID, tabID: UUID) -> UUID? {
+    func focusTabAcrossWindows(
+        workspaceID: UUID,
+        tabID: UUID,
+        paneID: UUID? = nil
+    ) -> UUID? {
         for id in sessionOrder {
             guard let session = sessions[id] else { continue }
             let ownsTarget = session.appState.workspaces.contains { workspace in
@@ -375,7 +381,7 @@ final class AppWindowCoordinator {
             }
             guard ownsTarget else { continue }
 
-            session.appState.focusTab(workspaceID: workspaceID, tabID: tabID)
+            session.appState.focusTab(workspaceID: workspaceID, tabID: tabID, paneID: paneID)
             lastActiveWindowID = id
             if let window = session.window {
                 if window.isMiniaturized {

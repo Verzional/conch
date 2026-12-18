@@ -126,6 +126,7 @@ nonisolated enum TerminalNotificationPolicy {
 final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate {
     nonisolated static let workspaceIDUserInfoKey = "conch.workspaceID"
     nonisolated static let tabIDUserInfoKey = "conch.tabID"
+    nonisolated static let paneIDUserInfoKey = "conch.paneID"
 
     private enum AuthorizationCache {
         case unknown
@@ -133,7 +134,7 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         case denied
     }
 
-    var onSelectTab: ((UUID, UUID) -> Void)?
+    var onSelectTab: ((UUID, UUID, UUID?) -> Void)?
 
     private let isRuntimeAvailable: Bool
     private var center: UNUserNotificationCenter?
@@ -166,6 +167,7 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         payload: TerminalNotificationPayload,
         workspaceID: UUID,
         tabID: UUID,
+        paneID: UUID? = nil,
         isBell: Bool = false
     ) {
         guard isRuntimeAvailable else { return }
@@ -177,7 +179,12 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         Task { [weak self] in
             guard let self else { return }
             guard await self.ensureAuthorized() else { return }
-            self.enqueue(payload: payload, workspaceID: workspaceID, tabID: tabID)
+            self.enqueue(
+                payload: payload,
+                workspaceID: workspaceID,
+                tabID: tabID,
+                paneID: paneID
+            )
         }
     }
 
@@ -239,17 +246,22 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
     private func enqueue(
         payload: TerminalNotificationPayload,
         workspaceID: UUID,
-        tabID: UUID
+        tabID: UUID,
+        paneID: UUID?
     ) {
         guard let center else { return }
         let content = UNMutableNotificationContent()
         content.title = payload.title
         content.body = payload.body
         content.sound = .default
-        content.userInfo = [
+        var userInfo: [AnyHashable: Any] = [
             Self.workspaceIDUserInfoKey: workspaceID.uuidString,
             Self.tabIDUserInfoKey: tabID.uuidString,
         ]
+        if let paneID {
+            userInfo[Self.paneIDUserInfoKey] = paneID.uuidString
+        }
+        content.userInfo = userInfo
         let request = UNNotificationRequest(
             identifier: UUID().uuidString,
             content: content,
@@ -274,10 +286,11 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         let userInfo = response.notification.request.content.userInfo
         let workspaceID = (userInfo[Self.workspaceIDUserInfoKey] as? String).flatMap(UUID.init)
         let tabID = (userInfo[Self.tabIDUserInfoKey] as? String).flatMap(UUID.init)
+        let paneID = (userInfo[Self.paneIDUserInfoKey] as? String).flatMap(UUID.init)
 
         await MainActor.run {
             if let workspaceID, let tabID, let onSelectTab = self.onSelectTab {
-                onSelectTab(workspaceID, tabID)
+                onSelectTab(workspaceID, tabID, paneID)
                 return
             }
 

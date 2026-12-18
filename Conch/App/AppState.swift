@@ -349,9 +349,9 @@ final class AppState {
         if isTerminalSearchOpen { isTerminalSearchOpen = false }
     }
 
-    func focusTab(workspaceID: UUID, tabID: UUID) {
+    func focusTab(workspaceID: UUID, tabID: UUID, paneID: UUID? = nil) {
         guard let workspace = workspaces.first(where: { $0.id == workspaceID }),
-            workspace.tabs.contains(where: { $0.id == tabID })
+            let tab = workspace.tabs.first(where: { $0.id == tabID })
         else {
             return
         }
@@ -364,6 +364,13 @@ final class AppState {
         }
         if workspace.activeTabID != tabID {
             workspace.activeTabID = tabID
+            didChange = true
+        }
+        if let paneID,
+            tab.rootNode.pane(id: paneID) != nil,
+            tab.focusedPaneID != paneID
+        {
+            tab.focusedPaneID = paneID
             didChange = true
         }
         if didChange {
@@ -573,6 +580,77 @@ final class AppState {
         guard pane.lastWorkingDirectory?.standardizedFileURL != standardized else { return }
         pane.lastWorkingDirectory = standardized
         schedulePersistSession()
+    }
+
+    func splitFocusedPane(axis: SplitAxis) {
+        guard let workspace = activeWorkspace, let tab = workspace.activeTab else { return }
+        let inheritedDirectory = tab.focusedPane.lastWorkingDirectory ?? workspace.rootURL
+        let newPane = TerminalPane(
+            kind: .shell,
+            initialCommand: nil,
+            lastWorkingDirectory: inheritedDirectory
+        )
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            pane: newPane,
+            tab: tab,
+            workingDirectory: workspace.rootURL,
+            config: config,
+            isActive: true
+        )
+        tab.rootNode = tab.rootNode.splitting(
+            paneID: tab.focusedPaneID,
+            axis: axis,
+            newPane: newPane
+        )
+        tab.focusedPaneID = newPane.id
+        closeTerminalSearch()
+        schedulePersistSession()
+    }
+
+    func focusPane(id paneID: UUID, in tab: TerminalTab, workspace: Workspace) {
+        guard tab.rootNode.pane(id: paneID) != nil else { return }
+        guard tab.focusedPaneID != paneID else { return }
+        tab.focusedPaneID = paneID
+        if workspace.id == activeWorkspace?.id && tab.id == workspace.activeTab?.id {
+            closeTerminalSearch()
+        }
+        schedulePersistSession()
+    }
+
+    func focusAdjacentPane(offset: Int) {
+        guard let workspace = activeWorkspace,
+            let tab = workspace.activeTab,
+            tab.isSplit,
+            let nextPaneID = tab.rootNode.adjacentPaneID(from: tab.focusedPaneID, offset: offset),
+            nextPaneID != tab.focusedPaneID
+        else {
+            return
+        }
+        tab.focusedPaneID = nextPaneID
+        closeTerminalSearch()
+        schedulePersistSession()
+    }
+
+    func focusPane(direction: SplitDirection) {
+        guard let workspace = activeWorkspace,
+            let tab = workspace.activeTab,
+            tab.isSplit,
+            let nextPaneID = tab.rootNode.neighborPaneID(
+                from: tab.focusedPaneID, direction: direction),
+            nextPaneID != tab.focusedPaneID
+        else {
+            return
+        }
+        tab.focusedPaneID = nextPaneID
+        closeTerminalSearch()
+        schedulePersistSession()
+    }
+
+    func updateSplitRatio(splitID: UUID, ratio: CGFloat, in tab: TerminalTab, persist: Bool) {
+        tab.rootNode = tab.rootNode.updatingRatio(splitID: splitID, ratio: ratio)
+        if persist {
+            schedulePersistSession()
+        }
     }
 
     func closeFocusedPane() {

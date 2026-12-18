@@ -9,7 +9,9 @@ struct TerminalLeafView: View {
     let workspaceID: UUID
     let workspaceName: String
     let workingDirectory: URL
-    let isActive: Bool
+    let isVisibleInTab: Bool
+    let isFocused: Bool
+    let isSplit: Bool
     let config: ConchConfig
     let isOverlayActive: Bool
     let isSearchOpen: Bool
@@ -18,6 +20,7 @@ struct TerminalLeafView: View {
     let persistsSession: Bool
     let inputBridge: ActiveTerminalInputBridge
     let blockCopyRequest: AppState.BlockCopyRequest?
+    let onFocusPane: () -> Void
     let onCloseSearch: () -> Void
     let onSpawnPreset: (String?) -> Void
     let onWorkingDirectoryChange: (URL) -> Void
@@ -60,7 +63,9 @@ struct TerminalLeafView: View {
         workspaceID: UUID,
         workspaceName: String = "",
         workingDirectory: URL,
-        isActive: Bool,
+        isVisibleInTab: Bool,
+        isFocused: Bool,
+        isSplit: Bool = false,
         config: ConchConfig,
         isOverlayActive: Bool,
         isSearchOpen: Bool = false,
@@ -69,6 +74,7 @@ struct TerminalLeafView: View {
         persistsSession: Bool = true,
         inputBridge: ActiveTerminalInputBridge,
         blockCopyRequest: AppState.BlockCopyRequest? = nil,
+        onFocusPane: @escaping () -> Void = {},
         onCloseSearch: @escaping () -> Void = {},
         onSpawnPreset: @escaping (String?) -> Void = { _ in },
         onWorkingDirectoryChange: @escaping (URL) -> Void = { _ in },
@@ -79,7 +85,9 @@ struct TerminalLeafView: View {
         self.workspaceID = workspaceID
         self.workspaceName = workspaceName
         self.workingDirectory = workingDirectory
-        self.isActive = isActive
+        self.isVisibleInTab = isVisibleInTab
+        self.isFocused = isFocused
+        self.isSplit = isSplit
         self.config = config
         self.isOverlayActive = isOverlayActive
         self.isSearchOpen = isSearchOpen
@@ -88,6 +96,7 @@ struct TerminalLeafView: View {
         self.persistsSession = persistsSession
         self.inputBridge = inputBridge
         self.blockCopyRequest = blockCopyRequest
+        self.onFocusPane = onFocusPane
         self.onCloseSearch = onCloseSearch
         self.onSpawnPreset = onSpawnPreset
         self.onWorkingDirectoryChange = onWorkingDirectoryChange
@@ -163,82 +172,29 @@ struct TerminalLeafView: View {
         return workingDirectory.standardizedFileURL
     }
 
-    private var autocompleteFont: Font {
-        let clamped = min(13.0, max(11.5, ConchConfig.clampedFontSize(config.fontSize) - 0.5))
-        return TerminalConfigAdapter.monospacedFont(for: config, size: CGFloat(clamped))
-    }
-
-    private var autocompleteLeadingInset: CGFloat {
-        let base = TerminalConfigAdapter.windowPaddingX
-        let width = inputBridge.prefixWidth
-        guard width > 0 else { return base }
-        return min(base + width + 8, 220)
-    }
-
     var body: some View {
         ZStack {
             TerminalSurfaceView(context: state)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .clipped()
-                .opacity(isActive ? 1 : 0)
-                .animation(nil, value: isActive)
-                .allowsHitTesting(isActive)
+                .opacity(isVisibleInTab ? 1 : 0)
+                .animation(nil, value: isVisibleInTab)
+                .allowsHitTesting(isVisibleInTab)
 
-            if isActive && !bootState.isReady {
+            if isVisibleInTab && !bootState.isReady {
                 TerminalConfigAdapter.backgroundColor(for: config)
                     .allowsHitTesting(false)
                     .transaction { $0.animation = nil }
             }
 
-            if isActive {
+            if isSplit && isVisibleInTab && !isFocused {
+                palette.canvas.opacity(0.28)
+                    .allowsHitTesting(false)
+                    .transaction { $0.animation = nil }
+            }
+
+            if isVisibleInTab {
                 terminalOverlays
-            }
-
-            if isActive && shouldShowInputBar && !isOverlayActive && !historySearchState.isOpen
-                && autocompleteState.isVisible
-            {
-                AutocompletePopoverView(
-                    items: autocompleteState.items,
-                    selectedIndex: autocompleteState.selectedIndex,
-                    font: autocompleteFont,
-                    onAccept: acceptCompletion
-                )
-                .padding(.leading, autocompleteLeadingInset)
-                .padding(.bottom, 6)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .transition(.opacity)
-            }
-
-            if isActive && shouldShowInputBar && !isOverlayActive && historySearchState.isOpen {
-                Color.clear
-                    .contentShape(Rectangle())
-                    .onTapGesture {
-                        cancelHistorySearch()
-                    }
-
-                HistorySearchPopoverView(
-                    query: Binding(
-                        get: { historySearchState.query },
-                        set: { updateHistorySearchQuery($0) }
-                    ),
-                    scope: historySearchState.scope,
-                    results: historySearchState.results,
-                    selectedIndex: historySearchState.selectedIndex,
-                    font: autocompleteFont,
-                    focusRequest: historySearchFocusRequest,
-                    onScopeChange: changeHistorySearchScope,
-                    onMoveUp: { historySearchState.moveUp() },
-                    onMoveDown: { historySearchState.moveDown() },
-                    onStepNext: { historySearchState.stepNext() },
-                    onAccept: acceptHistorySearchResult,
-                    onAcceptSelected: acceptSelectedHistorySearchResult,
-                    onCancel: cancelHistorySearch
-                )
-                .padding(.leading, TerminalConfigAdapter.windowPaddingX)
-                .padding(.trailing, TerminalConfigAdapter.windowPaddingX)
-                .padding(.bottom, 6)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                .transition(.opacity)
             }
         }
         .onAppear {
@@ -247,7 +203,7 @@ struct TerminalLeafView: View {
                 tab: tab,
                 workingDirectory: workingDirectory,
                 config: config,
-                isActive: isActive
+                isActive: isVisibleInTab
             )
             pane.wantsDockedInputBar = shouldShowInputBar
             pane.isCommandRunning = executionVisibility.isCommandInFlight
@@ -267,50 +223,58 @@ struct TerminalLeafView: View {
                     handleCommandFinished()
                 }
             }
-            if state.isSurfaceVisible != isActive {
-                state.isSurfaceVisible = isActive
+            if state.isSurfaceVisible != isVisibleInTab {
+                state.isSurfaceVisible = isVisibleInTab
             }
             seedTabHistoryIfNeeded()
             armBootSafetyTimeoutIfNeeded()
-            if isActive {
+            if isFocused {
                 syncInputBridge()
+                syncFocus()
             }
-            syncFocus()
         }
-        .onChange(of: isActive) { _, active in
-            state.isSurfaceVisible = active
+        .onChange(of: isVisibleInTab) { _, visible in
+            state.isSurfaceVisible = visible
             interactionController.invalidateBlockCache(clearHover: true)
             interactionController.setDockedInputActive(shouldShowInputBar, on: state)
             interactionController.setBlockHoverSuppressed(executionVisibility.isBarHidden)
-            interactionController.attachPlatformViewHooks(on: state, isActive: active)
-            if active {
+            interactionController.attachPlatformViewHooks(on: state, isActive: visible)
+            if visible {
                 if pane.hasCompletedInitialBoot && !bootState.isReady {
                     completeInitialBoot()
                 } else {
                     armBootSafetyTimeoutIfNeeded()
                 }
+                scheduleSurfaceGeometrySync()
+            } else {
+                hoveredLinkPreview = nil
+                clearHoveredBlockImmediately()
+            }
+        }
+        .onChange(of: isFocused) { _, focused in
+            if focused {
                 syncInputBridge()
                 scheduleSurfaceGeometrySync()
                 syncFocus()
             } else {
-                hoveredLinkPreview = nil
                 clearHoveredBlockImmediately()
                 dismissAutocomplete(reset: true)
                 dismissHistorySearchSilently()
                 if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
                     teardownSearchSession()
                 }
+                inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
             }
         }
         .onChange(of: isOverlayActive) { _, overlayActive in
             if overlayActive {
-                if isActive {
+                if isFocused {
                     inputBridge.isFocused = false
                 }
                 clearHoveredBlockImmediately()
                 dismissAutocomplete(reset: true)
                 dismissHistorySearchSilently()
-            } else if isActive {
+            } else if isFocused {
                 syncFocus()
             }
         }
@@ -318,18 +282,23 @@ struct TerminalLeafView: View {
             handleDraftChange(newDraft)
         }
         .onChange(of: activeFolderName) { _, newFolder in
-            if isActive && inputBridge.activePaneID == pane.id
+            if isFocused && inputBridge.activePaneID == pane.id
                 && inputBridge.folderName != newFolder
             {
                 inputBridge.folderName = newFolder
             }
         }
-        .onChange(of: autocompleteState.isVisible) { _, visible in
-            if isActive && inputBridge.activePaneID == pane.id
-                && inputBridge.isAutocompleteVisible != visible
-            {
-                inputBridge.isAutocompleteVisible = visible
-            }
+        .onChange(of: autocompleteState) { _, newState in
+            guard isFocused && inputBridge.activePaneID == pane.id else { return }
+            syncAutocompleteBridgeState(newState)
+        }
+        .onChange(of: historySearchState) { _, newState in
+            guard isFocused && inputBridge.activePaneID == pane.id else { return }
+            syncHistorySearchBridgeState(newState)
+        }
+        .onChange(of: historySearchFocusRequest) { _, newRequest in
+            guard isFocused && inputBridge.activePaneID == pane.id else { return }
+            inputBridge.historySearchFocusRequest = newRequest
         }
         .onChange(of: shouldShowInputBar) { _, visible in
             pane.wantsDockedInputBar = visible
@@ -338,7 +307,7 @@ struct TerminalLeafView: View {
                 dismissAutocomplete(reset: true)
                 dismissHistorySearchSilently()
             }
-            if isActive {
+            if isFocused {
                 syncInputBridge()
                 scheduleSurfaceGeometrySync()
                 syncFocus()
@@ -462,7 +431,7 @@ struct TerminalLeafView: View {
             interactionController.invalidateBlockCache(clearHover: false)
         }
         .onChange(of: blockCopyRequest) { _, request in
-            guard isActive, let request else { return }
+            guard isFocused, let request else { return }
             performLatestBlockCopy(mode: request.mode)
         }
         .onChange(of: isSearchOpen) { _, open in
@@ -475,7 +444,7 @@ struct TerminalLeafView: View {
             }
         }
         .onChange(of: searchCommandRequest) { _, request in
-            guard isActive, let request else { return }
+            guard isFocused, let request else { return }
             handleSearchCommand(request)
         }
         .onDisappear {
@@ -616,11 +585,11 @@ struct TerminalLeafView: View {
             break
         case .hideImmediately:
             interactionController.setDockedInputActive(false, on: state)
-            if isActive {
+            if isFocused {
                 inputBridge.isVisible = false
                 inputBridge.isFocused = false
+                state.requestFocus()
             }
-            state.requestFocus()
         case .startGraceTimer:
             hideBarGraceTask = Task {
                 try? await Task.sleep(
@@ -629,11 +598,11 @@ struct TerminalLeafView: View {
                 guard !Task.isCancelled else { return }
                 if executionVisibility.graceTimerFired() {
                     interactionController.setDockedInputActive(false, on: state)
-                    if isActive {
+                    if tab.focusedPaneID == pane.id && state.isSurfaceVisible {
                         inputBridge.isVisible = false
                         inputBridge.isFocused = false
+                        state.requestFocus()
                     }
-                    state.requestFocus()
                 }
             }
         }
@@ -649,12 +618,12 @@ struct TerminalLeafView: View {
         hideBarGraceTask = nil
         let didRestoreBar = executionVisibility.commandFinished()
         interactionController.setDockedInputActive(shouldShowInputBar, on: state)
-        interactionController.attachPlatformViewHooks(on: state, isActive: isActive)
-        if isActive {
+        interactionController.attachPlatformViewHooks(on: state, isActive: isVisibleInTab)
+        if isFocused {
             syncInputBridge()
-        }
-        if didRestoreBar {
-            syncFocus()
+            if didRestoreBar {
+                syncFocus()
+            }
         }
         scheduleScrollbackSnapshotSave()
     }
@@ -702,14 +671,16 @@ struct TerminalLeafView: View {
     }
 
     private func syncInputBridge() {
-        guard isActive else { return }
+        guard isFocused else { return }
         inputBridge.activePaneID = pane.id
         inputBridge.isVisible = shouldShowInputBar
         inputBridge.folderName = activeFolderName
         if inputBridge.draft != inputDraft {
             inputBridge.draft = inputDraft
         }
-        inputBridge.isAutocompleteVisible = autocompleteState.isVisible
+        syncAutocompleteBridgeState(autocompleteState)
+        syncHistorySearchBridgeState(historySearchState)
+        inputBridge.historySearchFocusRequest = historySearchFocusRequest
         inputBridge.onDraftChange = { newDraft in
             if inputDraft != newDraft {
                 inputDraft = newDraft
@@ -732,6 +703,7 @@ struct TerminalLeafView: View {
         inputBridge.onAutocompleteEnter = handleAutocompleteEnter
         inputBridge.onAutocompleteEscape = handleAutocompleteEscape
         inputBridge.onDismissAutocomplete = { dismissAutocomplete(reset: true) }
+        inputBridge.onAcceptAutocompleteItem = acceptCompletion
         inputBridge.onHistoryUp = {
             dismissAutocomplete(reset: true)
             return commandHistory.navigateUp(currentDraft: inputDraft)
@@ -742,14 +714,57 @@ struct TerminalLeafView: View {
         }
         inputBridge.onResetHistoryNavigation = { commandHistory.resetNavigation() }
         inputBridge.onOpenHistorySearch = openHistorySearch
+        inputBridge.onHistorySearchQueryChange = updateHistorySearchQuery
+        inputBridge.onHistorySearchScopeChange = changeHistorySearchScope
+        inputBridge.onHistorySearchMoveUp = { historySearchState.moveUp() }
+        inputBridge.onHistorySearchMoveDown = { historySearchState.moveDown() }
+        inputBridge.onHistorySearchStepNext = { historySearchState.stepNext() }
+        inputBridge.onHistorySearchAccept = acceptHistorySearchResult
+        inputBridge.onHistorySearchAcceptSelected = acceptSelectedHistorySearchResult
+        inputBridge.onHistorySearchCancel = cancelHistorySearch
+    }
+
+    private func syncAutocompleteBridgeState(_ newState: AutocompletePopoverState) {
+        if inputBridge.isAutocompleteVisible != newState.isVisible {
+            inputBridge.isAutocompleteVisible = newState.isVisible
+        }
+        if inputBridge.autocompleteItems != newState.items {
+            inputBridge.autocompleteItems = newState.items
+        }
+        if inputBridge.autocompleteSelectedIndex != newState.selectedIndex {
+            inputBridge.autocompleteSelectedIndex = newState.selectedIndex
+        }
+    }
+
+    private func syncHistorySearchBridgeState(_ newState: HistorySearchState) {
+        if inputBridge.isHistorySearchOpen != newState.isOpen {
+            inputBridge.isHistorySearchOpen = newState.isOpen
+        }
+        if inputBridge.historySearchQuery != newState.query {
+            inputBridge.historySearchQuery = newState.query
+        }
+        if inputBridge.historySearchScope != newState.scope {
+            inputBridge.historySearchScope = newState.scope
+        }
+        if inputBridge.historySearchResults != newState.results {
+            inputBridge.historySearchResults = newState.results
+        }
+        if inputBridge.historySearchSelectedIndex != newState.selectedIndex {
+            inputBridge.historySearchSelectedIndex = newState.selectedIndex
+        }
     }
 
     private var isFrontmostTab: Bool {
-        isActive && (state.attachedPlatformView?.window?.isKeyWindow ?? true)
+        isVisibleInTab && (state.attachedPlatformView?.window?.isKeyWindow ?? true)
     }
 
     private func focusInputBarImmediately() {
-        guard isActive, !isOverlayActive, !historySearchState.isOpen, shouldShowInputBar else {
+        guard state.isSurfaceVisible,
+            tab.focusedPaneID == pane.id,
+            inputBridge.activePaneID == pane.id,
+            !historySearchState.isOpen,
+            pane.wantsDockedInputBar
+        else {
             return
         }
         inputBridge.isFocused = true
@@ -757,7 +772,12 @@ struct TerminalLeafView: View {
     }
 
     private func redirectTypingToInputBar(_ event: NSEvent) {
-        guard isActive, !isOverlayActive, !historySearchState.isOpen, shouldShowInputBar else {
+        guard state.isSurfaceVisible,
+            tab.focusedPaneID == pane.id,
+            inputBridge.activePaneID == pane.id,
+            !historySearchState.isOpen,
+            pane.wantsDockedInputBar
+        else {
             return
         }
         inputBridge.isFocused = true
@@ -782,24 +802,26 @@ struct TerminalLeafView: View {
     }
 
     private func syncFocus() {
-        guard isActive && !isOverlayActive && !historySearchState.isOpen else {
-            if isActive {
+        guard isFocused && !isOverlayActive && !historySearchState.isOpen else {
+            if isFocused {
                 inputBridge.isFocused = false
             }
             return
         }
 
         if TerminalInputBarPolicy.shouldFocusBar(
-            isActive: isActive,
+            isActive: isFocused,
             isOverlayActive: isOverlayActive,
             isBarVisible: shouldShowInputBar
         ) {
             DispatchQueue.main.async {
                 if !historySearchState.isOpen,
+                    tab.focusedPaneID == pane.id,
+                    state.isSurfaceVisible,
                     TerminalInputBarPolicy.shouldFocusBar(
-                        isActive: isActive,
+                        isActive: true,
                         isOverlayActive: isOverlayActive,
-                        isBarVisible: shouldShowInputBar
+                        isBarVisible: pane.wantsDockedInputBar
                     )
                 {
                     inputBridge.isFocused = true
@@ -843,7 +865,7 @@ struct TerminalLeafView: View {
         autocompleteTask?.cancel()
         autocompleteTask = nil
 
-        guard isActive,
+        guard isFocused,
             shouldShowInputBar,
             !isOverlayActive,
             !historySearchState.isOpen,
@@ -885,8 +907,9 @@ struct TerminalLeafView: View {
 
             guard !Task.isCancelled,
                 inputDraft == snapshotDraft,
-                isActive,
-                shouldShowInputBar,
+                tab.focusedPaneID == pane.id,
+                state.isSurfaceVisible,
+                pane.wantsDockedInputBar,
                 !isOverlayActive,
                 !state.isMouseCaptured
             else {
@@ -940,9 +963,11 @@ struct TerminalLeafView: View {
         autocompleteTask = nil
         autocompleteState.reset()
         inputDraft = updated
-        if isActive && inputBridge.activePaneID == pane.id {
+        if isFocused && inputBridge.activePaneID == pane.id {
             inputBridge.draft = updated
             inputBridge.isAutocompleteVisible = false
+            inputBridge.autocompleteItems = []
+            inputBridge.autocompleteSelectedIndex = 0
             inputBridge.isFocused = true
         }
 
@@ -964,7 +989,7 @@ struct TerminalLeafView: View {
     // MARK: - Reverse Fuzzy History Search (⌃R)
 
     private func openHistorySearch() {
-        guard isActive, shouldShowInputBar, !isOverlayActive else { return }
+        guard isFocused, shouldShowInputBar, !isOverlayActive else { return }
         if historySearchState.isOpen {
             historySearchState.stepNext()
             return
@@ -994,7 +1019,7 @@ struct TerminalLeafView: View {
         historySearchTask?.cancel()
         historySearchTask = nil
 
-        guard historySearchState.isOpen, isActive, shouldShowInputBar, !isOverlayActive else {
+        guard historySearchState.isOpen, isFocused, shouldShowInputBar, !isOverlayActive else {
             return
         }
 
@@ -1030,8 +1055,9 @@ struct TerminalLeafView: View {
                 historySearchState.isOpen,
                 historySearchState.query == snapshotQuery,
                 historySearchState.scope == snapshotScope,
-                isActive,
-                shouldShowInputBar,
+                tab.focusedPaneID == pane.id,
+                state.isSurfaceVisible,
+                pane.wantsDockedInputBar,
                 !isOverlayActive
             else {
                 return
@@ -1048,12 +1074,14 @@ struct TerminalLeafView: View {
         commandHistory.resetNavigation()
         autocompleteState.dismiss(forDraft: result.command)
         inputDraft = result.command
-        if isActive && inputBridge.activePaneID == pane.id {
+        if isFocused && inputBridge.activePaneID == pane.id {
             inputBridge.draft = result.command
             inputBridge.isFocused = true
         }
         DispatchQueue.main.async {
-            if isActive && shouldShowInputBar && !isOverlayActive && !historySearchState.isOpen {
+            if tab.focusedPaneID == pane.id && state.isSurfaceVisible && pane.wantsDockedInputBar
+                && !isOverlayActive && !historySearchState.isOpen
+            {
                 inputBridge.focusProxy.focusAtEnd()
             }
         }
@@ -1076,14 +1104,16 @@ struct TerminalLeafView: View {
         if inputDraft != restored {
             inputDraft = restored
         }
-        if isActive && inputBridge.activePaneID == pane.id {
+        if isFocused && inputBridge.activePaneID == pane.id {
             if inputBridge.draft != restored {
                 inputBridge.draft = restored
             }
             inputBridge.isFocused = true
         }
         DispatchQueue.main.async {
-            if isActive && shouldShowInputBar && !isOverlayActive && !historySearchState.isOpen {
+            if tab.focusedPaneID == pane.id && state.isSurfaceVisible && pane.wantsDockedInputBar
+                && !isOverlayActive && !historySearchState.isOpen
+            {
                 inputBridge.focusProxy.focusAtEnd()
             }
         }
@@ -1098,8 +1128,11 @@ struct TerminalLeafView: View {
         if inputDraft != restored {
             inputDraft = restored
         }
-        if isActive && inputBridge.activePaneID == pane.id && inputBridge.draft != restored {
-            inputBridge.draft = restored
+        if inputBridge.activePaneID == pane.id {
+            if inputBridge.draft != restored {
+                inputBridge.draft = restored
+            }
+            syncHistorySearchBridgeState(historySearchState)
         }
     }
 
@@ -1189,21 +1222,35 @@ struct TerminalLeafView: View {
             handleHoveredBlockChange(target, immediate: immediate)
         }
         interactionController.onTerminalMouseDown = {
-            if !shouldShowInputBar && isActive {
+            if tab.focusedPaneID != pane.id {
+                onFocusPane()
+            }
+            if !pane.wantsDockedInputBar && tab.focusedPaneID == pane.id {
                 inputBridge.isFocused = false
             }
         }
         interactionController.onEnsureInputBarFocused = {
+            if tab.focusedPaneID != pane.id {
+                onFocusPane()
+            }
             focusInputBarImmediately()
         }
         interactionController.onPlainClickFocusInputBar = {
+            if tab.focusedPaneID != pane.id {
+                onFocusPane()
+            }
             focusInputBarImmediately()
         }
         interactionController.onRedirectTypingToInputBar = { event in
+            if tab.focusedPaneID != pane.id {
+                onFocusPane()
+            }
             redirectTypingToInputBar(event)
         }
         interactionController.onRestoreFocusAfterCommandClick = {
-            syncFocus()
+            if tab.focusedPaneID == pane.id {
+                syncFocus()
+            }
         }
         interactionController.onSurfaceNonZeroLayout = {
             handleBootTrigger(bootState.surfaceDidLayoutNonZero())
@@ -1220,14 +1267,14 @@ struct TerminalLeafView: View {
 
         // Ensure platform-view hooks attach once makeNSView has installed ConchTerminalView.
         DispatchQueue.main.async {
-            interactionController.setDockedInputActive(shouldShowInputBar, on: state)
-            interactionController.attachPlatformViewHooks(on: state, isActive: isActive)
+            interactionController.setDockedInputActive(pane.wantsDockedInputBar, on: state)
+            interactionController.attachPlatformViewHooks(on: state, isActive: state.isSurfaceVisible)
         }
     }
 
     private func scheduleSurfaceGeometrySync() {
         DispatchQueue.main.async {
-            guard isActive,
+            guard state.isSurfaceVisible,
                 let terminalView = state.attachedPlatformView as? ConchTerminalView
             else {
                 return
