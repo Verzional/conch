@@ -3,10 +3,11 @@
 # Conch Unified Release Orchestrator
 # ==============================================================================
 # Usage:
-#   ./scripts/release.sh <version> [notes] [--yes] [--dry-run] [--skip-tests]
+#   ./scripts/release.sh <version> [notes] [--build <N>] [--keep-changelog] [--yes] [--dry-run] [--skip-tests]
 #
 # Example:
 #   ./scripts/release.sh 1.1.0 "- Added Mini Editor Drawer" --yes
+#   ./scripts/release.sh 1.0.0 --build 1 --keep-changelog --dry-run
 # ==============================================================================
 
 set -euo pipefail
@@ -24,12 +25,31 @@ CUSTOM_NOTES=""
 DRY_RUN=false
 AUTO_CONFIRM=false
 SKIP_TESTS=false
+BUILD_OVERRIDE=""
+KEEP_CHANGELOG=false
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
         --dry-run) DRY_RUN=true; shift ;;
         --yes|-y) AUTO_CONFIRM=true; shift ;;
         --skip-tests) SKIP_TESTS=true; shift ;;
+        --keep-changelog) KEEP_CHANGELOG=true; shift ;;
+        --build)
+            if [[ $# -lt 2 || ! "$2" =~ ^[1-9][0-9]*$ ]]; then
+                echo "Error: --build requires a positive integer." >&2
+                exit 1
+            fi
+            BUILD_OVERRIDE="$2"
+            shift 2
+            ;;
+        --build=*)
+            BUILD_OVERRIDE="${1#--build=}"
+            if [[ ! "$BUILD_OVERRIDE" =~ ^[1-9][0-9]*$ ]]; then
+                echo "Error: --build requires a positive integer." >&2
+                exit 1
+            fi
+            shift
+            ;;
         *)
             if [ -z "$TARGET_VERSION" ]; then
                 TARGET_VERSION="${1#v}"
@@ -42,7 +62,7 @@ while [[ $# -gt 0 ]]; do
 done
 
 if [ -z "$TARGET_VERSION" ]; then
-    echo "Usage: ./scripts/release.sh <version> [--yes] [--dry-run] [--skip-tests]"
+    echo "Usage: ./scripts/release.sh <version> [notes] [--build <N>] [--keep-changelog] [--yes] [--dry-run] [--skip-tests]"
     exit 1
 fi
 
@@ -62,7 +82,11 @@ text = pathlib.Path("Conch.xcodeproj/project.xcproj").read_text()
 m = re.search(r"\"CURRENT_PROJECT_VERSION\":\s*\"(\d+)\"", text)
 print(m.group(1) if m else "1")
 ')
-NEW_BUILD=$((CURRENT_BUILD + 1))
+if [ -n "$BUILD_OVERRIDE" ]; then
+    NEW_BUILD="$BUILD_OVERRIDE"
+else
+    NEW_BUILD=$((CURRENT_BUILD + 1))
+fi
 
 echo "==> Releasing Conch ${TAG_NAME} (build ${NEW_BUILD})"
 if [ "$DRY_RUN" = true ]; then
@@ -95,15 +119,32 @@ DMG_SHA256=$(shasum -a 256 Conch.dmg | awk '{print $1}')
 DMG_LEN=$(stat -f%z Conch.dmg)
 PUB_DATE=$(date "+%a, %d %b %Y %H:%M:%S %z")
 
-# Sign DMG with Sparkle EdDSA if sign_update is available in DerivedData
-SIGN_UPDATE=$(find ~/Library/Developer/Xcode/DerivedData -path "*/Sparkle/bin/sign_update" -type f -perm +111 2>/dev/null | head -n 1 || true)
-ED_SIG_ATTR=""
-if [ -n "$SIGN_UPDATE" ]; then
-    ED_SIG=$("$SIGN_UPDATE" -p Conch.dmg 2>/dev/null || true)
-    if [ -n "$ED_SIG" ]; then
-        ED_SIG_ATTR=" sparkle:edSignature=\"${ED_SIG}\""
-    fi
+# Sign DMG with Sparkle EdDSA (required so Sparkle 2 never receives an unsigned appcast entry)
+find_sign_update() {
+    local candidate
+    for dir in ".release-build" "./DerivedData" "$HOME/Library/Developer/Xcode/DerivedData"; do
+        if [ -d "$dir" ]; then
+            candidate=$(find "$dir" -path "*/Sparkle/bin/sign_update" -type f -perm +111 2>/dev/null | head -n 1 || true)
+            if [ -n "$candidate" ]; then
+                echo "$candidate"
+                return 0
+            fi
+        fi
+    done
+    command -v sign_update 2>/dev/null || true
+}
+
+SIGN_UPDATE=$(find_sign_update)
+if [ -z "$SIGN_UPDATE" ]; then
+    echo "Error: Could not find Sparkle's sign_update tool in .release-build, ./DerivedData, ~/Library/Developer/Xcode/DerivedData, or PATH." >&2
+    exit 1
 fi
+ED_SIG=$("$SIGN_UPDATE" -p Conch.dmg 2>/dev/null || true)
+if [ -z "$ED_SIG" ]; then
+    echo "Error: sign_update produced an empty EdDSA signature for Conch.dmg." >&2
+    exit 1
+fi
+ED_SIG_ATTR=" sparkle:edSignature=\"${ED_SIG}\""
 
 python3 - "$TARGET_VERSION" "$NEW_BUILD" "$PUB_DATE" "$DMG_LEN" "$ED_SIG_ATTR" <<'PY'
 import sys, pathlib
@@ -124,14 +165,17 @@ assert marker in text
 p.write_text(text.replace(marker, marker + item, 1))
 PY
 
-./scripts/changelog.sh
+if [ "$KEEP_CHANGELOG" = false ]; then
+    ./scripts/changelog.sh
+fi
 TODAY=$(date "+%Y-%m-%d")
 python3 - "$TARGET_VERSION" "$TODAY" <<'PY'
 import sys, pathlib
 ver, today = sys.argv[1], sys.argv[2]
 p = pathlib.Path("CHANGELOG.md")
 text = p.read_text()
-p.write_text(text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{ver}] - {today}\n", 1))
+if f"## [{ver}]" not in text:
+    p.write_text(text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{ver}] - {today}\n", 1))
 PY
 
 PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
