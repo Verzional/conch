@@ -734,4 +734,120 @@ struct AppStateWorkspaceTests {
                 == nil
         )
     }
+
+    @Test func shortcutCardIsMutuallyExclusiveWithAllOtherOverlays() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let projectDir = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: projectDir, withIntermediateDirectories: true)
+
+        let (state, defaults, suite) = makeAppState(root: root)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        state.addWorkspace(url: projectDir)
+
+        // Opening shortcut card dismisses Quick Switcher, Unstaged Popover, and Terminal Search.
+        state.isQuickSwitcherOpen = true
+        state.toggleShortcutCard()
+        #expect(state.isShortcutCardOpen)
+        #expect(!state.isQuickSwitcherOpen)
+
+        state.isUnstagedPopoverOpen = true
+        #expect(state.isUnstagedPopoverOpen)
+        #expect(!state.isShortcutCardOpen)
+
+        state.toggleShortcutCard()
+        #expect(state.isShortcutCardOpen)
+        #expect(!state.isUnstagedPopoverOpen)
+
+        state.openTerminalSearch()
+        #expect(state.isTerminalSearchOpen)
+        #expect(!state.isShortcutCardOpen)
+
+        state.toggleShortcutCard()
+        #expect(state.isShortcutCardOpen)
+        #expect(!state.isTerminalSearchOpen)
+
+        state.isQuickSwitcherOpen = true
+        #expect(state.isQuickSwitcherOpen)
+        #expect(!state.isShortcutCardOpen)
+
+        // dismissAllOverlays closes shortcut card as well.
+        state.toggleShortcutCard()
+        #expect(state.isShortcutCardOpen)
+        state.dismissAllOverlays()
+        #expect(!state.isShortcutCardOpen)
+        #expect(!state.isQuickSwitcherOpen)
+        #expect(!state.isUnstagedPopoverOpen)
+        #expect(!state.isTerminalSearchOpen)
+    }
+
+    @Test func recentWorkspacesRecordDeduplicateCapAtFiveAndFilterOpenAndMissingDirs() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dirs = try (1...6).map { index -> URL in
+            let url = root.appendingPathComponent("ws-\(index)", isDirectory: true)
+            try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+            return url
+        }
+
+        let (state, defaults, suite) = makeAppState(root: root)
+        defer { defaults.removePersistentDomain(forName: suite) }
+
+        // Add 6 workspaces; recentWorkspaceURLs caps at 5, most-recent first.
+        let added = dirs.map { state.addWorkspace(url: $0) }
+        #expect(
+            state.recentWorkspaceURLs == [
+                dirs[5].standardizedFileURL,
+                dirs[4].standardizedFileURL,
+                dirs[3].standardizedFileURL,
+                dirs[2].standardizedFileURL,
+                dirs[1].standardizedFileURL,
+            ]
+        )
+        // All 5 are currently open, so availableRecentWorkspaceURLs is empty.
+        #expect(state.availableRecentWorkspaceURLs.isEmpty)
+
+        // Removing ws-2 puts it at the front and makes it available.
+        state.removeWorkspace(id: added[1].id)
+        #expect(state.recentWorkspaceURLs.first == dirs[1].standardizedFileURL)
+        #expect(state.availableRecentWorkspaceURLs == [dirs[1].standardizedFileURL])
+
+        // Re-adding ws-5 moves it to the front without duplicating.
+        state.addOrFocusWorkspace(at: dirs[4])
+        #expect(
+            state.recentWorkspaceURLs == [
+                dirs[4].standardizedFileURL,
+                dirs[1].standardizedFileURL,
+                dirs[5].standardizedFileURL,
+                dirs[3].standardizedFileURL,
+                dirs[2].standardizedFileURL,
+            ]
+        )
+
+        // Remove ws-4, then delete ws-2 on disk: available excludes open + deleted.
+        state.removeWorkspace(id: added[3].id)
+        try FileManager.default.removeItem(at: dirs[1])
+        #expect(state.availableRecentWorkspaceURLs == [dirs[3].standardizedFileURL])
+
+        // Secondary scratch window reads persisted recent paths without overwriting UserDefaults.
+        let scratch = AppState(
+            userDefaults: defaults,
+            configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false,
+            persistsSession: false
+        )
+        #expect(scratch.recentWorkspaceURLs.contains(dirs[3].standardizedFileURL))
+        let persistedBeforeScratchAdd = defaults.stringArray(forKey: AppState.recentWorkspacePathsKey)
+        scratch.addWorkspace(url: dirs[0])
+        #expect(
+            defaults.stringArray(forKey: AppState.recentWorkspacePathsKey)
+                == persistedBeforeScratchAdd
+        )
+    }
 }

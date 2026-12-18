@@ -12,12 +12,20 @@ struct TerminalHostShortcutsTests {
     }
 
     @Test func commandChordsAreHostShortcuts() {
-        for key in ["t", "w", "n", "k", "b", "o", "f", "g", "d", "[", "]", "q", "h", "m", ","] {
+        for key in ["t", "w", "n", "k", "b", "o", "f", "g", "d", "[", "]", "/", "q", "h", "m", ","] {
             #expect(isHost(key, [.command]), "⌘\(key)")
         }
         for digit in 1...9 {
             #expect(isHost("\(digit)", [.command]), "⌘\(digit)")
         }
+    }
+
+    @Test func shortcutCardChordIsHostOwnedWhileHelpSearchRemainsSystemOwned() {
+        #expect(isHost("/", [.command]))
+        #expect(!isHost("/", [.command, .shift]))
+        #expect(!isHost("?", [.command, .shift]))
+        #expect(!isHost("/", []))
+        #expect(!isHost("/", [.control]))
     }
 
     @Test func standardAppChordsNeverReachTerminal() {
