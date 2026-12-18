@@ -32,4 +32,10 @@ nonisolated enum ProcessLimits {
         var current = rlimit()
         return getrlimit(RLIMIT_NOFILE, &current) == 0 ? current.rlim_cur : limit.rlim_cur
     }
+
+    static func currentFileDescriptorLimits() -> (soft: UInt64, hard: UInt64) {
+        var limit = rlimit()
+        guard getrlimit(RLIMIT_NOFILE, &limit) == 0 else { return (0, 0) }
+        return (UInt64(limit.rlim_cur), UInt64(limit.rlim_max))
+    }
 }
