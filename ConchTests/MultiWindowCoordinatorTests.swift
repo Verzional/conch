@@ -482,4 +482,75 @@ struct MultiWindowCoordinatorTests {
         #expect(primary.activeWorkspace?.activeTabID == initialPrimaryTab)
         #expect(secondary.activeWorkspace?.activeTabID == initialSecondaryTab)
     }
+
+    @Test func commandWClosePolicyPrioritizesPanesTabsAndScratchWindows() {
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: true,
+                workspaceCount: 1,
+                activeWorkspaceTabCount: 1,
+                activeTabPaneCount: 2
+            ) == .closePane
+        )
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: false,
+                workspaceCount: 1,
+                activeWorkspaceTabCount: 2,
+                activeTabPaneCount: 1
+            ) == .closeTab
+        )
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: false,
+                workspaceCount: 0,
+                activeWorkspaceTabCount: 0,
+                activeTabPaneCount: 0
+            ) == .closeWindow
+        )
+        #expect(
+            WindowCloseShortcutPolicy.resolveCommandW(
+                persistsSession: true,
+                workspaceCount: 0,
+                activeWorkspaceTabCount: 0,
+                activeTabPaneCount: 0
+            ) == .keepOpen
+        )
+    }
+
+    @Test func openExternalFoldersBuffersBeforeFirstWindowAndDeduplicates() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let folderA = root.appendingPathComponent("alpha", isDirectory: true)
+        let folderB = root.appendingPathComponent("beta", isDirectory: true)
+        let notADir = root.appendingPathComponent("file.txt", isDirectory: false)
+        try FileManager.default.createDirectory(at: folderA, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: folderB, withIntermediateDirectories: true)
+        try Data("hello".utf8).write(to: notADir)
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        // Buffer before any window session exists (ignoring non-directory URLs).
+        coordinator.openExternalFolders([folderA, notADir, folderA])
+        #expect(coordinator.openWindowCount == 0)
+
+        let primaryID = UUID()
+        let primary = coordinator.makeWindowState(windowID: primaryID)
+        #expect(primary.workspaces.contains { $0.rootURL.standardizedFileURL == folderA.standardizedFileURL })
+        #expect(primary.activeWorkspace?.rootURL.standardizedFileURL == folderA.standardizedFileURL)
+
+        // Opening an already-open folder focuses it without duplicating; opening a new folder adds it.
+        let countBefore = primary.workspaces.count
+        coordinator.openExternalFolders([folderB, folderA])
+        #expect(primary.workspaces.count == countBefore + 1)
+        #expect(primary.activeWorkspace?.rootURL.standardizedFileURL == folderA.standardizedFileURL)
+    }
 }

@@ -59,7 +59,7 @@ struct WorkspaceSidebar: View {
                         WorkspaceRow(
                             workspace: workspace,
                             isActive: workspace.id == appState.activeWorkspace?.id,
-                            canRemove: appState.workspaces.count > 1,
+                            canRemove: true,
                             isDragging: isDragging,
                             onSelect: { appState.activeWorkspaceID = workspace.id },
                             onRemove: { appState.removeWorkspace(id: workspace.id) }
@@ -274,7 +274,7 @@ private struct WorkspaceRow: View {
                 .strokeBorder(rowBorderColor, lineWidth: 1)
         )
         .shadow(
-            color: isDragging ? Color.black.opacity(0.35) : .clear,
+            color: isDragging ? Color.black.opacity(palette.dragShadowOpacity) : .clear,
             radius: isDragging ? 8 : 0,
             y: isDragging ? 4 : 0
         )

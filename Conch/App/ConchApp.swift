@@ -280,9 +280,12 @@ private struct ConchCommands: Commands {
         let action = WindowCloseShortcutPolicy.resolveCommandW(
             persistsSession: appState.persistsSession,
             workspaceCount: appState.workspaces.count,
-            activeWorkspaceTabCount: appState.activeWorkspace?.tabs.count ?? 0
+            activeWorkspaceTabCount: appState.activeWorkspace?.tabs.count ?? 0,
+            activeTabPaneCount: appState.activeWorkspace?.activeTab?.allPanes.count ?? 0
         )
         switch action {
+        case .closePane:
+            appState.closeFocusedPane()
         case .closeTab:
             appState.closeActiveTab()
         case .closeWindow:

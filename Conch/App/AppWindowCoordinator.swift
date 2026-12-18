@@ -6,6 +6,7 @@ import SwiftUI
 /// Pure decision policy for `⌘W` across primary saved windows and secondary scratch windows.
 nonisolated enum WindowCloseShortcutPolicy {
     enum Action: Equatable, Sendable {
+        case closePane
         case closeTab
         case closeWindow
         case keepOpen
@@ -14,12 +15,16 @@ nonisolated enum WindowCloseShortcutPolicy {
     static func resolveCommandW(
         persistsSession: Bool,
         workspaceCount: Int,
-        activeWorkspaceTabCount: Int
+        activeWorkspaceTabCount: Int,
+        activeTabPaneCount: Int = 1
     ) -> Action {
+        if activeTabPaneCount > 1 {
+            return .closePane
+        }
         if activeWorkspaceTabCount > 1 {
             return .closeTab
         }
-        if !persistsSession && workspaceCount == 1 && activeWorkspaceTabCount <= 1 {
+        if !persistsSession && workspaceCount <= 1 && activeWorkspaceTabCount <= 1 {
             return .closeWindow
         }
         return .keepOpen
@@ -61,6 +66,7 @@ final class AppWindowCoordinator {
     }
 
     var config: ConchConfig
+    var configWarnings: [ConfigDiagnostic]
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
     @ObservationIgnored let notificationCoordinator: NotificationCoordinator
@@ -72,6 +78,7 @@ final class AppWindowCoordinator {
     @ObservationIgnored private var sessions: [UUID: WindowSession] = [:]
     @ObservationIgnored private var sessionOrder: [UUID] = []
     @ObservationIgnored private(set) var lastActiveWindowID: UUID?
+    @ObservationIgnored private var pendingExternalFolderURLs: [URL] = []
 
     var openWindowCount: Int {
         sessions.count
@@ -79,6 +86,10 @@ final class AppWindowCoordinator {
 
     var hasPrimaryWindow: Bool {
         sessions.values.contains(where: \.isPrimary)
+    }
+
+    var allWindowSessions: [WindowSession] {
+        sessionOrder.compactMap { sessions[$0] }
     }
 
     init(
@@ -94,9 +105,13 @@ final class AppWindowCoordinator {
         self.configURL = configURL
         self.sessionStore = SQLiteSessionStore(databaseURL: databaseURL)
         self.dockedModeFileURL = dockedModeFileURL
-        let loaded = ConchConfig.loadOrMaterialize(from: configURL, detectFirstRun: detectFirstRun)
-        Self.syncDockedMode(loaded, url: dockedModeFileURL)
-        self.config = loaded
+        let loadResult = ConchConfig.loadOrMaterializeWithDiagnostics(
+            from: configURL,
+            detectFirstRun: detectFirstRun
+        )
+        Self.syncDockedMode(loadResult.config, url: dockedModeFileURL)
+        self.config = loadResult.config
+        self.configWarnings = loadResult.warnings
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.notificationCoordinator = notificationCoordinator
 
@@ -140,6 +155,9 @@ final class AppWindowCoordinator {
             },
             onExternalConfigReload: { [weak self] reloaded in
                 self?.applyReloadedConfig(reloaded)
+            },
+            onExternalConfigReloadWithDiagnostics: { [weak self] loadResult in
+                self?.applyReloadedConfig(loadResult.config, warnings: loadResult.warnings)
             }
         )
 
@@ -149,6 +167,15 @@ final class AppWindowCoordinator {
         if lastActiveWindowID == nil {
             lastActiveWindowID = windowID
         }
+
+        if !pendingExternalFolderURLs.isEmpty {
+            let queued = pendingExternalFolderURLs
+            pendingExternalFolderURLs.removeAll()
+            for folderURL in queued {
+                appState.addOrFocusWorkspace(at: folderURL)
+            }
+        }
+
         return appState
     }
 
@@ -191,12 +218,77 @@ final class AppWindowCoordinator {
         return sessionOrder.compactMap { sessions[$0]?.appState }.first
     }
 
+    func openExternalFolders(_ urls: [URL], in windowID: UUID? = nil) {
+        var validDirectories: [URL] = []
+        var seenPaths: Set<String> = []
+
+        for rawURL in urls where rawURL.isFileURL {
+            let standardized = rawURL.standardizedFileURL
+            var isDirectory: ObjCBool = false
+            guard
+                FileManager.default.fileExists(atPath: standardized.path, isDirectory: &isDirectory),
+                isDirectory.boolValue
+            else {
+                continue
+            }
+            if seenPaths.insert(standardized.path).inserted {
+                validDirectories.append(standardized)
+            }
+        }
+
+        guard !validDirectories.isEmpty else { return }
+
+        let targetSession: WindowSession?
+        if let windowID, let explicit = sessions[windowID] {
+            targetSession = explicit
+        } else if let lastActiveWindowID, let last = sessions[lastActiveWindowID] {
+            targetSession = last
+        } else if let primary = sessions.values.first(where: \.isPrimary) {
+            targetSession = primary
+        } else {
+            targetSession = allWindowSessions.first
+        }
+
+        guard let targetSession else {
+            for directory in validDirectories {
+                if !pendingExternalFolderURLs.contains(where: { $0.path == directory.path }) {
+                    pendingExternalFolderURLs.append(directory)
+                }
+            }
+            return
+        }
+
+        for directory in validDirectories {
+            targetSession.appState.addOrFocusWorkspace(at: directory)
+        }
+        lastActiveWindowID = targetSession.id
+
+        if let window = targetSession.window {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            NSApp?.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
+    func hasAnyActiveProcess() -> Bool {
+        allWindowSessions.contains { session in
+            session.appState.workspaces.contains { workspace in
+                workspace.tabs.contains(where: \.hasActiveProcess)
+            }
+        }
+    }
+
     func updateConfig(_ newConfig: ConchConfig) {
         var sanitized = newConfig
         sanitized.fontSize = ConchConfig.clampedFontSize(newConfig.fontSize)
         sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
             newConfig.notificationThresholdSeconds
         )
+        if !configWarnings.isEmpty {
+            configWarnings = []
+        }
         guard sanitized != config else { return }
         Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
@@ -215,7 +307,13 @@ final class AppWindowCoordinator {
 
     /// Broadcasts a `ConchConfig` reloaded externally from disk across the coordinator and
     /// every open window without writing back to `config.toml`.
-    func applyReloadedConfig(_ reloadedConfig: ConchConfig) {
+    func applyReloadedConfig(
+        _ reloadedConfig: ConchConfig,
+        warnings: [ConfigDiagnostic] = []
+    ) {
+        if configWarnings != warnings {
+            configWarnings = warnings
+        }
         var sanitized = reloadedConfig
         sanitized.fontSize = ConchConfig.clampedFontSize(reloadedConfig.fontSize)
         sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(

@@ -103,6 +103,8 @@ final class AppState {
     @ObservationIgnored private let dockedModeFileURL: URL?
     @ObservationIgnored private let onConfigChange: ((ConchConfig) -> Void)?
     @ObservationIgnored private let onExternalConfigReload: ((ConchConfig) -> Void)?
+    @ObservationIgnored private let onExternalConfigReloadWithDiagnostics:
+        ((ConchConfigLoadResult) -> Void)?
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
     @ObservationIgnored private var sessionSaveTask: Task<Void, Never>?
     @ObservationIgnored private var watcherSyncTask: Task<Void, Never>?
@@ -125,7 +127,8 @@ final class AppState {
         initialConfig: ConchConfig? = nil,
         initialWorkspaceURL: URL? = nil,
         onConfigChange: ((ConchConfig) -> Void)? = nil,
-        onExternalConfigReload: ((ConchConfig) -> Void)? = nil
+        onExternalConfigReload: ((ConchConfig) -> Void)? = nil,
+        onExternalConfigReloadWithDiagnostics: ((ConchConfigLoadResult) -> Void)? = nil
     ) {
         self.userDefaults = userDefaults
         self.configURL = configURL
@@ -140,6 +143,7 @@ final class AppState {
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.onConfigChange = onConfigChange
         self.onExternalConfigReload = onExternalConfigReload
+        self.onExternalConfigReloadWithDiagnostics = onExternalConfigReloadWithDiagnostics
         if loadPersistedWorkspaces {
             restoreWorkspaces(from: databaseURL)
         } else if let initialWorkspaceURL {
@@ -173,11 +177,18 @@ final class AppState {
         return workspace
     }
 
+    @discardableResult
+    func addOrFocusWorkspace(at url: URL) -> Workspace {
+        addWorkspace(url: url)
+    }
+
     func removeWorkspace(id: UUID) {
         guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
         let removed = workspaces.remove(at: index)
         for tab in removed.tabs {
-            tab.captureScrollbackForPersistence = nil
+            for pane in tab.allPanes {
+                pane.captureScrollbackForPersistence = nil
+            }
         }
         if activeWorkspaceID == id {
             let nextIndex = min(index, workspaces.count - 1)
@@ -332,15 +343,19 @@ final class AppState {
         searchCommandRequest = SearchCommandRequest(id: UUID(), action: .previous)
     }
 
+    func dismissAllOverlays() {
+        if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
+        if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
+        if isTerminalSearchOpen { isTerminalSearchOpen = false }
+    }
+
     func focusTab(workspaceID: UUID, tabID: UUID) {
         guard let workspace = workspaces.first(where: { $0.id == workspaceID }),
             workspace.tabs.contains(where: { $0.id == tabID })
         else {
             return
         }
-        if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
-        if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
-        if isTerminalSearchOpen { isTerminalSearchOpen = false }
+        dismissAllOverlays()
 
         var didChange = false
         if activeWorkspaceID != workspaceID {
@@ -393,7 +408,8 @@ final class AppState {
     }
 
     static func isUntouchedIdleShell(_ tab: TerminalTab) -> Bool {
-        tab.kind == .shell && !tab.hasUserCommandActivity && tab.initialCommand == nil
+        !tab.isSplit && tab.kind == .shell && !tab.focusedPane.hasUserCommandActivity
+            && tab.focusedPane.initialCommand == nil
     }
 
     /// Spawns a named global preset (or built-in `default` when `presetName` is `nil`)
@@ -405,12 +421,14 @@ final class AppState {
         in workspace: Workspace,
         replacingTabID: UUID? = nil
     ) -> [TerminalTab] {
-        let latestConfig = ConchConfig.load(from: configURL)
-        if latestConfig != config {
+        let loadResult = ConchConfig.loadWithDiagnostics(from: configURL)
+        if let onExternalConfigReloadWithDiagnostics {
+            onExternalConfigReloadWithDiagnostics(loadResult)
+        } else if loadResult.config != config {
             if let onExternalConfigReload {
-                onExternalConfigReload(latestConfig)
+                onExternalConfigReload(loadResult.config)
             } else {
-                applySharedConfig(latestConfig)
+                applySharedConfig(loadResult.config)
             }
         }
         guard let recipes = config.resolvedPreset(named: presetName), !recipes.isEmpty else {
@@ -493,12 +511,14 @@ final class AppState {
         else {
             return
         }
-        let latestConfig = ConchConfig.load(from: configURL)
-        if latestConfig != config {
+        let loadResult = ConchConfig.loadWithDiagnostics(from: configURL)
+        if let onExternalConfigReloadWithDiagnostics {
+            onExternalConfigReloadWithDiagnostics(loadResult)
+        } else if loadResult.config != config {
             if let onExternalConfigReload {
-                onExternalConfigReload(latestConfig)
+                onExternalConfigReload(loadResult.config)
             } else {
-                applySharedConfig(latestConfig)
+                applySharedConfig(loadResult.config)
             }
         }
         let resolvedIcon = config.resolvedTabIconSymbol(forTabName: trimmed)
@@ -541,10 +561,41 @@ final class AppState {
     }
 
     func updateTabWorkingDirectory(_ directory: URL, for tab: TerminalTab, in workspace: Workspace) {
+        updatePaneWorkingDirectory(directory, for: tab.focusedPane, in: workspace)
+    }
+
+    func updatePaneWorkingDirectory(
+        _ directory: URL,
+        for pane: TerminalPane,
+        in workspace: Workspace
+    ) {
         let standardized = directory.standardizedFileURL
-        guard tab.lastWorkingDirectory?.standardizedFileURL != standardized else { return }
-        tab.lastWorkingDirectory = standardized
+        guard pane.lastWorkingDirectory?.standardizedFileURL != standardized else { return }
+        pane.lastWorkingDirectory = standardized
         schedulePersistSession()
+    }
+
+    func closeFocusedPane() {
+        guard let workspace = activeWorkspace, let tab = workspace.activeTab else { return }
+        if tab.isSplit {
+            let closingPane = tab.focusedPane
+            let nextPaneID = tab.rootNode.adjacentPaneID(from: closingPane.id, offset: -1)
+            closingPane.captureScrollbackForPersistence = nil
+            if let updatedRoot = tab.rootNode.removing(paneID: closingPane.id) {
+                tab.rootNode = updatedRoot
+                if let nextPaneID, nextPaneID != closingPane.id,
+                    updatedRoot.pane(id: nextPaneID) != nil
+                {
+                    tab.focusedPaneID = nextPaneID
+                } else {
+                    tab.focusedPaneID = updatedRoot.allPanes[0].id
+                }
+                closeTerminalSearch()
+                schedulePersistSession()
+            }
+        } else {
+            closeActiveTab()
+        }
     }
 
     func closeActiveTab() {
@@ -578,8 +629,10 @@ final class AppState {
                     kind: tab.kind,
                     initialCommand: nil,
                     iconSymbol: tab.iconSymbol,
-                    lastWorkingDirectory: tab.lastWorkingDirectory?.path,
-                    sortOrder: tabIndex
+                    lastWorkingDirectory: tab.focusedPane.lastWorkingDirectory?.path,
+                    sortOrder: tabIndex,
+                    splitLayout: tab.isSplit ? tab.rootNode.toPersisted() : nil,
+                    focusedPaneID: tab.isSplit ? tab.focusedPaneID : nil
                 )
             }
             return PersistedWorkspaceSnapshot(
@@ -592,7 +645,8 @@ final class AppState {
         }
         return SessionSnapshot(
             workspaces: workspaceSnapshots,
-            activeWorkspaceID: activeWorkspace?.id
+            activeWorkspaceID: activeWorkspace?.id,
+            hasSavedSession: true
         )
     }
 
@@ -643,30 +697,32 @@ final class AppState {
         sessionSaveTask = nil
 
         let snapshot = makeSessionSnapshot()
-        var scrollbacks: [UUID: String?] = [:]
+        var paneScrollbacks: [UUID: (tabID: UUID, content: String?)] = [:]
         for workspace in workspaces {
             for tab in workspace.tabs {
-                // Never capture tabs that have not finished booting: their screen is empty and
-                // would wipe previously saved scrollback.
-                // Clean tabs (restored/untouched or already persisted) are never re-dumped on quit.
-                guard tab.hasCompletedInitialBoot,
-                    tab.needsScrollbackPersistence,
-                    let capture = tab.captureScrollbackForPersistence
-                else {
-                    continue
-                }
-                guard case .captured(let content) = capture() else { continue }
-                if let content, !content.isEmpty {
-                    scrollbacks[tab.id] = content
-                } else if tab.hasUserCommandActivity {
-                    // Legitimately cleared by the user (e.g. `clear`).
-                    scrollbacks[tab.id] = .some(nil)
+                for pane in tab.allPanes {
+                    // Never capture panes that have not finished booting: their screen is empty and
+                    // would wipe previously saved scrollback.
+                    // Clean panes (restored/untouched or already persisted) are never re-dumped on quit.
+                    guard pane.hasCompletedInitialBoot,
+                        pane.hasPendingScrollbackCapture,
+                        let capture = pane.captureScrollbackForPersistence
+                    else {
+                        continue
+                    }
+                    guard case .captured(let content) = capture() else { continue }
+                    if let content, !content.isEmpty {
+                        paneScrollbacks[pane.id] = (tabID: tab.id, content: content)
+                    } else if pane.hasUserCommandActivity {
+                        // Legitimately cleared by the user (e.g. `clear`).
+                        paneScrollbacks[pane.id] = (tabID: tab.id, content: nil)
+                    }
                 }
             }
         }
         sessionStore.saveSessionAndScrollbacksSync(
             snapshot: snapshot,
-            scrollbacks: scrollbacks
+            paneScrollbacks: paneScrollbacks
         )
     }
 
@@ -741,6 +797,12 @@ final class AppState {
         defer { isRestoringSession = false }
 
         let snapshot = SQLiteSessionStore.loadSnapshotSync(from: databaseURL)
+        if snapshot.hasSavedSession && snapshot.workspaces.isEmpty {
+            workspaces = []
+            activeWorkspaceID = nil
+            return
+        }
+
         let validPersisted = snapshot.workspaces.filter {
             FileManager.default.fileExists(atPath: $0.path)
         }
@@ -759,6 +821,21 @@ final class AppState {
                     wsSnapshot.tabs.isEmpty
                     ? [TerminalTab(name: "Shell", kind: .shell)]
                     : wsSnapshot.tabs.map { tabSnap in
+                        if let splitLayout = tabSnap.splitLayout {
+                            let rootNode = TerminalSplitNode.fromPersisted(
+                                splitLayout,
+                                kind: tabSnap.kind,
+                                paneScrollbacks: tabSnap.paneScrollbacks
+                            )
+                            return TerminalTab(
+                                id: tabSnap.id,
+                                name: tabSnap.name,
+                                kind: tabSnap.kind,
+                                iconSymbol: tabSnap.iconSymbol,
+                                rootNode: rootNode,
+                                focusedPaneID: tabSnap.focusedPaneID
+                            )
+                        }
                         let lastCWD = tabSnap.lastWorkingDirectory.map {
                             URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL
                         }
