@@ -25,6 +25,8 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 ### 3.1 Color & Typography Tokens
 
+All 5 theme-synced palettes (3 dark: `ghostty-dark`, `tokyo-night`, `catppuccin-mocha`; 2 light: `tokyo-night-day`, `catppuccin-latte`) are defined in `ConchPalette`—see `DESIGN.md` for the full light and dark token spec. Default dark (`ghostty-dark`) values:
+
 | Token                   | Value                                     | Usage                                       |
 | :---------------------- | :---------------------------------------- | :------------------------------------------ |
 | `canvas`                | `#111216`                                 | Main terminal & tab bar background          |
@@ -53,7 +55,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - **Workspace Rows:**
   - **Line 1:** Monochrome folder icon + directory name (`lastPathComponent`). No status dots, no green folders, no left accent bars. Tint the folder icon muted rose **only** when a tab inside that workspace has an error.
   - **Line 2 (Git repositories only):** Muted branch (`⎇ main`) on the left + line diff delta (`+18 -6`) on the right. Omit Line 2 completely with zero empty gap for non-Git directories.
-  - **Reordering & Context Menu:** Drag-to-reorder workspace rows (persisted in SQLite). Context menu: _Reveal in Finder_, _Remove Workspace_ (disabled when only 1 workspace remains).
+  - **Reordering & Context Menu:** Drag-to-reorder workspace rows (persisted in SQLite). Context menu: _Reveal in Finder_, _Remove Workspace_. Removing the last workspace transitions cleanly into the zero-workspace empty launcher with recent workspaces (`conch.recentWorkspacePaths`) and drag-and-drop targets below `WORKSPACES`.
 
 ### 3.4 Horizontal Tab Bar (Top, 32pt, Scoped to Active Workspace)
 
@@ -66,15 +68,16 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
   - Monochrome tab icons (`sparkles` for Agent, `server.rack` for Server, `terminal` for Shell); tint muted rose **only** on error.
 - **Far Right Diff Pill:**
   - Single minimal `± N` pill showing **unstaged file count ONLY** (no duplicate `+N -M` line counts; hidden when count is `0`).
-  - Clicking opens a compact _Unstaged Changes_ popover (`⌘⇧D`) listing modified files with per-file `+N -M` stats; clicking a file opens the Mini Editor Drawer.
+  - Clicking opens a compact _Unstaged Changes_ popover (`⌘⇧E`) listing modified files with per-file `+N -M` stats; clicking a file opens `config.externalEditor` (ready to swap to the Mini Editor Drawer in Phase 5).
 
 ---
 
 ## 4. Core Features
 
-### 4.1 Persistent Multi-Workspace Terminal Engine
+### 4.1 Persistent Multi-Workspace Terminal Engine & Split Panes
 
-- Powered by `GhosttyTerminal` (`Lakr233/libghostty-spm`, `.exec` backend) for native Metal rendering, CoreText font shaping, and bundled zsh/bash shell integration (OSC 7 & OSC 133).
+- Powered by `GhosttyTerminal` (`Lakr233/libghostty-spm`, `.exec` backend) for native Metal rendering, CoreText font shaping, and bundled zero-config `zsh` / `bash` / `fish` shell integration (OSC 7 & OSC 133), with graceful fallback for other shells.
+- Each `TerminalTab` owns a recursive `TerminalSplitNode` layout tree of `TerminalPane` instances (`⌘D` split right, `⌘⇧D` split down, `⌘[` / `⌘]` previous/next split, `⌘⌥←↑↓→` directional focus), rendered via `TerminalSplitContainerView`.
 - Background tabs and inactive workspaces remain alive in memory with rendering paused (`isSurfaceVisible = false`) so dev servers and AI agents never die on switch.
 
 ### 4.2 Cmd + Click Navigation
@@ -101,26 +104,27 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
     - **Stage:** Stages file into Git index (`git add <file>`) and removes it from the unstaged review queue.
     - **Save `⌘S`:** Disabled/dimmed unless the user has made manual unsaved edits in `Edit` mode.
 
-### 4.5 Warp-Style Native Bottom Input Bar, Autocomplete & `⌃R` History Search (Phase 3 / v1.2)
+### 4.5 Warp-Style Native Bottom Input Bar, Autocomplete & `⌃R` History Search
 
-- **Bottom-Pinned Input & Bottom-Up Output:** Dock a single window-scoped persistent bottom input bar (`ActiveTerminalInputBridge` + `CommandInputTextView`) beneath idle tabs, anchoring output upward so the user's focal point stays fixed. Automatically hand off into raw full-screen PTY passthrough when a foreground command exceeds the 150ms grace period or an interactive TUI (`agy`, `antigravity`, `vim`, `htop`, `fzf`) is active, and restore cleanly on OSC 133 completion.
-- **Floating Autocomplete Popover:** Upward-anchored SwiftUI `ZStack` overlay (`AutocompletePopoverView`) positioned above the prompt cursor. Merges three fast sources: `~/.zsh_history`, local filesystem paths relative to live `pwd`, and a curated set of `withfig/autocomplete` JSON specs (`git`, `pnpm`, `go`, `cargo`, `docker`, `gh`, `antigravity`). Automatically dismissed when overlays open or take focus.
+- **Bottom-Pinned Input & Bottom-Up Output:** Dock a single window-scoped persistent bottom input bar (`ActiveTerminalInputBridge` + `CommandInputTextView`) beneath idle tabs, anchoring output upward so the user's focal point stays fixed. Supports a live `docked_input_bar` toggle to switch between Docked and Classic raw-PTY mode. Automatically hand off into raw full-screen PTY passthrough when a foreground command exceeds the 150ms grace period or an interactive TUI (`agy`, `antigravity`, `vim`, `htop`, `fzf`) is active, and restore cleanly on OSC 133 completion.
+- **Floating Autocomplete Popover:** Upward-anchored SwiftUI `ZStack` overlay (`AutocompletePopoverView`) positioned above the prompt cursor. Merges three fast sources: multi-shell history (`zsh`, `bash`, `fish` with graceful fallback), local filesystem paths relative to live `pwd`, and 10 curated `withfig/autocomplete` JSON specs (`git`, `pnpm`, `npm`, `bun`, `yarn`, `go`, `cargo`, `docker`, `gh`, `antigravity`). Automatically dismissed when overlays open or take focus.
 - **Reverse Fuzzy History Search (`⌃R`):** Upward-anchored monochrome popover (`HistorySearchPopoverView`) triggered strictly from the docked Shell input bar (never intercepting raw PTY/TUI `⌃R`), with `All` / `Workspace` scope filtering, multi-token fuzzy ranking with active-workspace boost, and safe double-enter acceptance into the input bar.
 
-### 4.6 Scrollback Search, Native Background Notifications & Multi-Window (v1.1–v1.2)
+### 4.6 Scrollback Search, Notifications, Multi-Window & Safety Guards
 
 - **Native Scrollback Search (`⌘F` / `⌘G` / `⌘⇧G`):** Floating top-right monochrome pill (`TerminalSearchBar`) wired to Ghostty's built-in search engine with zero terminal reflow (`SIGWINCH`), visual down/up match traversal, and clean focus handoff with the docked input bar.
 - **Native macOS Background Alerts (`NotificationCoordinator`):** System banners + sound via `UNUserNotificationCenter` (zero extra sidebar/tab badges) for long-running command completion (configurable `notifications_enabled` and `notification_threshold_seconds` in `config.toml` / Settings), OSC 9 / OSC 777 desktop notifications, and rate-limited `BEL` alerts—suppressed for the frontmost key window's active tab, with cross-window click-to-focus routing.
-- **Multi-Window Support (`AppWindowCoordinator`, Option A):** `⌘N` opens a clean secondary scratch window seeded from the focused window's active workspace while keeping the primary window as the sole writer to `conch.sqlite` session state. Shared `ConchConfig` updates and live theme/font changes propagate across all open windows simultaneously.
+- **Multi-Window Support (`AppWindowCoordinator`, Option A):** `⌘N` opens a clean secondary scratch window seeded from the focused window's active workspace while keeping the primary window as the sole writer to `conch.sqlite` session state. Shared `ConchConfig` updates and live theme/font/appearance changes (`option_as_alt`, 3 dark + 2 light themes) propagate across all open windows simultaneously.
+- **Active-Process Guards, Diagnostics & Shortcut Card:** `ActiveProcessGuard` protects active foreground processes on close/quit with confirmation sheets; `ConfigWarningBanner` surfaces line-accurate TOML parse diagnostics with click-to-open-line; `Help → Copy Diagnostics` (`DiagnosticsBuilder`) exports a privacy-safe diagnostic summary; and `⌘/` toggles the read-only `ShortcutCardOverlay`.
 - **macOS Folder Integration & Empty Launcher:** Dock drops, Finder **Open With → Conch**, Finder **Services → Open in Conch** (`Info.plist` `CFBundleDocumentTypes` + `NSServices`), and sidebar/canvas `.fileURL` drag-and-drop all route through `ExternalFolderResolver` (rejecting files, missing paths, and macOS packages). When zero workspaces are open, the sidebar stays blank below `WORKSPACES` (drop outline scoped below the header) and the canvas shows a grounded launcher with `GET STARTED` actions and up to 5 recent workspaces (`conch.recentWorkspacePaths`).
 
 ---
 
 ## 5. Configuration & Persistence Model
 
-- **Automatic SQLite Session Persistence (`~/Library/Application Support/Conch/conch.sqlite`):** Workspaces, workspace order, tabs (name, kind, initial command, last working directory, sort order), active selections, and per-tab/workspace command history persist automatically via `SQLiteSessionStore` (WAL mode, off `@MainActor`).
-- **Global Config (`~/.config/conch/config.toml`):** Auto-materialized on first launch—font family/size, theme preset (Ghostty Dark, Catppuccin Mocha, Tokyo Night), default shell, preferred external editor, and named tab presets (`[[presets.<name>.tabs]]`). Editable via `⌘,` Settings sheet or any text editor.
-- **Named Tab Presets & `conch spawn [preset]`:** Per-repo `.conch.toml` is retired in favor of global presets in `~/.config/conch/config.toml`. Running `conch spawn` (or `conch spawn <name>`) in a Shell tab live-reloads `config.toml` and spawns the preset's tabs into the active workspace:
+- **Automatic SQLite Session Persistence (`~/Library/Application Support/Conch/conch.sqlite`, schema v4):** Workspaces, workspace order, tabs (name, kind, initial command, last working directory, sort order), split trees (`split_layout`, `focused_pane_id`), per-pane scrollback (`pane_scrollback`), empty-session marker (`has_saved_session`), active selections, and per-tab/workspace command history persist automatically via `SQLiteSessionStore` (WAL mode, off `@MainActor`).
+- **Global Config (`~/.config/conch/config.toml`):** Auto-materialized on first launch with neutral defaults and one-time environment auto-detection (`EnvironmentDetector`) for installed editor and AI CLI—font family/size, all 5 theme presets (`ghostty-dark`, `tokyo-night`, `catppuccin-mocha`, `tokyo-night-day`, `catppuccin-latte`), `default_shell`, `external_editor`, `docked_input_bar`, `option_as_alt`, notification settings, line-accurate TOML diagnostics (`ConfigWarningBanner`), and named tab presets (`[[presets.<name>.tabs]]`). Editable via `⌘,` Settings window or any text editor.
+- **Named Tab Presets & `conch spawn [preset]`:** Per-repo `.conch.toml` is retired in favor of global presets in `~/.config/conch/config.toml`. Running `conch spawn` (or `conch spawn <name>`) in a Shell tab—or choosing **`Tabs → Spawn Preset`** from the menu bar—live-reloads `config.toml` and spawns the preset's tabs into the active workspace:
   ```toml
   # Tab presets for `conch spawn` and `conch spawn <name>`
   [[presets.default.tabs]]
@@ -146,7 +150,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 | :------------ | :------------------------------------------------- |
 | `⌘N` / `⌘⇧W`  | New window / Close window                          |
 | `⌘O`          | Add workspace folder                               |
-| `⌘T` / `⌘W`   | New tab / Close active tab (or scratch window)     |
+| `⌘T` / `⌘W`   | New tab / Close active split or tab (or scratch window) |
 | `⌘1` – `⌘9`   | Switch to tab 1–9 in active workspace              |
 | `⌃⇧←` / `⌃⇧→` | Previous / Next tab (wraps)                        |
 | `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace (wraps)                  |
@@ -169,11 +173,10 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 ## 7. Delivery Roadmap
 
-- **Phase 0 (Completed):** Swift 6 + `libghostty-spm` (2.2.20) live PTY, `@Observable` core models, persistent multi-workspace `TerminalHostView`, animated `WorkspaceSidebar` with full-screen-aware toggle, VSA folder structure.
-- **Phase 1 (Completed):** Shrinking `TabBarView` + keyboard shortcuts (`⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`/`⌘K`/`⌘,`), `.conch.toml` & `~/.config/conch/config.toml` + `SettingsView`, `ConchTerminalView` host-shortcut routing.
-- **Phase 2 (Completed):** `Cmd + Click` link/file resolution (`LinkResolver`) + calm `⌘`-hold affordance + `⌘⇧C` OSC 133 block copy (`TerminalBlockExtractor`).
-- **Phase 3 (Completed):** Warp-style multi-line native bottom input bar (`<<EOF` continuation) + upward-anchored autocomplete popover (`CompletionEngine`, bundled specs, zsh history, live `pwd`).
-- **v0.2.0 Foundations (Completed):** `SQLiteSessionStore` persistence, global `~/.config/conch/config.toml` `[presets.<name>]` + `conch spawn [preset]`, workspace & tab drag/keyboard reordering, and inline tab renaming.
-- **Phase 4 (Completed):** `WorkspaceWatcher` (`FSEvents` + `git diff --numstat`), live sidebar `+N -M` deltas, and `± N` unstaged changes popover (`⌘⇧D`).
-- **v1.1–v1.2 (Completed):** Native scrollback search (`⌘F`/`⌘G`/`⌘⇧G`), native macOS background notifications (`NotificationCoordinator`), `⌃R` reverse fuzzy command history search (`HistorySearchPopover`), calm monochrome Settings window, and `⌘N`/`⌘⇧W` multi-window support (`AppWindowCoordinator`).
-- **Phase 5 (Next):** Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.
+- **v1.0.0 (Shipped):**
+  - **Foundation & Chrome:** Swift 6 + `libghostty-spm` persistent multi-workspace PTY host, animated `WorkspaceSidebar`, hidden-titlebar chrome, shrinking `TabBarView`, drag-to-reorder, double-click inline rename, and 5 theme-synced dark/light palettes (`ConchPalette`).
+  - **Navigation, Search & Git:** `⌘ + Click` link/file resolution, `⌘⇧C` OSC 133 block copy, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `WorkspaceWatcher` (`FSEvents` + Git), sidebar `+N -M` deltas, and `⌘⇧E` Unstaged Changes popover (Stage, Stage All, 2-step Revert).
+  - **Input, Shells & Autocomplete:** Optional docked multi-line input bar with live Classic toggle and 150ms PTY/TUI handoff, zero-config `zsh` / `bash` / `fish` integration + fallback, multi-shell history parsing, 10 bundled autocomplete specs (`git`, `pnpm`, `npm`, `bun`, `yarn`, `go`, `cargo`, `docker`, `gh`, `antigravity`), and `⌃R` reverse fuzzy history search.
+  - **Splits, Persistence & Multi-Window:** Recursive `TerminalPane` / `TerminalSplitNode` split panes (`⌘D` / `⌘⇧D`, `⌘[` / `⌘]`, `⌘⌥←↑↓→`), `SQLiteSessionStore` v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`), global `config.toml` with neutral first-run auto-detection and `conch spawn [preset]` / `Tabs → Spawn Preset`, `option_as_alt`, and `⌘N` / `⌘⇧W` multi-window (`AppWindowCoordinator`).
+  - **macOS Integration & Safety:** Dock drop, Finder **Open With / Services → Open in Conch**, zero-workspace empty launcher with recent workspaces, `NotificationCoordinator` background alerts, `ActiveProcessGuard` close/quit guards, `ConfigWarningBanner` line-accurate diagnostics, `Help → Copy Diagnostics`, `⌘/` `ShortcutCardOverlay`, and Sparkle 2 auto-updates.
+- **Post-v1.0.0 (Next — Phase 5):** Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.

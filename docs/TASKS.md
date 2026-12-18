@@ -7,15 +7,16 @@
 
 ## Kanban Overview
 
-| Phase       | Focus                                        | Status | Tasks | Exit Gate                                                          |
-| :---------- | :------------------------------------------- | :----- | :---: | :----------------------------------------------------------------- |
-| **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green  |
-| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config        | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, `.conch.toml`, & `⌘,` Settings work      |
-| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy     | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work          |
-| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete   | `DONE` | 4 / 4 | Native multi-line bottom input bar + autocomplete auto-suppress on TUIs |
-| **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX  | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
-| **Phase 4** | Git Workspace Watcher & Unstaged Popover     | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧D`) popover update cleanly      |
-| **Phase 5** | Mini Editor Drawer (Vite + CodeMirror 6)     | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow        |
+| Phase       | Focus                                             | Status | Tasks | Exit Gate                                                               |
+| :---------- | :------------------------------------------------ | :----- | :---: | :---------------------------------------------------------------------- |
+| **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline      | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green       |
+| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config             | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, global config, & `⌘,` Settings work           |
+| **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy          | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work               |
+| **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete        | `DONE` | 4 / 4 | Native multi-line bottom input bar + autocomplete auto-suppress on TUIs |
+| **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX       | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
+| **Phase 4** | Git Workspace Watcher & Unstaged Popover          | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧E`) popover update cleanly      |
+| **v1.0.0**  | Productization (Splits, Multi-Shell, Light, Safety) | `DONE` | 5 / 5 | All shipped Phases 0–4 + Productization Phases 1–2 in `v1.0.0` baseline |
+| **Phase 5** | Post-v1.0.0: Mini Editor Drawer (CodeMirror 6)    | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow             |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
 
@@ -143,27 +144,27 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
 
 - [x] **P4-04 — Unstaged Changes Popover (`⌘⇧E`) (`Conch/Features/Workspaces/UnstagedChangesPopover.swift`, `Conch/Features/Tabs/TabBarView.swift`)**
-  - Wire clicking the `± N` pill (or pressing `⌘⇧E`; previously `⌘⇧D` before split-pane shortcuts) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats, quick Stage / 2-step Revert, and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5).
+  - Wire clicking the `± N` pill (or pressing `⌘⇧E`) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats, quick Stage / 2-step Revert, and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5).
   - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
 
 ---
 
-## Recent Post-v1.2 Milestones (`DONE`)
+## v1.0.0 Baseline: Productization Phases 1–2 (`DONE`)
 
-- [x] **Multi-Shell, Option-as-Alt & Config Diagnostics**
-  - Added bash/fish shell integration, live docked input bar toggle, multi-shell history fallback, `option_as_alt` setting, and line-accurate config warning diagnostics (`ConfigWarningBanner`).
-- [x] **Split Panes & Schema v4 Persistence**
-  - Added `TerminalSplitLayout`, `TerminalSplitContainerView`, pane-keyed `ActiveTerminalInputBridge`, `⌘D`/`⌘⇧D`/`⌘[`/`⌘]`/`⌘⌥←→↑↓` split commands, and SQLite schema v4 split-tree + per-pane scrollback persistence.
-- [x] **Light Themes & Palette Appearance Sync**
+- [x] **Multi-Shell, Option-as-Alt & Config Diagnostics (Phase 1A–1C)**
+  - Added `bash` / `fish` shell integration (+ graceful fallback), live `docked_input_bar` toggle, multi-shell history fallback, 10 autocomplete specs (`npm`, `bun`, `yarn` added), `option_as_alt` setting, and line-accurate config warning diagnostics (`ConfigWarningBanner`).
+- [x] **Split Panes & Schema v4 Persistence (Phase 2A)**
+  - Added `TerminalPane`, `TerminalSplitLayout`, `TerminalSplitContainerView`, pane-keyed `ActiveTerminalInputBridge`, `⌘D` / `⌘⇧D` / `⌘[` / `⌘]` / `⌘⌥←→↑↓` split commands, and SQLite schema v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`).
+- [x] **Light Themes & Palette Appearance Sync (Phase 2B)**
   - Added light theme presets (`tokyo-night-day`, `catppuccin-latte`), grouped theme selector in Settings, live `NSWindow` appearance sync, and adaptive overlay shadows/dimming.
-- [x] **Safety Guards & Diagnostics**
-  - Added `ActiveProcessGuard` close/quit confirmation sheets, `ConfigWarningBanner`, privacy-safe `DiagnosticsBuilder` (`Copy Diagnostics`), and startup `RLIMIT_NOFILE` elevation.
-- [x] **Phase 2C/2E — macOS Integration, Empty Launcher & `⌘/` Shortcut Card**
+- [x] **Safety Guards & Diagnostics (Phase 2D)**
+  - Added `ActiveProcessGuard` close/quit confirmation sheets, `ConfigWarningBanner`, privacy-safe `DiagnosticsBuilder` (`Help → Copy Diagnostics`), `EnvironmentDetector`, and startup `RLIMIT_NOFILE` elevation.
+- [x] **macOS Integration, Empty Launcher & `⌘/` Shortcut Card (Phase 2C / 2E)**
   - Added Dock drop, Finder **Open With → Conch**, Finder **Services → Open in Conch** (`Info.plist`, `ExternalFolderResolver`, `ConchAppDelegate`), sidebar/canvas `.fileURL` drag-and-drop (drop outline scoped below `WORKSPACES`), grounded zero-workspace empty launcher with recent workspaces (`conch.recentWorkspacePaths`), and read-only `⌘/` `ShortcutCardOverlay` with shared `ShortcutKeycap`.
 
 ---
 
-## Phase 5: Mini Editor Drawer (Vite + CodeMirror 6) (`TODO`)
+## Post-v1.0.0 — Phase 5: Mini Editor Drawer (Vite + CodeMirror 6) (`TODO`)
 
 Goal: Ship the floating, zero-reflow CodeMirror 6 diff & edit drawer powered by a clean standalone Vite + TypeScript bundle inside a persistent `WKWebView`.
 

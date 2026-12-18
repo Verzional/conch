@@ -9,6 +9,18 @@ A minimalistic native macOS terminal built around a workspace sidebar and horizo
 
 ---
 
+## Features
+
+- **Workspace Sidebar & Live Git:** Project containers with persistent background sessions, drag-to-reorder, live branch and `+N -M` diff deltas, and the `⌘⇧E` Unstaged Changes popover (Stage, Stage All, 2-step Revert).
+- **Split Panes & Tabs:** Horizontal and vertical splits (`⌘D` / `⌘⇧D`, `⌘[` / `⌘]`, `⌘⌥←↑↓→`), shrinking tabs with drag-to-reorder, double-click inline rename, and full-ANSI scrollback restore across restarts.
+- **Docked Multi-Line Input Bar:** Optional bottom-pinned input bar with a live Classic mode toggle and automatic raw PTY/TUI handoff.
+- **Zero-Config Shell Integration:** Built-in `zsh`, `bash`, and `fish` integration with graceful fallback for other shells.
+- **Autocomplete & Search:** Upward-anchored autocomplete (history, live `pwd`, and 10 bundled command specs), `⌃R` reverse fuzzy history search, and `⌘F` / `⌘G` / `⌘⇧G` scrollback search.
+- **Calm Monochrome Themes:** 5 theme-synced dark and light palettes with live `NSWindow` appearance sync and configurable `option_as_alt`.
+- **macOS Integration & Safety:** Finder **Open With → Conch**, Finder **Services → Open in Conch**, Dock/sidebar folder drop, active-process close/quit guards, line-accurate config diagnostics, and Sparkle auto-updates.
+
+---
+
 ## Installation
 
 ### Homebrew
@@ -26,18 +38,20 @@ Updates are delivered automatically via Sparkle (`Conch → Check for Updates…
 
 ## Configuration
 
-Conch creates `~/.config/conch/config.toml` on first launch. Edit it directly or open it from Settings (`⌘,`):
+Conch creates `~/.config/conch/config.toml` on first launch (with one-time auto-detection for your installed external editor and AI CLI). Edit it directly or open it from Settings (`⌘,`):
 
 ```toml
 font_family = "SF Mono"
 font_size = 13
-theme = "ghostty-dark" # ghostty-dark | catppuccin-mocha | tokyo-night
+theme = "ghostty-dark" # ghostty-dark | tokyo-night | catppuccin-mocha | tokyo-night-day | catppuccin-latte
 default_shell = ""
-external_editor = "code"
+external_editor = ""
+docked_input_bar = true
+option_as_alt = "false" # false | true | left | right
 notifications_enabled = true
 notification_threshold_seconds = 5
 
-# Tab presets for `conch spawn` and `conch spawn <name>`
+# Tab presets for `conch spawn [preset]` and `Tabs → Spawn Preset`
 [[presets.default.tabs]]
 name = "Agent"
 kind = "agent"
@@ -54,7 +68,7 @@ name = "Shell"
 kind = "shell"
 ```
 
-Run `conch spawn` (or `conch spawn <preset>`) inside any tab to reload `config.toml` and replace the current tab with that preset's tabs.
+Run `conch spawn [preset]` inside any tab—or choose **`Tabs → Spawn Preset`** from the menu bar—to reload `config.toml` and launch that preset's tabs.
 
 ---
 
@@ -64,16 +78,21 @@ Run `conch spawn` (or `conch spawn <preset>`) inside any tab to reload `config.t
 | :--- | :--- |
 | `⌘N` / `⌘⇧W` | New window / Close window |
 | `⌘O` | Add workspace folder |
-| `⌘T` / `⌘W` | New tab / Close active tab (or scratch window on last tab) |
+| `⌘T` / `⌘W` | New tab / Close active split or tab (or scratch window) |
 | `⌘1` – `⌘9` | Switch to tab 1–9 in active workspace |
 | `⌃⇧←` / `⌃⇧→` | Previous / Next tab (wraps) |
+| `Double-Click` | Rename tab |
+| `⌘D` / `⌘⇧D` | Split right / Split down |
+| `⌘[` / `⌘]` | Previous / Next split |
+| `⌘⌥←↑↓→` | Focus split direction |
 | `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace (wraps) |
 | `⌃⇧1` – `⌃⇧9` | Switch to workspace 1–9 |
 | `⌘F` / `⌘G` / `⌘⇧G` | Search scrollback / Find next / Find previous |
 | `⌃R` | Reverse fuzzy command history search (docked input bar) |
 | `⌘K` | Workspace Quick Switcher |
+| `⌘/` | Keyboard Shortcuts card |
 | `⌘B` | Toggle workspace sidebar |
-| `⌘⇧D` | Toggle Unstaged Changes popover |
+| `⌘⇧E` | Toggle Unstaged Changes popover |
 | `⌘⇧C` | Copy last command & output |
 | `⌘,` | Open Settings |
 | `Tab` / `↑` `↓` / `Esc` | Accept, navigate, or dismiss autocomplete |
