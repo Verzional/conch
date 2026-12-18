@@ -4,13 +4,15 @@ import SwiftUI
 @MainActor
 struct WindowBackgroundSync: NSViewRepresentable {
     let backgroundColor: NSColor
+    var appearanceName: NSAppearance.Name = .darkAqua
 
     func makeNSView(context: Context) -> SyncView {
-        SyncView(backgroundColor: backgroundColor)
+        SyncView(backgroundColor: backgroundColor, appearanceName: appearanceName)
     }
 
     func updateNSView(_ nsView: SyncView, context: Context) {
         nsView.backgroundColor = backgroundColor
+        nsView.appearanceName = appearanceName
     }
 
     @MainActor
@@ -19,8 +21,13 @@ struct WindowBackgroundSync: NSViewRepresentable {
             didSet { apply() }
         }
 
-        init(backgroundColor: NSColor) {
+        var appearanceName: NSAppearance.Name {
+            didSet { apply() }
+        }
+
+        init(backgroundColor: NSColor, appearanceName: NSAppearance.Name) {
             self.backgroundColor = backgroundColor
+            self.appearanceName = appearanceName
             super.init(frame: .zero)
         }
 
@@ -35,8 +42,13 @@ struct WindowBackgroundSync: NSViewRepresentable {
         }
 
         private func apply() {
-            guard let window, window.backgroundColor != backgroundColor else { return }
-            window.backgroundColor = backgroundColor
+            guard let window else { return }
+            if window.backgroundColor != backgroundColor {
+                window.backgroundColor = backgroundColor
+            }
+            if window.appearance?.name != appearanceName {
+                window.appearance = NSAppearance(named: appearanceName)
+            }
         }
     }
 }

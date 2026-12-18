@@ -198,10 +198,16 @@ final class ConchTerminalView: TerminalView {
     var onNonZeroLayout: (() -> Void)?
     var onRawPTYInput: (() -> Void)?
 
-    init(frame: NSRect, backgroundColor: CGColor, isDockedInputActive: Bool = false) {
+    init(
+        frame: NSRect,
+        backgroundColor: CGColor,
+        linkUnderlineColor: CGColor = NSColor.white.withAlphaComponent(0.62).cgColor,
+        isDockedInputActive: Bool = false
+    ) {
         self.themeBackgroundColor = backgroundColor
         self.isDockedInputActive = isDockedInputActive
         super.init(frame: frame)
+        linkUnderlineLayer.backgroundColor = linkUnderlineColor
         wantsLayer = true
         applyLayerBackgroundColor()
         ensureUnderlineLayerAttached()
@@ -224,6 +230,13 @@ final class ConchTerminalView: TerminalView {
     func setThemeBackgroundColor(_ color: CGColor) {
         themeBackgroundColor = color
         applyLayerBackgroundColor()
+    }
+
+    func updateLinkUnderlineColor(_ color: CGColor) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        linkUnderlineLayer.backgroundColor = color
+        CATransaction.commit()
     }
 
     /// Forces Ghostty's surface grid and Metal layer metrics to resync with the view's live bounds.

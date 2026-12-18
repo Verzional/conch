@@ -51,7 +51,9 @@ struct ContentView: View {
         )
         .background(
             WindowBackgroundSync(
-                backgroundColor: TerminalConfigAdapter.backgroundNSColor(for: appState.config))
+                backgroundColor: TerminalConfigAdapter.backgroundNSColor(for: appState.config),
+                appearanceName: palette.nsAppearanceName
+            )
         )
         .onChange(of: appState.addWorkspacePickerRequestID) { _, requestID in
             guard requestID != nil else { return }
@@ -63,6 +65,7 @@ struct ContentView: View {
             appState.refreshWorkspacesGitStatusIfNeeded()
         }
         .environment(\.conchPalette, palette)
+        .preferredColorScheme(palette.colorScheme)
         .ignoresSafeArea(.container, edges: .top)
         .frame(minWidth: 780, minHeight: 500)
     }

@@ -596,7 +596,7 @@ private struct TabPillView: View {
                 )
         )
         .shadow(
-            color: isDragging ? Color.black.opacity(0.35) : .clear,
+            color: isDragging ? Color.black.opacity(palette.dragShadowOpacity) : .clear,
             radius: isDragging ? 6 : 0,
             y: isDragging ? 2 : 0
         )

@@ -3,6 +3,10 @@ import SwiftUI
 
 /// Theme-synchronized Calm Monochrome color tokens shared across all Conch chrome.
 nonisolated struct ConchPalette: Equatable, Sendable {
+    let colorScheme: ColorScheme
+    let nsAppearanceName: NSAppearance.Name
+    let dragShadowOpacity: Double
+
     let canvas: Color
     let sidebar: Color
     let elevated: Color
@@ -21,8 +25,12 @@ nonisolated struct ConchPalette: Equatable, Sendable {
 
     let nsCanvas: NSColor
     let nsTextPrimary: NSColor
+    let nsLinkUnderlineColor: NSColor
 
     static let ghosttyDark = ConchPalette(
+        colorScheme: .dark,
+        nsAppearanceName: .darkAqua,
+        dragShadowOpacity: 0.35,
         canvas: Color(.sRGB, red: 17 / 255, green: 18 / 255, blue: 22 / 255, opacity: 1),
         sidebar: Color(.sRGB, red: 22 / 255, green: 24 / 255, blue: 30 / 255, opacity: 1),
         elevated: Color(.sRGB, red: 28 / 255, green: 31 / 255, blue: 39 / 255, opacity: 1),
@@ -37,10 +45,14 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         diffGreen: Color(.sRGB, red: 74 / 255, green: 222 / 255, blue: 128 / 255, opacity: 0.95),
         diffRed: Color(.sRGB, red: 248 / 255, green: 113 / 255, blue: 113 / 255, opacity: 0.95),
         nsCanvas: NSColor(srgbRed: 17 / 255, green: 18 / 255, blue: 22 / 255, alpha: 1),
-        nsTextPrimary: NSColor(white: 1.0, alpha: 0.92)
+        nsTextPrimary: NSColor(white: 1.0, alpha: 0.92),
+        nsLinkUnderlineColor: NSColor(white: 1.0, alpha: 0.62)
     )
 
     static let tokyoNight = ConchPalette(
+        colorScheme: .dark,
+        nsAppearanceName: .darkAqua,
+        dragShadowOpacity: 0.35,
         canvas: Color(.sRGB, red: 26 / 255, green: 27 / 255, blue: 38 / 255, opacity: 1),
         sidebar: Color(.sRGB, red: 22 / 255, green: 22 / 255, blue: 30 / 255, opacity: 1),
         elevated: Color(.sRGB, red: 31 / 255, green: 35 / 255, blue: 53 / 255, opacity: 1),
@@ -58,10 +70,15 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         diffRed: Color(.sRGB, red: 247 / 255, green: 118 / 255, blue: 142 / 255, opacity: 0.95),
         nsCanvas: NSColor(srgbRed: 26 / 255, green: 27 / 255, blue: 38 / 255, alpha: 1),
         nsTextPrimary: NSColor(
-            srgbRed: 192 / 255, green: 202 / 255, blue: 245 / 255, alpha: 0.94)
+            srgbRed: 192 / 255, green: 202 / 255, blue: 245 / 255, alpha: 0.94),
+        nsLinkUnderlineColor: NSColor(
+            srgbRed: 169 / 255, green: 177 / 255, blue: 214 / 255, alpha: 0.68)
     )
 
     static let catppuccinMocha = ConchPalette(
+        colorScheme: .dark,
+        nsAppearanceName: .darkAqua,
+        dragShadowOpacity: 0.35,
         canvas: Color(.sRGB, red: 30 / 255, green: 30 / 255, blue: 46 / 255, opacity: 1),
         sidebar: Color(.sRGB, red: 24 / 255, green: 24 / 255, blue: 37 / 255, opacity: 1),
         elevated: Color(.sRGB, red: 36 / 255, green: 36 / 255, blue: 54 / 255, opacity: 1),
@@ -79,7 +96,9 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         diffRed: Color(.sRGB, red: 243 / 255, green: 139 / 255, blue: 168 / 255, opacity: 0.95),
         nsCanvas: NSColor(srgbRed: 30 / 255, green: 30 / 255, blue: 46 / 255, alpha: 1),
         nsTextPrimary: NSColor(
-            srgbRed: 205 / 255, green: 214 / 255, blue: 244 / 255, alpha: 0.94)
+            srgbRed: 205 / 255, green: 214 / 255, blue: 244 / 255, alpha: 0.94),
+        nsLinkUnderlineColor: NSColor(
+            srgbRed: 186 / 255, green: 194 / 255, blue: 222 / 255, alpha: 0.68)
     )
 }
 

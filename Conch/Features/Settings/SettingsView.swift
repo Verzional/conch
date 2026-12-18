@@ -161,11 +161,12 @@ struct SettingsView: View {
         .background(
             SettingsWindowConfigurator(
                 backgroundColor: palette.nsCanvas,
+                appearanceName: palette.nsAppearanceName,
                 openGeneration: openGeneration
             )
         )
         .environment(\.conchPalette, palette)
-        .preferredColorScheme(.dark)
+        .preferredColorScheme(palette.colorScheme)
         .onAppear {
             openGeneration &+= 1
             loadDrafts()
@@ -288,14 +289,20 @@ struct SettingsView: View {
 @MainActor
 private struct SettingsWindowConfigurator: NSViewRepresentable {
     let backgroundColor: NSColor
+    let appearanceName: NSAppearance.Name
     let openGeneration: Int
 
     func makeNSView(context: Context) -> ConfiguratorView {
-        ConfiguratorView(backgroundColor: backgroundColor, openGeneration: openGeneration)
+        ConfiguratorView(
+            backgroundColor: backgroundColor,
+            appearanceName: appearanceName,
+            openGeneration: openGeneration
+        )
     }
 
     func updateNSView(_ nsView: ConfiguratorView, context: Context) {
         nsView.backgroundColor = backgroundColor
+        nsView.appearanceName = appearanceName
         nsView.openGeneration = openGeneration
     }
 
@@ -309,12 +316,21 @@ private struct SettingsWindowConfigurator: NSViewRepresentable {
             didSet { applyWindowChrome() }
         }
 
+        var appearanceName: NSAppearance.Name {
+            didSet { applyWindowChrome() }
+        }
+
         var openGeneration: Int {
             didSet { clearInitialFocusIfNeeded() }
         }
 
-        init(backgroundColor: NSColor, openGeneration: Int) {
+        init(
+            backgroundColor: NSColor,
+            appearanceName: NSAppearance.Name,
+            openGeneration: Int
+        ) {
             self.backgroundColor = backgroundColor
+            self.appearanceName = appearanceName
             self.openGeneration = openGeneration
             super.init(frame: .zero)
         }
@@ -383,6 +399,9 @@ private struct SettingsWindowConfigurator: NSViewRepresentable {
             }
             if window.backgroundColor != backgroundColor {
                 window.backgroundColor = backgroundColor
+            }
+            if window.appearance?.name != appearanceName {
+                window.appearance = NSAppearance(named: appearanceName)
             }
         }
     }
