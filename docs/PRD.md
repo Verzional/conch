@@ -112,6 +112,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 - **Native Scrollback Search (`⌘F` / `⌘G` / `⌘⇧G`):** Floating top-right monochrome pill (`TerminalSearchBar`) wired to Ghostty's built-in search engine with zero terminal reflow (`SIGWINCH`), visual down/up match traversal, and clean focus handoff with the docked input bar.
 - **Native macOS Background Alerts (`NotificationCoordinator`):** System banners + sound via `UNUserNotificationCenter` (zero extra sidebar/tab badges) for long-running command completion (configurable `notifications_enabled` and `notification_threshold_seconds` in `config.toml` / Settings), OSC 9 / OSC 777 desktop notifications, and rate-limited `BEL` alerts—suppressed for the frontmost key window's active tab, with cross-window click-to-focus routing.
 - **Multi-Window Support (`AppWindowCoordinator`, Option A):** `⌘N` opens a clean secondary scratch window seeded from the focused window's active workspace while keeping the primary window as the sole writer to `conch.sqlite` session state. Shared `ConchConfig` updates and live theme/font changes propagate across all open windows simultaneously.
+- **macOS Folder Integration & Empty Launcher:** Dock drops, Finder **Open With → Conch**, Finder **Services → Open in Conch** (`Info.plist` `CFBundleDocumentTypes` + `NSServices`), and sidebar/canvas `.fileURL` drag-and-drop all route through `ExternalFolderResolver` (rejecting files, missing paths, and macOS packages). When zero workspaces are open, the sidebar stays blank below `WORKSPACES` (drop outline scoped below the header) and the canvas shows a grounded launcher with `GET STARTED` actions and up to 5 recent workspaces (`conch.recentWorkspacePaths`).
 
 ---
 
@@ -153,8 +154,12 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 | `⌘F` / `⌘G` / `⌘⇧G` | Search scrollback / Find next / Find previous |
 | `⌃R`          | Reverse fuzzy command history search (input bar)   |
 | `⌘K`          | Workspace Quick Switcher                           |
+| `⌘/`          | Keyboard Shortcuts card (read-only overlay)        |
 | `⌘B`          | Toggle Workspace Sidebar                           |
-| `⌘⇧D`         | Toggle Mini Editor Diff Drawer / Unstaged popover  |
+| `⌘D` / `⌘⇧D`  | Split right / Split down                           |
+| `⌘[` / `⌘]`   | Previous / Next split                              |
+| `⌘⌥←→↑↓`      | Focus split direction                              |
+| `⌘⇧E`         | Toggle Unstaged Changes popover                    |
 | `⌘⇧C`         | Copy last command & output (OSC 133)               |
 | `⌘,`          | Open minimal Settings sheet                        |
 | `⌘S`          | Save manual edits in Mini Editor Drawer            |

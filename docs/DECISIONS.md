@@ -35,5 +35,5 @@ Append-only record of non-trivial technical choices. Keep entries compact; split
 ## ADR-006: Floating `ZStack` Overlays for Search, History, Diffs & Planned Mini Editor
 - **Date:** 2026-12-06 · **Status:** Accepted
 - **Context:** Split views or `.inspector` panels resize `TerminalSurfaceView` and fire PTY `SIGWINCH`, scrambling TUI layouts and reflowing output.
-- **Decision:** Mount `TerminalSearchBar` (`⌘F`), `HistorySearchPopoverView` (`⌃R`), `AutocompletePopoverView`, `UnstagedChangesPopover` (`⌘⇧D`), `WorkspaceQuickSwitcher` (`⌘K`), and planned `MiniEditorDrawer` (`WKWebView` + CodeMirror 6) exclusively as floating `ZStack` overlays.
+- **Decision:** Mount `TerminalSearchBar` (`⌘F`), `HistorySearchPopoverView` (`⌃R`), `AutocompletePopoverView`, `UnstagedChangesPopover` (`⌘⇧E`), `WorkspaceQuickSwitcher` (`⌘K`), `ShortcutCardOverlay` (`⌘/`), and planned `MiniEditorDrawer` (`WKWebView` + CodeMirror 6) exclusively as floating `ZStack` overlays.
 - **Consequences:** Guaranteed zero PTY reflow when toggling overlays; each overlay must explicitly coordinate responder focus and `Esc` dismissal.

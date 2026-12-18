@@ -87,9 +87,11 @@ Conch/                                  # Outer Git repository root
     ├── Components/                     # Shared UI primitives used by 2+ slices
     │   ├── ConchTheme.swift            # Theme-synced ConchPalette, dimensions, shared sidebarAnimation curve
     │   ├── GitBranchGlyph.swift        # Crisp vector git-branch mark
-    │   └── IconButton.swift            # Shared 24x24 hoverable SF Symbol button
+    │   ├── IconButton.swift            # Shared 24x24 hoverable SF Symbol button
+    │   └── ShortcutCardOverlay.swift   # Read-only ⌘/ keyboard shortcuts overlay + shared ShortcutKeycap
     └── Utilities/                      # Cross-cutting SwiftUI/AppKit helpers
         ├── ExternalEditorLauncher.swift # Shared FileLocation + external editor CLI/NSWorkspace launcher
+        ├── ExternalFolderResolver.swift # Pure folder/package validation, pasteboard reader & FolderDropHandler
         ├── NotificationCoordinator.swift # Native macOS UNUserNotificationCenter alerts & cross-window click-to-focus
         ├── ProcessLimits.swift         # Startup RLIMIT_NOFILE elevation above macOS GUI 256 default
         ├── ReorderCalculator.swift     # Pure 1D direct-manipulation reorder math
@@ -160,4 +162,5 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 |   ✅   |  v0.2.0  | `feat(persistence/ui)`| `SQLiteSessionStore`, global `[presets.<name>]` + `conch spawn`, workspace/tab reorder & inline tab rename |
 |   ✅   | Phase 4  | `feat(git)`           | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` unstaged changes popover, full-ANSI scrollback persistence  |
 |   ✅   |  v1.1–1.2| `feat(terminal/app)`  | Native `⌘F` scrollback search, `NotificationCoordinator` background alerts, `⌃R` fuzzy history search, `⌘N` multi-window (`AppWindowCoordinator`) |
+|   ✅   | Phase 2C/E| `feat(macos/ui)`      | Dock drop, Finder **Open With** / **Services → Open in Conch** (`Info.plist`, `ExternalFolderResolver`), empty-state launcher with recent workspaces, and `⌘/` `ShortcutCardOverlay` |
 |   🔜   | Phase 5  | `feat(editor)`        | Vite + CodeMirror 6 `mini-editor/` inside floating `WKWebView` `DiffDrawer`                                |

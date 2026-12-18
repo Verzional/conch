@@ -142,9 +142,24 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
 - [x] **P4-03 — Real Git Actions (`WorkspaceWatcher.swift`)**
   - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
 
-- [x] **P4-04 — Unstaged Changes Popover (`⌘⇧D`) (`Conch/Features/Workspaces/UnstagedChangesPopover.swift`, `Conch/Features/Tabs/TabBarView.swift`)**
-  - Wire clicking the `± N` pill (or pressing `⌘⇧D`) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats, quick Stage / 2-step Revert, and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5).
+- [x] **P4-04 — Unstaged Changes Popover (`⌘⇧E`) (`Conch/Features/Workspaces/UnstagedChangesPopover.swift`, `Conch/Features/Tabs/TabBarView.swift`)**
+  - Wire clicking the `± N` pill (or pressing `⌘⇧E`; previously `⌘⇧D` before split-pane shortcuts) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats, quick Stage / 2-step Revert, and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5).
   - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
+
+---
+
+## Recent Post-v1.2 Milestones (`DONE`)
+
+- [x] **Multi-Shell, Option-as-Alt & Config Diagnostics**
+  - Added bash/fish shell integration, live docked input bar toggle, multi-shell history fallback, `option_as_alt` setting, and line-accurate config warning diagnostics (`ConfigWarningBanner`).
+- [x] **Split Panes & Schema v4 Persistence**
+  - Added `TerminalSplitLayout`, `TerminalSplitContainerView`, pane-keyed `ActiveTerminalInputBridge`, `⌘D`/`⌘⇧D`/`⌘[`/`⌘]`/`⌘⌥←→↑↓` split commands, and SQLite schema v4 split-tree + per-pane scrollback persistence.
+- [x] **Light Themes & Palette Appearance Sync**
+  - Added light theme presets (`tokyo-night-day`, `catppuccin-latte`), grouped theme selector in Settings, live `NSWindow` appearance sync, and adaptive overlay shadows/dimming.
+- [x] **Safety Guards & Diagnostics**
+  - Added `ActiveProcessGuard` close/quit confirmation sheets, `ConfigWarningBanner`, privacy-safe `DiagnosticsBuilder` (`Copy Diagnostics`), and startup `RLIMIT_NOFILE` elevation.
+- [x] **Phase 2C/2E — macOS Integration, Empty Launcher & `⌘/` Shortcut Card**
+  - Added Dock drop, Finder **Open With → Conch**, Finder **Services → Open in Conch** (`Info.plist`, `ExternalFolderResolver`, `ConchAppDelegate`), sidebar/canvas `.fileURL` drag-and-drop (drop outline scoped below `WORKSPACES`), grounded zero-workspace empty launcher with recent workspaces (`conch.recentWorkspacePaths`), and read-only `⌘/` `ShortcutCardOverlay` with shared `ShortcutKeycap`.
 
 ---
 
