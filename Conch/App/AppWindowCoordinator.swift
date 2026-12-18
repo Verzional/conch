@@ -56,6 +56,8 @@ final class AppWindowCoordinator {
         let appState: AppState
         let isPrimary: Bool
         weak var window: NSWindow?
+        var isConfirmedWindowClose: Bool = false
+        var isConfirmingWindowClose: Bool = false
 
         init(id: UUID, appState: AppState, isPrimary: Bool, window: NSWindow? = nil) {
             self.id = id
@@ -67,6 +69,9 @@ final class AppWindowCoordinator {
 
     var config: ConchConfig
     var configWarnings: [ConfigDiagnostic]
+    var dismissedWarningsFingerprint: String?
+    var diagnosticsToastWindowID: UUID?
+    var diagnosticsToastToken: UUID?
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
     @ObservationIgnored let notificationCoordinator: NotificationCoordinator
@@ -75,10 +80,45 @@ final class AppWindowCoordinator {
     @ObservationIgnored private let dockedModeFileURL: URL?
     @ObservationIgnored private let startWatchingWorkspaces: Bool
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
+    @ObservationIgnored private var diagnosticsToastTask: Task<Void, Never>?
     @ObservationIgnored private var sessions: [UUID: WindowSession] = [:]
     @ObservationIgnored private var sessionOrder: [UUID] = []
     @ObservationIgnored private(set) var lastActiveWindowID: UUID?
     @ObservationIgnored private var pendingExternalFolderURLs: [URL] = []
+    @ObservationIgnored private var isConfirmingTermination = false
+    @ObservationIgnored private var isTerminatingConfirmed = false
+
+    /// Injectable confirmation presenter so close/quit guards remain unit-testable without modal hangs.
+    @ObservationIgnored var confirmCloseHandler:
+        (
+            _ scope: CloseGuardScope,
+            _ window: NSWindow?,
+            _ onConfirm: @escaping () -> Void,
+            _ onCancel: (() -> Void)?
+        ) -> Void = { scope, window, onConfirm, onCancel in
+            ActiveProcessGuard.confirm(
+                scope,
+                window: window,
+                onConfirm: onConfirm,
+                onCancel: onCancel
+            )
+        }
+
+    var configWarningsFingerprint: String {
+        Self.fingerprint(for: configWarnings)
+    }
+
+    var visibleConfigWarnings: [ConfigDiagnostic] {
+        guard !configWarnings.isEmpty else { return [] }
+        if dismissedWarningsFingerprint == configWarningsFingerprint {
+            return []
+        }
+        return configWarnings
+    }
+
+    nonisolated static func fingerprint(for warnings: [ConfigDiagnostic]) -> String {
+        warnings.map { "\($0.line):\($0.message)" }.joined(separator: "\n")
+    }
 
     var openWindowCount: Int {
         sessions.count
@@ -189,6 +229,14 @@ final class AppWindowCoordinator {
         sessions[windowID]?.window
     }
 
+    func window(for appState: AppState) -> NSWindow? {
+        sessions.values.first(where: { $0.appState === appState })?.window
+    }
+
+    func windowID(for appState: AppState) -> UUID? {
+        sessions.values.first(where: { $0.appState === appState })?.id
+    }
+
     func attachWindow(_ window: NSWindow, for windowID: UUID) {
         guard let session = sessions[windowID] else { return }
         session.window = window
@@ -274,11 +322,252 @@ final class AppWindowCoordinator {
         }
     }
 
+    func activeProcessCount() -> Int {
+        allWindowSessions.reduce(0) { $0 + $1.appState.activeProcessCount }
+    }
+
     func hasAnyActiveProcess() -> Bool {
-        allWindowSessions.contains { session in
-            session.appState.workspaces.contains { workspace in
-                workspace.tabs.contains(where: \.hasActiveProcess)
+        activeProcessCount() > 0
+    }
+
+    func requestCloseFocusedPane(in appState: AppState) {
+        guard let workspace = appState.activeWorkspace, let tab = workspace.activeTab else { return }
+        if tab.isSplit {
+            if tab.focusedPane.hasActiveProcess {
+                let targetWindow = window(for: appState)
+                confirmCloseHandler(.pane(tabName: tab.name), targetWindow, {
+                    appState.closeFocusedPane()
+                }, nil)
+            } else {
+                appState.closeFocusedPane()
             }
+        } else {
+            requestCloseActiveTab(in: appState)
+        }
+    }
+
+    func requestCloseActiveTab(in appState: AppState) {
+        guard let workspace = appState.activeWorkspace, let tab = workspace.activeTab else { return }
+        requestCloseTab(id: tab.id, in: workspace, appState: appState)
+    }
+
+    func requestCloseTab(id tabID: UUID, in workspace: Workspace, appState: AppState) {
+        guard workspace.tabs.count > 1,
+            let tab = workspace.tabs.first(where: { $0.id == tabID })
+        else {
+            return
+        }
+        let activeCount = tab.activeProcessCount
+        if activeCount == 0 {
+            appState.closeTab(id: tabID, in: workspace)
+            return
+        }
+        let targetWindow = window(for: appState)
+        confirmCloseHandler(
+            .tab(tabName: tab.name, activePaneCount: activeCount),
+            targetWindow,
+            { appState.closeTab(id: tabID, in: workspace) },
+            nil
+        )
+    }
+
+    func requestRemoveWorkspace(id workspaceID: UUID, in appState: AppState) {
+        guard let workspace = appState.workspaces.first(where: { $0.id == workspaceID }) else {
+            return
+        }
+        let activeTabs = workspace.activeTabCount
+        if activeTabs == 0 {
+            appState.removeWorkspace(id: workspaceID)
+            return
+        }
+        let targetWindow = window(for: appState)
+        confirmCloseHandler(
+            .workspace(workspaceName: workspace.name, activeTabCount: activeTabs),
+            targetWindow,
+            { appState.removeWorkspace(id: workspaceID) },
+            nil
+        )
+    }
+
+    func handleWindowShouldClose(windowID: UUID, sender: NSWindow) -> Bool {
+        guard let session = sessions[windowID] else { return true }
+        if isTerminatingConfirmed || session.isConfirmedWindowClose {
+            return true
+        }
+        let activeCount = session.appState.activeProcessCount
+        guard activeCount > 0 else { return true }
+
+        if session.isConfirmingWindowClose || sender.attachedSheet != nil {
+            return false
+        }
+
+        session.isConfirmingWindowClose = true
+        confirmCloseHandler(
+            .window(activeProcessCount: activeCount),
+            sender,
+            { [weak session, weak sender] in
+                session?.isConfirmingWindowClose = false
+                session?.isConfirmedWindowClose = true
+                sender?.close()
+            },
+            { [weak session] in
+                session?.isConfirmingWindowClose = false
+            }
+        )
+        return false
+    }
+
+    func handleApplicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if isTerminatingConfirmed {
+            return .terminateNow
+        }
+        let totalActive = activeProcessCount()
+        guard totalActive > 0 else {
+            return .terminateNow
+        }
+        if isConfirmingTermination {
+            return .terminateLater
+        }
+
+        let busyWindowCount = allWindowSessions.filter { $0.appState.hasActiveProcess }.count
+        let targetWindow = resolveTerminationAlertWindow()
+
+        isConfirmingTermination = true
+        confirmCloseHandler(
+            .application(activeProcessCount: totalActive, windowCount: busyWindowCount),
+            targetWindow,
+            { [weak self] in
+                self?.isTerminatingConfirmed = true
+                self?.isConfirmingTermination = false
+                sender.reply(toApplicationShouldTerminate: true)
+            },
+            { [weak self] in
+                self?.isConfirmingTermination = false
+                sender.reply(toApplicationShouldTerminate: false)
+            }
+        )
+        return .terminateLater
+    }
+
+    private func resolveTerminationAlertWindow() -> NSWindow? {
+        if let lastActiveWindowID,
+            let candidate = sessions[lastActiveWindowID]?.window,
+            candidate.isVisible, !candidate.isMiniaturized
+        {
+            return candidate
+        }
+        if let visible = allWindowSessions.compactMap(\.window).first(where: {
+            $0.isVisible && !$0.isMiniaturized
+        }) {
+            return visible
+        }
+        return nil
+    }
+
+    func dismissConfigWarnings() {
+        guard !configWarnings.isEmpty else { return }
+        dismissedWarningsFingerprint = configWarningsFingerprint
+    }
+
+    func openConfigAtLine(_ line: Int?) {
+        let url = configURL
+        if !FileManager.default.fileExists(atPath: url.path) {
+            try? config.save(to: url)
+        }
+        ExternalEditorLauncher.open(
+            FileLocation(url: url, line: line, column: nil),
+            editor: config.externalEditor
+        )
+    }
+
+    func buildDiagnosticsSnapshot() -> DiagnosticsSnapshot {
+        let info = Bundle.main.infoDictionary
+        let appVersion = (info?["CFBundleShortVersionString"] as? String) ?? "unknown"
+        let appBuild = (info?["CFBundleVersion"] as? String) ?? "unknown"
+        let env = ProcessInfo.processInfo.environment
+        let shell = ConchShellIntegration.classify(
+            defaultShell: config.normalizedDefaultShell,
+            userEnvironment: env
+        )
+        let shellIntegrationStaged = ConchShellIntegration.isIntegrationAvailable(
+            defaultShell: config.normalizedDefaultShell,
+            userEnvironment: env
+        )
+        let fdLimits = ProcessLimits.currentFileDescriptorLimits()
+
+        let currentSessions = allWindowSessions
+        let primaryCount = currentSessions.filter(\.isPrimary).count
+        let secondaryCount = currentSessions.count - primaryCount
+        var workspaceCount = 0
+        var tabCount = 0
+        var paneCount = 0
+        var activeProcesses = 0
+        for session in currentSessions {
+            workspaceCount += session.appState.workspaces.count
+            for workspace in session.appState.workspaces {
+                tabCount += workspace.tabs.count
+                for tab in workspace.tabs {
+                    let panes = tab.allPanes
+                    paneCount += panes.count
+                    activeProcesses += panes.filter(\.hasActiveProcess).count
+                }
+            }
+        }
+
+        return DiagnosticsSnapshot(
+            appVersion: appVersion,
+            appBuild: appBuild,
+            macOSVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+            architecture: DiagnosticsBuilder.currentArchitecture,
+            shell: shell,
+            shellIntegrationStaged: shellIntegrationStaged,
+            theme: config.theme,
+            fontFamily: config.normalizedFontFamily,
+            fontSize: config.fontSize,
+            dockedInputBar: config.dockedInputBar,
+            optionAsAlt: config.optionAsAlt,
+            notificationsEnabled: config.notificationsEnabled,
+            notificationThresholdSeconds: config.notificationThresholdSeconds,
+            presetCount: config.presets.count,
+            configWarnings: configWarnings.map(DiagnosticsConfigWarning.init),
+            primaryWindowCount: primaryCount,
+            secondaryWindowCount: secondaryCount,
+            workspaceCount: workspaceCount,
+            tabCount: tabCount,
+            paneCount: paneCount,
+            activeProcessCount: activeProcesses,
+            fileDescriptorSoftLimit: fdLimits.soft,
+            fileDescriptorHardLimit: fdLimits.hard
+        )
+    }
+
+    func buildDiagnosticsReport() -> String {
+        DiagnosticsBuilder.format(buildDiagnosticsSnapshot())
+    }
+
+    func copyDiagnosticsToPasteboard(focusedAppState: AppState? = nil) {
+        let report = buildDiagnosticsReport()
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(report, forType: .string)
+
+        let targetWindowID: UUID?
+        if let appState = activeAppState(focused: focusedAppState) {
+            targetWindowID = windowID(for: appState)
+        } else {
+            targetWindowID = lastActiveWindowID ?? sessionOrder.first
+        }
+
+        let token = UUID()
+        diagnosticsToastWindowID = targetWindowID
+        diagnosticsToastToken = token
+
+        diagnosticsToastTask?.cancel()
+        diagnosticsToastTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1500))
+            guard !Task.isCancelled, let self, self.diagnosticsToastToken == token else { return }
+            self.diagnosticsToastWindowID = nil
+            self.diagnosticsToastToken = nil
         }
     }
 
@@ -291,6 +580,7 @@ final class AppWindowCoordinator {
         if !configWarnings.isEmpty {
             configWarnings = []
         }
+        dismissedWarningsFingerprint = nil
         guard sanitized != config else { return }
         Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
@@ -315,6 +605,9 @@ final class AppWindowCoordinator {
     ) {
         if configWarnings != warnings {
             configWarnings = warnings
+        }
+        if warnings.isEmpty {
+            dismissedWarningsFingerprint = nil
         }
         var sanitized = reloadedConfig
         sanitized.fontSize = ConchConfig.clampedFontSize(reloadedConfig.fontSize)
@@ -424,6 +717,7 @@ struct WindowLifecycleObserver: NSViewRepresentable {
         weak var coordinator: AppWindowCoordinator?
 
         private weak var observedWindow: NSWindow?
+        private var closeDelegateProxy: WindowCloseDelegateProxy?
         private nonisolated(unsafe) var notificationTokens: [NSObjectProtocol] = []
 
         init(windowID: UUID, coordinator: AppWindowCoordinator) {
@@ -444,6 +738,14 @@ struct WindowLifecycleObserver: NSViewRepresentable {
             }
         }
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                clearObservers()
+                observedWindow = nil
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             syncWindowIfNeeded()
@@ -456,6 +758,14 @@ struct WindowLifecycleObserver: NSViewRepresentable {
 
             guard let window else { return }
             coordinator?.attachWindow(window, for: windowID)
+
+            let proxy = WindowCloseDelegateProxy()
+            proxy.onShouldClose = { [weak self] sender in
+                guard let self, let coordinator = self.coordinator else { return true }
+                return coordinator.handleWindowShouldClose(windowID: self.windowID, sender: sender)
+            }
+            proxy.install(on: window)
+            closeDelegateProxy = proxy
 
             let center = NotificationCenter.default
             let becomeKeyToken = center.addObserver(
@@ -493,11 +803,77 @@ struct WindowLifecycleObserver: NSViewRepresentable {
         }
 
         private func clearObservers() {
+            closeDelegateProxy?.uninstall()
+            closeDelegateProxy = nil
             let center = NotificationCenter.default
             for token in notificationTokens {
                 center.removeObserver(token)
             }
             notificationTokens.removeAll()
         }
+    }
+}
+
+/// Forwarding `NSWindowDelegate` proxy that preserves SwiftUI's existing window delegate
+/// while intercepting `windowShouldClose(_:)` to guard active terminal processes.
+final class WindowCloseDelegateProxy: NSObject, NSWindowDelegate {
+    nonisolated(unsafe) weak var originalDelegate: (any NSWindowDelegate)?
+    private weak var attachedWindow: NSWindow?
+    var onShouldClose: (@MainActor (NSWindow) -> Bool)?
+
+    @MainActor
+    func install(on window: NSWindow) {
+        if window.delegate === self {
+            attachedWindow = window
+            return
+        }
+        if let existingProxy = window.delegate as? WindowCloseDelegateProxy {
+            existingProxy.uninstall()
+        }
+        originalDelegate = window.delegate
+        attachedWindow = window
+        window.delegate = self
+    }
+
+    @MainActor
+    func uninstall() {
+        if let window = attachedWindow, window.delegate === self {
+            window.delegate = originalDelegate
+        }
+        attachedWindow = nil
+        originalDelegate = nil
+    }
+
+    override nonisolated func responds(to aSelector: Selector!) -> Bool {
+        if aSelector == #selector(NSWindowDelegate.windowShouldClose(_:)) {
+            return true
+        }
+        if super.responds(to: aSelector) {
+            return true
+        }
+        return originalDelegate?.responds(to: aSelector) ?? false
+    }
+
+    override nonisolated func forwardingTarget(for aSelector: Selector!) -> Any? {
+        if aSelector != #selector(NSWindowDelegate.windowShouldClose(_:)),
+            let originalDelegate,
+            originalDelegate.responds(to: aSelector)
+        {
+            return originalDelegate
+        }
+        return super.forwardingTarget(for: aSelector)
+    }
+
+    @MainActor
+    func windowShouldClose(_ sender: NSWindow) -> Bool {
+        if let onShouldClose, !onShouldClose(sender) {
+            return false
+        }
+        if let originalDelegate,
+            originalDelegate.responds(to: #selector(NSWindowDelegate.windowShouldClose(_:)))
+        {
+            return originalDelegate.windowShouldClose?(sender) ?? true
+        }
+        return true
     }
 }

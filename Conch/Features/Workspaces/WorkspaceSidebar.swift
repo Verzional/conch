@@ -12,6 +12,7 @@ private struct WorkspaceRowHeightPreferenceKey: PreferenceKey {
 @MainActor
 struct WorkspaceSidebar: View {
     let appState: AppState
+    var onRequestRemoveWorkspace: ((UUID) -> Void)? = nil
 
     private let rowSpacing: CGFloat = 4
     private let fallbackRowHeight: CGFloat = 36
@@ -62,7 +63,13 @@ struct WorkspaceSidebar: View {
                             canRemove: true,
                             isDragging: isDragging,
                             onSelect: { appState.activeWorkspaceID = workspace.id },
-                            onRemove: { appState.removeWorkspace(id: workspace.id) }
+                            onRemove: {
+                                if let onRequestRemoveWorkspace {
+                                    onRequestRemoveWorkspace(workspace.id)
+                                } else {
+                                    appState.removeWorkspace(id: workspace.id)
+                                }
+                            }
                         )
                         .background(
                             GeometryReader { proxy in

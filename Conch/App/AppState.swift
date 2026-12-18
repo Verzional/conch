@@ -114,6 +114,14 @@ final class AppState {
         workspaces.first { $0.id == activeWorkspaceID } ?? workspaces.first
     }
 
+    var activeProcessCount: Int {
+        workspaces.reduce(0) { $0 + $1.activeProcessCount }
+    }
+
+    var hasActiveProcess: Bool {
+        workspaces.contains(where: \.hasActiveProcess)
+    }
+
     init(
         userDefaults: UserDefaults = .standard,
         configURL: URL = ConchConfig.defaultURL,
@@ -188,6 +196,7 @@ final class AppState {
         for tab in removed.tabs {
             for pane in tab.allPanes {
                 pane.captureScrollbackForPersistence = nil
+                pane.needsConfirmClose = nil
             }
         }
         if activeWorkspaceID == id {
@@ -419,15 +428,7 @@ final class AppState {
             && tab.focusedPane.initialCommand == nil
     }
 
-    /// Spawns a named global preset (or built-in `default` when `presetName` is `nil`)
-    /// into `workspace`, replacing `replacingTabID` in place when provided (or appending otherwise),
-    /// focuses the first spawned tab, and persists the updated tabs.
-    @discardableResult
-    func spawnPreset(
-        named presetName: String? = nil,
-        in workspace: Workspace,
-        replacingTabID: UUID? = nil
-    ) -> [TerminalTab] {
+    func reloadConfigFromDisk() {
         let loadResult = ConchConfig.loadWithDiagnostics(from: configURL)
         if let onExternalConfigReloadWithDiagnostics {
             onExternalConfigReloadWithDiagnostics(loadResult)
@@ -438,6 +439,18 @@ final class AppState {
                 applySharedConfig(loadResult.config)
             }
         }
+    }
+
+    /// Spawns a named global preset (or built-in `default` when `presetName` is `nil`)
+    /// into `workspace`, replacing `replacingTabID` in place when provided (or appending otherwise),
+    /// focuses the first spawned tab, and persists the updated tabs.
+    @discardableResult
+    func spawnPreset(
+        named presetName: String? = nil,
+        in workspace: Workspace,
+        replacingTabID: UUID? = nil
+    ) -> [TerminalTab] {
+        reloadConfigFromDisk()
         guard let recipes = config.resolvedPreset(named: presetName), !recipes.isEmpty else {
             return []
         }
@@ -518,16 +531,7 @@ final class AppState {
         else {
             return
         }
-        let loadResult = ConchConfig.loadWithDiagnostics(from: configURL)
-        if let onExternalConfigReloadWithDiagnostics {
-            onExternalConfigReloadWithDiagnostics(loadResult)
-        } else if loadResult.config != config {
-            if let onExternalConfigReload {
-                onExternalConfigReload(loadResult.config)
-            } else {
-                applySharedConfig(loadResult.config)
-            }
-        }
+        reloadConfigFromDisk()
         let resolvedIcon = config.resolvedTabIconSymbol(forTabName: trimmed)
         guard tab.name != trimmed || tab.iconSymbol != resolvedIcon else {
             return
@@ -659,6 +663,7 @@ final class AppState {
             let closingPane = tab.focusedPane
             let nextPaneID = tab.rootNode.adjacentPaneID(from: closingPane.id, offset: -1)
             closingPane.captureScrollbackForPersistence = nil
+            closingPane.needsConfirmClose = nil
             if let updatedRoot = tab.rootNode.removing(paneID: closingPane.id) {
                 tab.rootNode = updatedRoot
                 if let nextPaneID, nextPaneID != closingPane.id,

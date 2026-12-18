@@ -170,6 +170,10 @@ struct SettingsView: View {
 
             palette.hairline.frame(height: 1)
 
+            if let firstWarning = coordinator.configWarnings.first {
+                configWarningHint(firstWarning: firstWarning, totalCount: coordinator.configWarnings.count)
+            }
+
             footer
         }
         .padding(20)
@@ -289,16 +293,43 @@ struct SettingsView: View {
         loadDrafts()
     }
 
+    private func configWarningHint(firstWarning: ConfigDiagnostic, totalCount: Int) -> some View {
+        let label =
+            totalCount == 1
+            ? "config.toml line \(firstWarning.line): \(firstWarning.message)"
+            : "config.toml: \(totalCount) warnings — line \(firstWarning.line): \(firstWarning.message)"
+        let tooltip = coordinator.configWarnings
+            .map { "Line \($0.line): \($0.message)" }
+            .joined(separator: "\n")
+
+        return HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(palette.errorRose.opacity(0.85))
+
+            Text(label)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(palette.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(tooltip)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(palette.elevated)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 1)
+        )
+    }
+
     private func openConfig() {
         commitDrafts()
-        let url = ConchConfig.defaultURL
-        if !FileManager.default.fileExists(atPath: url.path) {
-            try? coordinator.config.save(to: url)
-        }
-        ExternalEditorLauncher.open(
-            FileLocation(url: url, line: nil, column: nil),
-            editor: coordinator.config.externalEditor
-        )
+        coordinator.openConfigAtLine(coordinator.configWarnings.first?.line)
     }
 }
 

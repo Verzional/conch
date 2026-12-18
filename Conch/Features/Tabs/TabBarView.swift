@@ -73,6 +73,7 @@ nonisolated enum TabReorderLayout {
 struct TabBarView: View {
     let appState: AppState
     let isFullScreen: Bool
+    var onRequestCloseTab: ((UUID, Workspace) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
@@ -99,7 +100,13 @@ struct TabBarView: View {
                             availableWidth: proxy.size.width,
                             onAddTab: { appState.addTab(to: workspace) },
                             onSelectTab: { tabID in appState.selectTab(id: tabID, in: workspace) },
-                            onCloseTab: { tabID in appState.closeTab(id: tabID, in: workspace) },
+                            onCloseTab: { tabID in
+                                if let onRequestCloseTab {
+                                    onRequestCloseTab(tabID, workspace)
+                                } else {
+                                    appState.closeTab(id: tabID, in: workspace)
+                                }
+                            },
                             onMoveTab: { sourceIndex, destinationIndex in
                                 appState.moveTab(
                                     from: sourceIndex,

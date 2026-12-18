@@ -27,10 +27,15 @@ private final class ConchUpdater {
 }
 
 final class ConchAppDelegate: NSObject, NSApplicationDelegate {
+    var onShouldTerminate: ((NSApplication) -> NSApplication.TerminateReply)?
     var onWillTerminate: (() -> Void)?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+    }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        onShouldTerminate?(sender) ?? .terminateNow
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -56,6 +61,9 @@ struct ConchApp: App {
             ConchWindowRootView(coordinator: coordinator)
                 .onAppear {
                     let coord = coordinator
+                    appDelegate.onShouldTerminate = { [weak coord] app in
+                        coord?.handleApplicationShouldTerminate(app) ?? .terminateNow
+                    }
                     appDelegate.onWillTerminate = { [weak coord] in
                         coord?.handleApplicationWillTerminate()
                     }
@@ -106,6 +114,20 @@ private struct ConchWindowRootView: View {
             notificationCoordinator: coordinator.notificationCoordinator,
             hostWindowProvider: { [weak coordinator] in
                 coordinator?.window(for: slot.windowID)
+            },
+            configWarnings: coordinator.visibleConfigWarnings,
+            showDiagnosticsCopiedToast: coordinator.diagnosticsToastWindowID == slot.windowID,
+            onRequestCloseTab: { [weak coordinator] tabID, workspace in
+                coordinator?.requestCloseTab(id: tabID, in: workspace, appState: appState)
+            },
+            onRequestRemoveWorkspace: { [weak coordinator] workspaceID in
+                coordinator?.requestRemoveWorkspace(id: workspaceID, in: appState)
+            },
+            onOpenConfigAtLine: { [weak coordinator] line in
+                coordinator?.openConfigAtLine(line)
+            },
+            onDismissConfigWarnings: { [weak coordinator] in
+                coordinator?.dismissConfigWarnings()
             }
         )
         .background(
@@ -317,6 +339,13 @@ private struct ConchCommands: Commands {
                 .keyboardShortcut(KeyEquivalent(Character("\(index)")), modifiers: .command)
             }
         }
+
+        CommandGroup(after: .help) {
+            Divider()
+            Button("Copy Diagnostics") {
+                coordinator.copyDiagnosticsToPasteboard(focusedAppState: focusedAppState)
+            }
+        }
     }
 
     private func handleCloseShortcut() {
@@ -342,11 +371,11 @@ private struct ConchCommands: Commands {
         )
         switch action {
         case .closePane:
-            appState.closeFocusedPane()
+            coordinator.requestCloseFocusedPane(in: appState)
         case .closeTab:
-            appState.closeActiveTab()
+            coordinator.requestCloseActiveTab(in: appState)
         case .closeWindow:
-            NSApp.keyWindow?.performClose(nil)
+            (coordinator.window(for: appState) ?? NSApp.keyWindow)?.performClose(nil)
         case .keepOpen:
             break
         }

@@ -6,6 +6,12 @@ struct ContentView: View {
     let appState: AppState
     var notificationCoordinator: NotificationCoordinator? = nil
     var hostWindowProvider: (() -> NSWindow?)? = nil
+    var configWarnings: [ConfigDiagnostic] = []
+    var showDiagnosticsCopiedToast: Bool = false
+    var onRequestCloseTab: ((UUID, Workspace) -> Void)? = nil
+    var onRequestRemoveWorkspace: ((UUID) -> Void)? = nil
+    var onOpenConfigAtLine: ((Int?) -> Void)? = nil
+    var onDismissConfigWarnings: (() -> Void)? = nil
     @State private var isFullScreen = false
     @State private var isPresentingFolderPicker = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -73,7 +79,10 @@ struct ContentView: View {
     private var mainLayout: some View {
         HStack(spacing: 0) {
             HStack(spacing: 0) {
-                WorkspaceSidebar(appState: appState)
+                WorkspaceSidebar(
+                    appState: appState,
+                    onRequestRemoveWorkspace: onRequestRemoveWorkspace
+                )
                 palette.hairline.frame(width: 1)
             }
             .frame(width: sidebarDrawerWidth)
@@ -84,14 +93,40 @@ struct ContentView: View {
             .accessibilityHidden(!appState.isSidebarVisible)
 
             VStack(spacing: 0) {
-                TabBarView(appState: appState, isFullScreen: isFullScreen)
+                TabBarView(
+                    appState: appState,
+                    isFullScreen: isFullScreen,
+                    onRequestCloseTab: onRequestCloseTab
+                )
 
                 palette.hairline.frame(height: 1)
 
-                TerminalHostView(
-                    appState: appState,
-                    notificationCoordinator: notificationCoordinator
-                )
+                ZStack(alignment: .top) {
+                    TerminalHostView(
+                        appState: appState,
+                        notificationCoordinator: notificationCoordinator
+                    )
+
+                    if !configWarnings.isEmpty {
+                        ConfigWarningBanner(
+                            warnings: configWarnings,
+                            onOpenConfig: { line in onOpenConfigAtLine?(line) },
+                            onDismiss: { onDismissConfigWarnings?() }
+                        )
+                        .padding(.top, 8)
+                        .padding(.horizontal, 12)
+                        .zIndex(15)
+                    }
+
+                    if showDiagnosticsCopiedToast {
+                        diagnosticsCopiedToast
+                            .padding(.top, configWarnings.isEmpty ? 10 : 54)
+                            .padding(.trailing, 12)
+                            .frame(maxWidth: .infinity, alignment: .trailing)
+                            .allowsHitTesting(false)
+                            .zIndex(16)
+                    }
+                }
             }
         }
         .overlay(alignment: .topLeading) {
@@ -117,6 +152,32 @@ struct ContentView: View {
                 value: isFullScreen
             )
         }
+    }
+
+    private var diagnosticsCopiedToast: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "checkmark")
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(palette.textSecondary)
+            Text("Diagnostics copied")
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(palette.textPrimary)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(palette.elevated)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .strokeBorder(palette.hairlineElevated, lineWidth: 1)
+        )
+        .shadow(
+            color: Color.black.opacity(palette.popoverShadowOpacity),
+            radius: 10,
+            y: 3
+        )
     }
 
     private func presentAddWorkspaceFolderPicker() {
