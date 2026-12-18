@@ -6,21 +6,21 @@
 
 All views read semantic tokens from `ConchPalette` (switched live via `ConchConfig.theme`). Window backgrounds (`NSWindow.backgroundColor`) use `palette.nsCanvas`; AppKit text views use `palette.nsTextPrimary`.
 
-| Token | Ghostty Dark (`ghosttyDark`) | Tokyo Night (`tokyoNight`) | Catppuccin Mocha (`catppuccinMocha`) | Usage |
-| :--- | :--- | :--- | :--- | :--- |
-| `canvas` / `nsCanvas` | `#111216` | `#1A1B26` | `#1E1E2E` | Terminal surface, tab bar, Settings canvas & titlebar |
-| `sidebar` | `#16181E` | `#16161E` | `#181825` | Workspace sidebar & input well backgrounds |
-| `elevated` | `#1C1F27` | `#1F2335` | `#242436` | Floating popovers, pills, monochrome controls |
-| `hairline` | `white @ 7%` | `#C0CAF5 @ 8%` | `#CDD6F4 @ 8%` | 1pt structural dividers & resting borders |
-| `hairlineElevated` | `white @ 11%` | `#C0CAF5 @ 13%` | `#CDD6F4 @ 13%` | Active tab pill border, focused inputs, popover borders |
-| `activeRow` | `white @ 6.5%` | `#C0CAF5 @ 7.5%` | `#CDD6F4 @ 7.5%` | Active workspace row, active tab/scope pill |
-| `hoverRow` | `white @ 3.5%` | `#C0CAF5 @ 4%` | `#CDD6F4 @ 4%` | Hover row and button fill |
-| `textPrimary` / `nsTextPrimary` | `white @ 92%` | `#C0CAF5 @ 94%` | `#CDD6F4 @ 94%` | Active titles, terminal/input text |
-| `textSecondary` | `white @ 62%` | `#A9B1D6 @ 68%` | `#BAC2DE @ 68%` | Inactive tabs, secondary labels |
-| `textMuted` | `white @ 38%` | `#A9B1D6 @ 42%` | `#BAC2DE @ 42%` | Section headers, shortcut hints, placeholders |
-| `errorRose` | `#F43F5E` | `#F7768E` | `#F38BA8` | Error tint on folder/tab icons & armed revert ONLY |
-| `diffGreen` | `#4ADE80 @ 95%` | `#9ECE6A @ 95%` | `#A6E3A1 @ 95%` | Git `+N` additions ONLY |
-| `diffRed` | `#F87171 @ 95%` | `#F7768E @ 95%` | `#F38BA8 @ 95%` | Git `-M` deletions ONLY |
+| Token | Ghostty Dark (`ghosttyDark`) | Tokyo Night (`tokyoNight`) | Catppuccin Mocha (`catppuccinMocha`) | Tokyo Night Day (`tokyoNightDay`) | Catppuccin Latte (`catppuccinLatte`) | Usage |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `canvas` / `nsCanvas` | `#111216` | `#1A1B26` | `#1E1E2E` | `#E1E2E7` | `#EFF1F5` | Terminal surface, tab bar, Settings canvas & titlebar |
+| `sidebar` | `#16181E` | `#16161E` | `#181825` | `#D0D5E3` | `#E6E9EF` | Workspace sidebar & input well backgrounds |
+| `elevated` | `#1C1F27` | `#1F2335` | `#242436` | `#EBECEF` | `#F7F8FB` | Floating popovers, pills, monochrome controls |
+| `hairline` | `white @ 7%` | `#C0CAF5 @ 8%` | `#CDD6F4 @ 8%` | `#3760BF @ 12%` | `#4C4F69 @ 12%` | 1pt structural dividers & resting borders |
+| `hairlineElevated` | `white @ 11%` | `#C0CAF5 @ 13%` | `#CDD6F4 @ 13%` | `#3760BF @ 22%` | `#4C4F69 @ 22%` | Active tab pill border, focused inputs, popover borders |
+| `activeRow` | `white @ 6.5%` | `#C0CAF5 @ 7.5%` | `#CDD6F4 @ 7.5%` | `#3760BF @ 9%` | `#4C4F69 @ 9%` | Active workspace row, active tab/scope pill |
+| `hoverRow` | `white @ 3.5%` | `#C0CAF5 @ 4%` | `#CDD6F4 @ 4%` | `#3760BF @ 5%` | `#4C4F69 @ 4.5%` | Hover row and button fill |
+| `textPrimary` / `nsTextPrimary` | `white @ 92%` | `#C0CAF5 @ 94%` | `#CDD6F4 @ 94%` | `#3760BF @ 96%` | `#4C4F69 @ 96%` | Active titles, terminal/input text |
+| `textSecondary` | `white @ 62%` | `#A9B1D6 @ 68%` | `#BAC2DE @ 68%` | `#6172B0 @ 88%` | `#5C5F77 @ 78%` | Inactive tabs, secondary labels |
+| `textMuted` | `white @ 38%` | `#A9B1D6 @ 42%` | `#BAC2DE @ 42%` | `#6172B0 @ 62%` | `#6C6F85 @ 62%` | Section headers, shortcut hints, placeholders |
+| `errorRose` | `#F43F5E` | `#F7768E` | `#F38BA8` | `#F52A65` | `#D20F39` | Error tint on folder/tab icons & armed revert ONLY |
+| `diffGreen` | `#4ADE80 @ 95%` | `#9ECE6A @ 95%` | `#A6E3A1 @ 95%` | `#587539 @ 95%` | `#40A02B @ 95%` | Git `+N` additions ONLY |
+| `diffRed` | `#F87171 @ 95%` | `#F7768E @ 95%` | `#F38BA8 @ 95%` | `#F52A65 @ 95%` | `#D20F39 @ 95%` | Git `-M` deletions ONLY |
 
 ## Typography & Density
 
