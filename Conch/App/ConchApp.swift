@@ -29,9 +29,33 @@ private final class ConchUpdater {
 final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     var onShouldTerminate: ((NSApplication) -> NSApplication.TerminateReply)?
     var onWillTerminate: (() -> Void)?
+    var onOpenExternalFolders: (([URL]) -> Void)?
+    private var pendingColdLaunchURLs: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSWindow.allowsAutomaticWindowTabbing = false
+        NSApp.servicesProvider = self
+    }
+
+    func application(_ application: NSApplication, open urls: [URL]) {
+        enqueueOrForwardExternalFolders(urls)
+    }
+
+    @objc func openInConch(
+        _ pboard: NSPasteboard,
+        userData: String?,
+        error: AutoreleasingUnsafeMutablePointer<NSString?>
+    ) {
+        let folders = ExternalFolderResolver.directoryURLs(from: pboard)
+        enqueueOrForwardExternalFolders(folders)
+    }
+
+    func bindExternalFolderHandler(_ handler: @escaping ([URL]) -> Void) {
+        onOpenExternalFolders = handler
+        guard !pendingColdLaunchURLs.isEmpty else { return }
+        let queued = pendingColdLaunchURLs
+        pendingColdLaunchURLs.removeAll()
+        handler(queued)
     }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
@@ -43,11 +67,25 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
         ConchShellIntegration.cleanupStagedScrollbacks()
         TerminalFileStaging.removeAllFiles()
     }
+
+    private func enqueueOrForwardExternalFolders(_ urls: [URL]) {
+        let folders = ExternalFolderResolver.filterDirectories(urls)
+        guard !folders.isEmpty else { return }
+        if let onOpenExternalFolders {
+            onOpenExternalFolders(folders)
+        } else {
+            for folder in folders where !pendingColdLaunchURLs.contains(where: { $0.path == folder.path }) {
+                pendingColdLaunchURLs.append(folder)
+            }
+        }
+        NSApp?.activate(ignoringOtherApps: true)
+    }
 }
 
 @main
 struct ConchApp: App {
     @NSApplicationDelegateAdaptor(ConchAppDelegate.self) private var appDelegate
+    @Environment(\.openWindow) private var openWindow
     @State private var coordinator: AppWindowCoordinator
     @State private var updater = ConchUpdater()
 
@@ -66,6 +104,13 @@ struct ConchApp: App {
                     }
                     appDelegate.onWillTerminate = { [weak coord] in
                         coord?.handleApplicationWillTerminate()
+                    }
+                    appDelegate.bindExternalFolderHandler { [weak coord] urls in
+                        guard let coord else { return }
+                        let hadNoWindows = coord.openWindowCount == 0
+                        if coord.openExternalFolders(urls), hadNoWindows {
+                            openWindow(id: "main")
+                        }
                     }
                 }
         }

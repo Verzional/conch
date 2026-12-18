@@ -268,25 +268,10 @@ final class AppWindowCoordinator {
         return sessionOrder.compactMap { sessions[$0]?.appState }.first
     }
 
-    func openExternalFolders(_ urls: [URL], in windowID: UUID? = nil) {
-        var validDirectories: [URL] = []
-        var seenPaths: Set<String> = []
-
-        for rawURL in urls where rawURL.isFileURL {
-            let standardized = rawURL.standardizedFileURL
-            var isDirectory: ObjCBool = false
-            guard
-                FileManager.default.fileExists(atPath: standardized.path, isDirectory: &isDirectory),
-                isDirectory.boolValue
-            else {
-                continue
-            }
-            if seenPaths.insert(standardized.path).inserted {
-                validDirectories.append(standardized)
-            }
-        }
-
-        guard !validDirectories.isEmpty else { return }
+    @discardableResult
+    func openExternalFolders(_ urls: [URL], in windowID: UUID? = nil) -> Bool {
+        let validDirectories = ExternalFolderResolver.filterDirectories(urls)
+        guard !validDirectories.isEmpty else { return false }
 
         let targetSession: WindowSession?
         if let windowID, let explicit = sessions[windowID] {
@@ -305,7 +290,7 @@ final class AppWindowCoordinator {
                     pendingExternalFolderURLs.append(directory)
                 }
             }
-            return
+            return true
         }
 
         for directory in validDirectories {
@@ -320,6 +305,7 @@ final class AppWindowCoordinator {
             NSApp?.activate(ignoringOtherApps: true)
             window.makeKeyAndOrderFront(nil)
         }
+        return true
     }
 
     func activeProcessCount() -> Int {

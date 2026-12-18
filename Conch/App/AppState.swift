@@ -29,6 +29,8 @@ nonisolated enum ConchSpawnCommandParser {
 @MainActor
 final class AppState {
     static let legacyPersistedPathsKey = "conch.workspacePaths"
+    static let recentWorkspacePathsKey = "conch.recentWorkspacePaths"
+    static let maxRecentWorkspaces = 5
 
     struct BlockCopyRequest: Equatable, Sendable {
         let id: UUID
@@ -47,6 +49,7 @@ final class AppState {
     }
 
     var workspaces: [Workspace] = []
+    var recentWorkspaceURLs: [URL] = []
     var activeWorkspaceID: UUID? {
         didSet {
             if activeWorkspaceID != oldValue {
@@ -126,6 +129,13 @@ final class AppState {
         workspaces.first { $0.id == activeWorkspaceID } ?? workspaces.first
     }
 
+    var availableRecentWorkspaceURLs: [URL] {
+        let openPaths = Set(workspaces.map { $0.rootURL.standardizedFileURL.path })
+        return ExternalFolderResolver.filterDirectories(recentWorkspaceURLs).filter {
+            !openPaths.contains($0.path)
+        }
+    }
+
     var activeProcessCount: Int {
         workspaces.reduce(0) { $0 + $1.activeProcessCount }
     }
@@ -164,6 +174,17 @@ final class AppState {
         self.onConfigChange = onConfigChange
         self.onExternalConfigReload = onExternalConfigReload
         self.onExternalConfigReloadWithDiagnostics = onExternalConfigReloadWithDiagnostics
+
+        let storedRecentPaths = userDefaults.stringArray(forKey: Self.recentWorkspacePathsKey) ?? []
+        let storedRecentURLs = storedRecentPaths.map {
+            URL(fileURLWithPath: $0, isDirectory: true)
+        }
+        self.recentWorkspaceURLs = Array(
+            ExternalFolderResolver.filterDirectories(storedRecentURLs).prefix(
+                Self.maxRecentWorkspaces
+            )
+        )
+
         if loadPersistedWorkspaces {
             restoreWorkspaces(from: databaseURL)
         } else if let initialWorkspaceURL {
@@ -186,12 +207,14 @@ final class AppState {
         if let existing = workspaces.first(where: { $0.rootURL.standardizedFileURL == standardized }
         ) {
             activeWorkspaceID = existing.id
+            recordRecentWorkspace(standardized)
             return existing
         }
 
         let workspace = makeWorkspace(rootURL: standardized, isActiveWorkspace: true)
         workspaces.append(workspace)
         activeWorkspaceID = workspace.id
+        recordRecentWorkspace(standardized)
         schedulePersistSession()
         syncWorkspaceWatchers()
         return workspace
@@ -216,8 +239,24 @@ final class AppState {
             activeWorkspaceID =
                 workspaces.indices.contains(nextIndex) ? workspaces[nextIndex].id : nil
         }
+        recordRecentWorkspace(removed.rootURL)
         schedulePersistSession()
         syncWorkspaceWatchers()
+    }
+
+    private func recordRecentWorkspace(_ url: URL) {
+        let standardized = url.standardizedFileURL
+        var updated = recentWorkspaceURLs.filter {
+            $0.standardizedFileURL.path != standardized.path
+        }
+        updated.insert(standardized, at: 0)
+        if updated.count > Self.maxRecentWorkspaces {
+            updated = Array(updated.prefix(Self.maxRecentWorkspaces))
+        }
+        recentWorkspaceURLs = updated
+        if persistsSession {
+            userDefaults.set(updated.map(\.path), forKey: Self.recentWorkspacePathsKey)
+        }
     }
 
     func selectWorkspace(offset: Int) {

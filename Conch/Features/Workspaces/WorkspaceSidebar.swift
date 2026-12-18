@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 private struct WorkspaceRowHeightPreferenceKey: PreferenceKey {
     static let defaultValue: [UUID: CGFloat] = [:]
@@ -22,6 +23,7 @@ struct WorkspaceSidebar: View {
     @State private var dragStartIndex: Int?
     @State private var dragTranslationY: CGFloat = 0
     @State private var isDraggingCursorPushed = false
+    @State private var isDropTargeted = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
 
@@ -52,56 +54,76 @@ struct WorkspaceSidebar: View {
             .padding(.top, 12)
             .padding(.bottom, 6)
 
-            ScrollView {
-                LazyVStack(spacing: rowSpacing) {
-                    ForEach(appState.workspaces) { workspace in
-                        let isDragging = draggedWorkspaceID == workspace.id
-                        let visualOffsetY = isDragging ? currentVisualOffsetY(for: workspace.id) : 0
-                        WorkspaceRow(
-                            workspace: workspace,
-                            isActive: workspace.id == appState.activeWorkspace?.id,
-                            canRemove: true,
-                            isDragging: isDragging,
-                            onSelect: { appState.activeWorkspaceID = workspace.id },
-                            onRemove: {
-                                if let onRequestRemoveWorkspace {
-                                    onRequestRemoveWorkspace(workspace.id)
-                                } else {
-                                    appState.removeWorkspace(id: workspace.id)
-                                }
-                            }
-                        )
-                        .background(
-                            GeometryReader { proxy in
-                                Color.clear.preference(
-                                    key: WorkspaceRowHeightPreferenceKey.self,
-                                    value: [workspace.id: proxy.size.height]
+            ZStack {
+                if appState.workspaces.isEmpty {
+                    Color.clear
+                } else {
+                    ScrollView {
+                        LazyVStack(spacing: rowSpacing) {
+                            ForEach(appState.workspaces) { workspace in
+                                let isDragging = draggedWorkspaceID == workspace.id
+                                let visualOffsetY =
+                                    isDragging ? currentVisualOffsetY(for: workspace.id) : 0
+                                WorkspaceRow(
+                                    workspace: workspace,
+                                    isActive: workspace.id == appState.activeWorkspace?.id,
+                                    canRemove: true,
+                                    isDragging: isDragging,
+                                    onSelect: { appState.activeWorkspaceID = workspace.id },
+                                    onRemove: {
+                                        if let onRequestRemoveWorkspace {
+                                            onRequestRemoveWorkspace(workspace.id)
+                                        } else {
+                                            appState.removeWorkspace(id: workspace.id)
+                                        }
+                                    }
+                                )
+                                .background(
+                                    GeometryReader { proxy in
+                                        Color.clear.preference(
+                                            key: WorkspaceRowHeightPreferenceKey.self,
+                                            value: [workspace.id: proxy.size.height]
+                                        )
+                                    }
+                                )
+                                .offset(y: visualOffsetY)
+                                .animation(nil, value: visualOffsetY)
+                                .zIndex(isDragging ? 100 : 0)
+                                .highPriorityGesture(
+                                    workspaceDragGesture(for: workspace),
+                                    including: appState.workspaces.count > 1 ? .all : .none
                                 )
                             }
-                        )
-                        .offset(y: visualOffsetY)
-                        .animation(nil, value: visualOffsetY)
-                        .zIndex(isDragging ? 100 : 0)
-                        .highPriorityGesture(
-                            workspaceDragGesture(for: workspace),
-                            including: appState.workspaces.count > 1 ? .all : .none
-                        )
+                        }
+                        .coordinateSpace(name: "workspaceList")
+                        .onPreferenceChange(WorkspaceRowHeightPreferenceKey.self) { heights in
+                            if rowHeights != heights {
+                                rowHeights = heights
+                            }
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.bottom, 12)
                     }
+                    .scrollIndicators(.never)
                 }
-                .coordinateSpace(name: "workspaceList")
-                .onPreferenceChange(WorkspaceRowHeightPreferenceKey.self) { heights in
-                    if rowHeights != heights {
-                        rowHeights = heights
-                    }
-                }
-                .padding(.horizontal, 8)
-                .padding(.bottom, 12)
             }
-            .scrollIndicators(.never)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(palette.hairlineElevated, lineWidth: 1)
+                        .padding(.horizontal, 6)
+                        .padding(.bottom, 6)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         .frame(width: ConchTheme.sidebarWidth)
         .frame(maxHeight: .infinity)
         .background(palette.sidebar)
+        .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+            FolderDropHandler.handleDrop(providers: providers, into: appState)
+        }
         .onDisappear {
             popDragCursorIfNeeded()
         }
