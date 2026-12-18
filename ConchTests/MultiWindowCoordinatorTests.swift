@@ -553,4 +553,54 @@ struct MultiWindowCoordinatorTests {
         #expect(primary.workspaces.count == countBefore + 1)
         #expect(primary.activeWorkspace?.rootURL.standardizedFileURL == folderA.standardizedFileURL)
     }
+
+    @Test func configWarningsSyncDismissAndReappearOnChangeOrClearOnSave() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        #expect(coordinator.configWarnings.isEmpty)
+        #expect(coordinator.visibleConfigWarnings.isEmpty)
+
+        let warningA = [
+            ConfigDiagnostic(line: 3, message: "Unknown key 'foo'", rawLine: "foo = 1")
+        ]
+        coordinator.applyReloadedConfig(coordinator.config, warnings: warningA)
+        #expect(coordinator.configWarnings == warningA)
+        #expect(coordinator.visibleConfigWarnings == warningA)
+
+        // Dismissing hides the current warning fingerprint.
+        coordinator.dismissConfigWarnings()
+        #expect(coordinator.configWarnings == warningA)
+        #expect(coordinator.visibleConfigWarnings.isEmpty)
+
+        // Re-applying identical warnings stays dismissed.
+        coordinator.applyReloadedConfig(coordinator.config, warnings: warningA)
+        #expect(coordinator.visibleConfigWarnings.isEmpty)
+
+        // A different warning fingerprint automatically re-appears.
+        let warningB = [
+            ConfigDiagnostic(line: 5, message: "Malformed line", rawLine: "broken")
+        ]
+        coordinator.applyReloadedConfig(coordinator.config, warnings: warningB)
+        #expect(coordinator.visibleConfigWarnings == warningB)
+
+        // Saving a valid config via updateConfig clears warnings and dismissal state.
+        var updated = coordinator.config
+        updated.fontSize = 14
+        coordinator.updateConfig(updated)
+        await coordinator.flushConfigPersistence()
+        #expect(coordinator.configWarnings.isEmpty)
+        #expect(coordinator.visibleConfigWarnings.isEmpty)
+        #expect(coordinator.dismissedWarningsFingerprint == nil)
+    }
 }
