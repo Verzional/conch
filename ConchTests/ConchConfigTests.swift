@@ -414,7 +414,33 @@ struct ConchConfigTests {
         #expect(parsed.resolvedTabIconSymbol(forTabName: "Scratchpad") == nil)
     }
 
+    @Test func lightThemesParseAndSerializeRoundTrip() {
+        #expect(!ConchThemePreset.ghosttyDark.isLight)
+        #expect(!ConchThemePreset.tokyoNight.isLight)
+        #expect(!ConchThemePreset.catppuccinMocha.isLight)
+        #expect(ConchThemePreset.tokyoNightDay.isLight)
+        #expect(ConchThemePreset.catppuccinLatte.isLight)
+
+        for (preset, raw) in [
+            (ConchThemePreset.tokyoNightDay, "tokyo-night-day"),
+            (ConchThemePreset.catppuccinLatte, "catppuccin-latte"),
+        ] {
+            var config = ConchConfig.default
+            config.theme = preset
+            let serialized = config.serializedTOML()
+            #expect(serialized.contains("theme = \"\(raw)\""))
+            let result = ConchConfig.parseWithDiagnostics(serialized)
+            #expect(result.warnings.isEmpty)
+            #expect(result.config.theme == preset)
+        }
+    }
+
     @Test func optionAsAltParsesAndSerializesRoundTrip() {
+        #expect(OptionAsAltMode.off.displayName == "Off")
+        #expect(OptionAsAltMode.both.displayName == "Both Option Keys")
+        #expect(OptionAsAltMode.left.displayName == "Left Option")
+        #expect(OptionAsAltMode.right.displayName == "Right Option")
+
         for mode in OptionAsAltMode.allCases {
             var config = ConchConfig.default
             config.optionAsAlt = mode

@@ -11,6 +11,8 @@ struct TerminalConfigAdapterTests {
         #expect(TerminalConfigAdapter.backgroundHex(for: .ghosttyDark) == "111216")
         #expect(TerminalConfigAdapter.backgroundHex(for: .catppuccinMocha) == "1E1E2E")
         #expect(TerminalConfigAdapter.backgroundHex(for: .tokyoNight) == "1A1B26")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .tokyoNightDay) == "E1E2E7")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .catppuccinLatte) == "EFF1F5")
     }
 
     @Test func backgroundRGBAndNSColorMatchThemeSpecs() {
@@ -450,6 +452,16 @@ struct TerminalConfigAdapterTests {
             config.optionAsAlt = mode
             let terminalConfig = TerminalConfigAdapter.terminalConfiguration(for: config)
             #expect(terminalConfig.rendered.contains("macos-option-as-alt = \(mode.rawValue)"))
+        }
+    }
+
+    @Test func terminalConfigurationEmitsMinimumContrastByThemeAppearance() {
+        for preset in ConchThemePreset.allCases {
+            var config = ConchConfig.default
+            config.theme = preset
+            let terminalConfig = TerminalConfigAdapter.terminalConfiguration(for: config)
+            let expected = preset.isLight ? "3" : "1"
+            #expect(terminalConfig.rendered.contains("minimum-contrast = \(expected)"))
         }
     }
 }

@@ -1,4 +1,6 @@
+import AppKit
 import CoreGraphics
+import SwiftUI
 import Testing
 
 @testable import Conch
@@ -69,16 +71,26 @@ struct TabBarLayoutTests {
     }
 
     @Test @MainActor func themePalettesAreDistinctAndMatchTerminalCanvas() {
-        let palettes = ConchThemePreset.allCases.map { ($0, ConchTheme.palette(for: $0)) }
-        #expect(palettes.count == 3)
-        #expect(palettes[0].1 != palettes[1].1)
-        #expect(palettes[1].1 != palettes[2].1)
-        #expect(palettes[0].1 != palettes[2].1)
+        let presets = ConchThemePreset.allCases
+        let palettes = presets.map { ($0, ConchTheme.palette(for: $0)) }
+        #expect(palettes.count == 5)
+        for i in 0..<palettes.count {
+            for j in (i + 1)..<palettes.count {
+                #expect(palettes[i].1 != palettes[j].1)
+            }
+        }
 
         for (preset, palette) in palettes {
             var config = ConchConfig.default
             config.theme = preset
             #expect(palette.canvas == TerminalConfigAdapter.backgroundColor(for: config))
+            if preset.isLight {
+                #expect(palette.colorScheme == .light)
+                #expect(palette.nsAppearanceName == .aqua)
+            } else {
+                #expect(palette.colorScheme == .dark)
+                #expect(palette.nsAppearanceName == .darkAqua)
+            }
         }
     }
 }
