@@ -46,6 +46,12 @@ struct ContentView: View {
                     .transition(.opacity)
                     .zIndex(30)
             }
+
+            if appState.isShortcutCardOpen {
+                ShortcutCardOverlay(appState: appState)
+                    .transition(.opacity)
+                    .zIndex(35)
+            }
         }
         .animation(
             reduceMotion ? nil : .easeOut(duration: 0.14),

@@ -40,6 +40,7 @@ struct TerminalHostView: View {
                     || appState.isUnstagedPopoverOpen
                     || appState.isDiffDrawerOpen
                     || appState.isTerminalSearchOpen
+                    || appState.isShortcutCardOpen
             )
         }
         .onChange(of: appState.activeWorkspace?.id) { _, activeWorkspaceID in

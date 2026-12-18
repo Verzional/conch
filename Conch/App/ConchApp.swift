@@ -342,6 +342,11 @@ private struct ConchCommands: Commands {
 
         CommandGroup(after: .help) {
             Divider()
+            Button("Keyboard Shortcuts") {
+                activeAppState?.toggleShortcutCard()
+            }
+            .keyboardShortcut("/", modifiers: .command)
+
             Button("Copy Diagnostics") {
                 coordinator.copyDiagnosticsToPasteboard(focusedAppState: focusedAppState)
             }

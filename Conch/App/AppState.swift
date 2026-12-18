@@ -69,6 +69,7 @@ final class AppState {
             if isUnstagedPopoverOpen {
                 if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
                 if isTerminalSearchOpen { isTerminalSearchOpen = false }
+                if isShortcutCardOpen { isShortcutCardOpen = false }
             }
         }
     }
@@ -77,6 +78,7 @@ final class AppState {
             if isQuickSwitcherOpen {
                 if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
                 if isTerminalSearchOpen { isTerminalSearchOpen = false }
+                if isShortcutCardOpen { isShortcutCardOpen = false }
             }
         }
     }
@@ -85,6 +87,16 @@ final class AppState {
             if isTerminalSearchOpen {
                 if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
                 if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
+                if isShortcutCardOpen { isShortcutCardOpen = false }
+            }
+        }
+    }
+    var isShortcutCardOpen: Bool = false {
+        didSet {
+            if isShortcutCardOpen {
+                if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
+                if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
+                if isTerminalSearchOpen { isTerminalSearchOpen = false }
             }
         }
     }
@@ -300,6 +312,10 @@ final class AppState {
         isQuickSwitcherOpen.toggle()
     }
 
+    func toggleShortcutCard() {
+        isShortcutCardOpen.toggle()
+    }
+
     func toggleUnstagedPopover() {
         isUnstagedPopoverOpen.toggle()
         if isUnstagedPopoverOpen, let workspace = activeWorkspace {
@@ -356,6 +372,7 @@ final class AppState {
         if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
         if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
         if isTerminalSearchOpen { isTerminalSearchOpen = false }
+        if isShortcutCardOpen { isShortcutCardOpen = false }
     }
 
     func focusTab(workspaceID: UUID, tabID: UUID, paneID: UUID? = nil) {
