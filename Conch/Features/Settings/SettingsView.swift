@@ -28,15 +28,18 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             section("APPEARANCE") {
                 row("Theme") {
+                    let presets = ConchThemePreset.allCases
+                    let firstLightIndex = presets.firstIndex(where: \.isLight)
                     MonochromePopUpMenu(
-                        options: ConchThemePreset.allCases.map(\.displayName),
-                        selectedIndex: ConchThemePreset.allCases.firstIndex(of: config.theme) ?? 0,
+                        options: presets.map(\.displayName),
+                        selectedIndex: presets.firstIndex(of: config.theme) ?? 0,
+                        separatorBeforeIndices: firstLightIndex.map { [$0] } ?? [],
                         width: Self.controlWidth,
                         height: Self.rowHeight
                     ) { index in
-                        guard ConchThemePreset.allCases.indices.contains(index) else { return }
+                        guard presets.indices.contains(index) else { return }
                         var updated = coordinator.config
-                        updated.theme = ConchThemePreset.allCases[index]
+                        updated.theme = presets[index]
                         coordinator.updateConfig(updated)
                     }
                 }
@@ -108,6 +111,21 @@ struct SettingsView: View {
                         isOn: dockedInputBarBinding
                     )
                     .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
+                }
+
+                row("Option as Alt") {
+                    let modes = OptionAsAltMode.allCases
+                    MonochromePopUpMenu(
+                        options: modes.map(\.displayName),
+                        selectedIndex: modes.firstIndex(of: config.optionAsAlt) ?? 0,
+                        width: Self.controlWidth,
+                        height: Self.rowHeight
+                    ) { index in
+                        guard modes.indices.contains(index) else { return }
+                        var updated = coordinator.config
+                        updated.optionAsAlt = modes[index]
+                        coordinator.updateConfig(updated)
+                    }
                 }
             }
 
@@ -441,6 +459,7 @@ private final class MenuSelectionProxy: NSObject {
 private struct MonochromePopUpMenu: View {
     let options: [String]
     let selectedIndex: Int
+    var separatorBeforeIndices: Set<Int> = []
     let width: CGFloat
     let height: CGFloat
     let onSelect: (Int) -> Void
@@ -497,6 +516,9 @@ private struct MonochromePopUpMenu: View {
         let proxy = MenuSelectionProxy()
 
         for (index, title) in options.enumerated() {
+            if separatorBeforeIndices.contains(index) {
+                menu.addItem(.separator())
+            }
             let item = NSMenuItem(
                 title: title,
                 action: #selector(MenuSelectionProxy.selectItem(_:)),
@@ -630,7 +652,7 @@ private struct MonochromeTextField: View {
         .frame(width: width, height: height)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(palette.sidebar)
+                .fill(palette.colorScheme == .light ? palette.elevated : palette.sidebar)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -655,23 +677,52 @@ private struct MonochromeToggle: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
 
+    private var isLight: Bool {
+        palette.colorScheme == .light
+    }
+
+    private var trackFill: Color {
+        if isLight {
+            return isOn ? palette.textPrimary.opacity(0.84) : palette.activeRow
+        }
+        return isOn ? palette.activeRow : palette.sidebar
+    }
+
+    private var trackBorder: Color {
+        if isLight {
+            return isOn ? .clear : palette.hairlineElevated
+        }
+        return isOn ? palette.hairlineElevated : palette.hairline
+    }
+
+    private var knobFill: Color {
+        if isLight {
+            return palette.elevated
+        }
+        return isOn ? palette.textPrimary : palette.textMuted
+    }
+
     var body: some View {
         Button {
             isOn.toggle()
         } label: {
             ZStack(alignment: isOn ? .trailing : .leading) {
                 Capsule(style: .continuous)
-                    .fill(isOn ? palette.activeRow : palette.sidebar)
+                    .fill(trackFill)
                     .overlay(
                         Capsule(style: .continuous)
-                            .strokeBorder(
-                                isOn ? palette.hairlineElevated : palette.hairline,
-                                lineWidth: 1
-                            )
+                            .strokeBorder(trackBorder, lineWidth: 1)
                     )
 
                 Circle()
-                    .fill(isOn ? palette.textPrimary : palette.textMuted)
+                    .fill(knobFill)
+                    .overlay(
+                        Circle()
+                            .strokeBorder(
+                                isLight && !isOn ? palette.hairline : .clear,
+                                lineWidth: 1
+                            )
+                    )
                     .frame(width: 12, height: 12)
                     .padding(3)
             }
