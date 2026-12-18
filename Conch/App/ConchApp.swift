@@ -156,8 +156,10 @@ private struct ConchCommands: Commands {
         }
 
         CommandGroup(replacing: .saveItem) {
-            Button("Close Tab") { handleCloseShortcut() }
-                .keyboardShortcut("w", modifiers: .command)
+            Button((activeAppState?.activeWorkspace?.activeTab?.isSplit ?? false) ? "Close Split" : "Close Tab") {
+                handleCloseShortcut()
+            }
+            .keyboardShortcut("w", modifiers: .command)
 
             Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                 .keyboardShortcut("w", modifiers: [.command, .shift])
@@ -206,7 +208,7 @@ private struct ConchCommands: Commands {
                 .keyboardShortcut("k", modifiers: .command)
 
             Button("Unstaged Changes") { activeAppState?.toggleUnstagedPopover() }
-                .keyboardShortcut("d", modifiers: [.command, .shift])
+                .keyboardShortcut("e", modifiers: [.command, .shift])
 
             Divider()
 
@@ -229,6 +231,61 @@ private struct ConchCommands: Commands {
         }
 
         CommandMenu("Tabs") {
+            let hasActiveTab = activeAppState?.activeWorkspace?.activeTab != nil
+            let isSplitTab = activeAppState?.activeWorkspace?.activeTab?.isSplit == true
+
+            Button("Split Right") {
+                activeAppState?.splitFocusedPane(axis: .horizontal)
+            }
+            .keyboardShortcut("d", modifiers: .command)
+            .disabled(!hasActiveTab)
+
+            Button("Split Down") {
+                activeAppState?.splitFocusedPane(axis: .vertical)
+            }
+            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .disabled(!hasActiveTab)
+
+            Divider()
+
+            Button("Previous Split") {
+                activeAppState?.focusAdjacentPane(offset: -1)
+            }
+            .keyboardShortcut("[", modifiers: .command)
+            .disabled(!isSplitTab)
+
+            Button("Next Split") {
+                activeAppState?.focusAdjacentPane(offset: 1)
+            }
+            .keyboardShortcut("]", modifiers: .command)
+            .disabled(!isSplitTab)
+
+            Button("Focus Split Left") {
+                activeAppState?.focusPane(direction: .left)
+            }
+            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            .disabled(!isSplitTab)
+
+            Button("Focus Split Right") {
+                activeAppState?.focusPane(direction: .right)
+            }
+            .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            .disabled(!isSplitTab)
+
+            Button("Focus Split Up") {
+                activeAppState?.focusPane(direction: .up)
+            }
+            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            .disabled(!isSplitTab)
+
+            Button("Focus Split Down") {
+                activeAppState?.focusPane(direction: .down)
+            }
+            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .disabled(!isSplitTab)
+
+            Divider()
+
             Button("Previous Tab") {
                 activeAppState?.selectTabInActiveWorkspace(offset: -1)
             }
