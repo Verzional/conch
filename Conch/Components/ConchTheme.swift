@@ -6,6 +6,8 @@ nonisolated struct ConchPalette: Equatable, Sendable {
     let colorScheme: ColorScheme
     let nsAppearanceName: NSAppearance.Name
     let dragShadowOpacity: Double
+    let popoverShadowOpacity: Double
+    let unfocusedPaneDimOpacity: Double
 
     let canvas: Color
     let sidebar: Color
@@ -31,6 +33,8 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         colorScheme: .dark,
         nsAppearanceName: .darkAqua,
         dragShadowOpacity: 0.35,
+        popoverShadowOpacity: 0.45,
+        unfocusedPaneDimOpacity: 0.28,
         canvas: Color(.sRGB, red: 17 / 255, green: 18 / 255, blue: 22 / 255, opacity: 1),
         sidebar: Color(.sRGB, red: 22 / 255, green: 24 / 255, blue: 30 / 255, opacity: 1),
         elevated: Color(.sRGB, red: 28 / 255, green: 31 / 255, blue: 39 / 255, opacity: 1),
@@ -53,6 +57,8 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         colorScheme: .dark,
         nsAppearanceName: .darkAqua,
         dragShadowOpacity: 0.35,
+        popoverShadowOpacity: 0.45,
+        unfocusedPaneDimOpacity: 0.28,
         canvas: Color(.sRGB, red: 26 / 255, green: 27 / 255, blue: 38 / 255, opacity: 1),
         sidebar: Color(.sRGB, red: 22 / 255, green: 22 / 255, blue: 30 / 255, opacity: 1),
         elevated: Color(.sRGB, red: 31 / 255, green: 35 / 255, blue: 53 / 255, opacity: 1),
@@ -79,6 +85,8 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         colorScheme: .dark,
         nsAppearanceName: .darkAqua,
         dragShadowOpacity: 0.35,
+        popoverShadowOpacity: 0.45,
+        unfocusedPaneDimOpacity: 0.28,
         canvas: Color(.sRGB, red: 30 / 255, green: 30 / 255, blue: 46 / 255, opacity: 1),
         sidebar: Color(.sRGB, red: 24 / 255, green: 24 / 255, blue: 37 / 255, opacity: 1),
         elevated: Color(.sRGB, red: 36 / 255, green: 36 / 255, blue: 54 / 255, opacity: 1),
@@ -99,6 +107,60 @@ nonisolated struct ConchPalette: Equatable, Sendable {
             srgbRed: 205 / 255, green: 214 / 255, blue: 244 / 255, alpha: 0.94),
         nsLinkUnderlineColor: NSColor(
             srgbRed: 186 / 255, green: 194 / 255, blue: 222 / 255, alpha: 0.68)
+    )
+
+    static let tokyoNightDay = ConchPalette(
+        colorScheme: .light,
+        nsAppearanceName: .aqua,
+        dragShadowOpacity: 0.14,
+        popoverShadowOpacity: 0.14,
+        unfocusedPaneDimOpacity: 0.20,
+        canvas: Color(.sRGB, red: 225 / 255, green: 226 / 255, blue: 231 / 255, opacity: 1),
+        sidebar: Color(.sRGB, red: 208 / 255, green: 213 / 255, blue: 227 / 255, opacity: 1),
+        elevated: Color(.sRGB, red: 235 / 255, green: 236 / 255, blue: 239 / 255, opacity: 1),
+        hairline: Color(.sRGB, red: 55 / 255, green: 96 / 255, blue: 191 / 255, opacity: 0.12),
+        hairlineElevated: Color(
+            .sRGB, red: 55 / 255, green: 96 / 255, blue: 191 / 255, opacity: 0.22),
+        activeRow: Color(.sRGB, red: 55 / 255, green: 96 / 255, blue: 191 / 255, opacity: 0.09),
+        hoverRow: Color(.sRGB, red: 55 / 255, green: 96 / 255, blue: 191 / 255, opacity: 0.05),
+        textPrimary: Color(.sRGB, red: 55 / 255, green: 96 / 255, blue: 191 / 255, opacity: 0.96),
+        textSecondary: Color(.sRGB, red: 97 / 255, green: 114 / 255, blue: 176 / 255, opacity: 0.88),
+        textMuted: Color(.sRGB, red: 97 / 255, green: 114 / 255, blue: 176 / 255, opacity: 0.62),
+        errorRose: Color(.sRGB, red: 245 / 255, green: 42 / 255, blue: 101 / 255, opacity: 1),
+        diffGreen: Color(.sRGB, red: 88 / 255, green: 117 / 255, blue: 57 / 255, opacity: 0.95),
+        diffRed: Color(.sRGB, red: 245 / 255, green: 42 / 255, blue: 101 / 255, opacity: 0.95),
+        nsCanvas: NSColor(srgbRed: 225 / 255, green: 226 / 255, blue: 231 / 255, alpha: 1),
+        nsTextPrimary: NSColor(
+            srgbRed: 55 / 255, green: 96 / 255, blue: 191 / 255, alpha: 0.96),
+        nsLinkUnderlineColor: NSColor(
+            srgbRed: 55 / 255, green: 96 / 255, blue: 191 / 255, alpha: 0.55)
+    )
+
+    static let catppuccinLatte = ConchPalette(
+        colorScheme: .light,
+        nsAppearanceName: .aqua,
+        dragShadowOpacity: 0.14,
+        popoverShadowOpacity: 0.14,
+        unfocusedPaneDimOpacity: 0.20,
+        canvas: Color(.sRGB, red: 239 / 255, green: 241 / 255, blue: 245 / 255, opacity: 1),
+        sidebar: Color(.sRGB, red: 230 / 255, green: 233 / 255, blue: 239 / 255, opacity: 1),
+        elevated: Color(.sRGB, red: 247 / 255, green: 248 / 255, blue: 251 / 255, opacity: 1),
+        hairline: Color(.sRGB, red: 76 / 255, green: 79 / 255, blue: 105 / 255, opacity: 0.12),
+        hairlineElevated: Color(
+            .sRGB, red: 76 / 255, green: 79 / 255, blue: 105 / 255, opacity: 0.22),
+        activeRow: Color(.sRGB, red: 76 / 255, green: 79 / 255, blue: 105 / 255, opacity: 0.09),
+        hoverRow: Color(.sRGB, red: 76 / 255, green: 79 / 255, blue: 105 / 255, opacity: 0.045),
+        textPrimary: Color(.sRGB, red: 76 / 255, green: 79 / 255, blue: 105 / 255, opacity: 0.96),
+        textSecondary: Color(.sRGB, red: 92 / 255, green: 95 / 255, blue: 119 / 255, opacity: 0.78),
+        textMuted: Color(.sRGB, red: 108 / 255, green: 111 / 255, blue: 133 / 255, opacity: 0.62),
+        errorRose: Color(.sRGB, red: 210 / 255, green: 15 / 255, blue: 57 / 255, opacity: 1),
+        diffGreen: Color(.sRGB, red: 64 / 255, green: 160 / 255, blue: 43 / 255, opacity: 0.95),
+        diffRed: Color(.sRGB, red: 210 / 255, green: 15 / 255, blue: 57 / 255, opacity: 0.95),
+        nsCanvas: NSColor(srgbRed: 239 / 255, green: 241 / 255, blue: 245 / 255, alpha: 1),
+        nsTextPrimary: NSColor(
+            srgbRed: 76 / 255, green: 79 / 255, blue: 105 / 255, alpha: 0.96),
+        nsLinkUnderlineColor: NSColor(
+            srgbRed: 76 / 255, green: 79 / 255, blue: 105 / 255, alpha: 0.55)
     )
 }
 
@@ -145,6 +207,8 @@ enum ConchTheme {
         case .ghosttyDark: .ghosttyDark
         case .tokyoNight: .tokyoNight
         case .catppuccinMocha: .catppuccinMocha
+        case .tokyoNightDay: .tokyoNightDay
+        case .catppuccinLatte: .catppuccinLatte
         }
     }
 }

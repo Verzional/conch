@@ -116,6 +116,7 @@ enum TerminalConfigAdapter {
             builder.withCustom("link-url", "true")
             builder.withCustom("link-previews", "true")
             builder.withCustom("macos-option-as-alt", config.optionAsAlt.rawValue)
+            builder.withCustom("minimum-contrast", config.theme.isLight ? "3" : "1")
         }
     }
 
@@ -185,6 +186,28 @@ enum TerminalConfigAdapter {
                 ansi: [
                     "15161E", "F7768E", "9ECE6A", "E0AF68", "7AA2F7", "BB9AF7", "7DCFFF", "A9B1D6",
                     "414868", "F7768E", "9ECE6A", "E0AF68", "7AA2F7", "BB9AF7", "7DCFFF", "C0CAF5",
+                ]
+            )
+        case .tokyoNightDay:
+            ThemeSpec(
+                background: "E1E2E7",
+                foreground: "3760BF",
+                cursor: "3760BF",
+                selection: "B7C1E3",
+                ansi: [
+                    "E9E9ED", "F52A65", "587539", "8C6C3E", "2E7DE9", "9854F1", "007197", "6172B0",
+                    "A1A6C5", "F52A65", "587539", "8C6C3E", "2E7DE9", "9854F1", "007197", "3760BF",
+                ]
+            )
+        case .catppuccinLatte:
+            ThemeSpec(
+                background: "EFF1F5",
+                foreground: "4C4F69",
+                cursor: "DC8A78",
+                selection: "ACB0BE",
+                ansi: [
+                    "5C5F77", "D20F39", "40A02B", "DF8E1D", "1E66F5", "EA76CB", "179299", "ACB0BE",
+                    "6C6F85", "DE293E", "49AF3D", "EEA02D", "456EFF", "FE85D8", "2D9FA8", "BCC0CC",
                 ]
             )
         }

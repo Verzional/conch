@@ -2,16 +2,27 @@ import Foundation
 
 nonisolated enum ConchThemePreset: String, CaseIterable, Identifiable, Codable, Sendable {
     case ghosttyDark = "ghostty-dark"
-    case catppuccinMocha = "catppuccin-mocha"
     case tokyoNight = "tokyo-night"
+    case catppuccinMocha = "catppuccin-mocha"
+    case tokyoNightDay = "tokyo-night-day"
+    case catppuccinLatte = "catppuccin-latte"
 
     var id: String { rawValue }
+
+    var isLight: Bool {
+        switch self {
+        case .tokyoNightDay, .catppuccinLatte: true
+        case .ghosttyDark, .tokyoNight, .catppuccinMocha: false
+        }
+    }
 
     var displayName: String {
         switch self {
         case .ghosttyDark: "Ghostty Dark"
-        case .catppuccinMocha: "Catppuccin Mocha"
         case .tokyoNight: "Tokyo Night"
+        case .catppuccinMocha: "Catppuccin Mocha"
+        case .tokyoNightDay: "Tokyo Night Day"
+        case .catppuccinLatte: "Catppuccin Latte"
         }
     }
 }
@@ -27,9 +38,9 @@ nonisolated enum OptionAsAltMode: String, CaseIterable, Identifiable, Codable, S
     var displayName: String {
         switch self {
         case .off: "Off"
-        case .both: "Both"
-        case .left: "Left"
-        case .right: "Right"
+        case .both: "Both Option Keys"
+        case .left: "Left Option"
+        case .right: "Right Option"
         }
     }
 }
