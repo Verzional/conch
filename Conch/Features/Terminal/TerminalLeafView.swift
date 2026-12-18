@@ -188,7 +188,7 @@ struct TerminalLeafView: View {
             }
 
             if isSplit && isVisibleInTab && !isFocused {
-                palette.canvas.opacity(0.28)
+                palette.canvas.opacity(palette.unfocusedPaneDimOpacity)
                     .allowsHitTesting(false)
                     .transaction { $0.animation = nil }
             }
@@ -1475,7 +1475,7 @@ private struct BlockCopyPill: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.4), radius: 8, y: 2)
+        .shadow(color: .black.opacity(palette.popoverShadowOpacity), radius: 8, y: 2)
         .contentShape(Rectangle())
         .animation(motionAnimation, value: hoveredButton)
         .animation(reduceMotion ? nil : .snappy(duration: 0.12, extraBounce: 0), value: copiedMode)

@@ -74,7 +74,7 @@ struct WorkspaceQuickSwitcher: View {
 
     var body: some View {
         ZStack(alignment: .center) {
-            Color.black.opacity(0.35)
+            Color.black.opacity(palette.dragShadowOpacity)
                 .ignoresSafeArea()
                 .contentShape(Rectangle())
                 .onTapGesture(perform: dismiss)
@@ -102,7 +102,7 @@ struct WorkspaceQuickSwitcher: View {
                 .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .shadow(color: .black.opacity(0.4), radius: 24, y: 8)
+        .shadow(color: .black.opacity(palette.popoverShadowOpacity), radius: 24, y: 8)
     }
 
     private var searchField: some View {

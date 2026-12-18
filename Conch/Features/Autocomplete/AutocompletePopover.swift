@@ -112,7 +112,7 @@ struct AutocompletePopoverView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+        .shadow(color: .black.opacity(palette.popoverShadowOpacity), radius: 12, y: 4)
     }
 
     private func row(for item: CompletionItem, index: Int) -> some View {

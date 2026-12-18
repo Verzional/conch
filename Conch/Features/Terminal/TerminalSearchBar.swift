@@ -175,7 +175,7 @@ struct TerminalSearchBar: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.42), radius: 10, y: 3)
+        .shadow(color: .black.opacity(palette.popoverShadowOpacity), radius: 10, y: 3)
         .contentShape(Rectangle())
     }
 }
@@ -267,7 +267,12 @@ private struct TerminalSearchTextField: NSViewRepresentable {
     }
 
     private func applyAppearance(to field: NSTextField) {
-        field.textColor = textColor
+        if field.textColor != textColor {
+            field.textColor = textColor
+            if let editor = field.currentEditor() as? NSTextView {
+                editor.insertionPointColor = textColor
+            }
+        }
         let attributes: [NSAttributedString.Key: Any] = [
             .foregroundColor: placeholderColor,
             .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),

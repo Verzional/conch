@@ -119,7 +119,7 @@ struct UnstagedChangesPopover: View {
                 .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .shadow(color: Color.black.opacity(0.42), radius: 20, y: 8)
+        .shadow(color: Color.black.opacity(palette.popoverShadowOpacity), radius: 20, y: 8)
         .focusable(true)
         .focusEffectDisabled()
         .focused($isCardFocused)

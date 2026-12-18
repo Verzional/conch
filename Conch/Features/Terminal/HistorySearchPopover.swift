@@ -184,7 +184,7 @@ struct HistorySearchPopoverView: View {
             RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .strokeBorder(palette.hairlineElevated, lineWidth: 1)
         )
-        .shadow(color: .black.opacity(0.45), radius: 12, y: 4)
+        .shadow(color: .black.opacity(palette.popoverShadowOpacity), radius: 12, y: 4)
         .contentShape(Rectangle())
     }
 
@@ -391,6 +391,9 @@ private struct HistorySearchTextField: NSViewRepresentable {
         if coordinator.lastTextColor != textColor {
             coordinator.lastTextColor = textColor
             field.textColor = textColor
+            if let editor = field.currentEditor() as? NSTextView {
+                editor.insertionPointColor = textColor
+            }
         }
         if coordinator.lastPlaceholderColor != placeholderColor
             || coordinator.lastPlaceholder != placeholder
