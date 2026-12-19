@@ -22,7 +22,6 @@ final class TerminalInteractionController {
     var externalEditor: String
     var isDockedInputActive = false
     private(set) var isBlockHoverSuppressed = false
-    var onOpenFile: ((FileLocation) -> Void)?
     var onHoveredPreviewChange: ((String?) -> Void)?
     var onHoveredBlockChange: ((_ target: HoveredBlockTarget?, _ immediate: Bool) -> Void)?
     var onTerminalMouseDown: (() -> Void)?
@@ -196,6 +195,11 @@ final class TerminalInteractionController {
     func endSearch() {
         guard let state, state.surface != nil else { return }
         _ = state.performBindingAction("end_search")
+    }
+
+    func cancelPendingHoverCapture() {
+        pendingHoverCaptureTask?.cancel()
+        pendingHoverCaptureTask = nil
     }
 
     func invalidateBlockCache(clearHover: Bool = true) {
@@ -584,11 +588,7 @@ final class TerminalInteractionController {
             }
             return true
         case .fileLocation(let location):
-            if let onOpenFile {
-                onOpenFile(location)
-            } else {
-                ExternalEditorLauncher.open(location, editor: externalEditor)
-            }
+            ExternalEditorLauncher.open(location, editor: externalEditor)
             return true
         }
     }

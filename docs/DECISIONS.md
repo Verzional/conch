@@ -35,5 +35,11 @@ Append-only record of non-trivial technical choices. Keep entries compact; split
 ## ADR-006: Floating `ZStack` Overlays for Search, History, Diffs & Planned Mini Editor
 - **Date:** 2026-12-06 · **Status:** Accepted
 - **Context:** Split views or `.inspector` panels resize `TerminalSurfaceView` and fire PTY `SIGWINCH`, scrambling TUI layouts and reflowing output.
-- **Decision:** Mount `TerminalSearchBar` (`⌘F`), `HistorySearchPopoverView` (`⌃R`), `AutocompletePopoverView`, `UnstagedChangesPopover` (`⌘⇧U`), `WorkspaceQuickSwitcher` (`⌘K`, open & recent), `ShortcutCardOverlay` (`⌘/`), and planned `MiniEditorDrawer` (`WKWebView` + CodeMirror 6) exclusively as floating `ZStack` overlays.
+- **Decision:** Mount `TerminalSearchBar` (`⌘F`), `HistorySearchPopoverView` (`⌃R`), `AutocompletePopoverView`, `UnstagedChangesPopover` (`⌘⇧U`), `WorkspaceQuickSwitcher` (`⌘K`, open & recent), `ShortcutCardOverlay` (`⌘/`), and planned `MiniEditorDrawer` (`WKWebView` + CodeMirror 6) *(superseded by ADR-007)* exclusively as floating `ZStack` overlays.
 - **Consequences:** Guaranteed zero PTY reflow when toggling overlays; each overlay must explicitly coordinate responder focus and `Esc` dismissal.
+
+## ADR-007: Drop Embedded Mini Editor Drawer & Git Mutation Actions
+- **Date:** 2026-12-19 · **Status:** Accepted
+- **Context:** The originally planned Phase 5 `MiniEditorDrawer` required bundling a separate Node/Vite/CodeMirror 6 web app inside a persistent `WKWebView`, adding build complexity, memory overhead, and JS-to-Swift responder friction—plus destructive Git mutation paths (`git checkout --`, `git add`, `trashItem`) inside the terminal host.
+- **Decision:** Drop the embedded `MiniEditorDrawer` and prune Git mutation methods from `WorkspaceWatcher`. Keep `⌘⇧U` as a lightweight, read-only Unstaged Changes launcher that opens files directly in the user's configured `external_editor` (with safe Finder-reveal fallback for apps, packages, and executables).
+- **Consequences:** Conch remains a pure native Swift 6 / `libghostty` terminal with a smaller attack surface, zero `WKWebView` memory footprint, strictly read-only `/usr/bin/git` probes, and no duplicate editor maintenance burden.

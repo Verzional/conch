@@ -1,5 +1,4 @@
 import AppKit
-import GhosttyTerminal
 import Sparkle
 import SwiftUI
 
@@ -65,7 +64,7 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         onWillTerminate?()
         ConchShellIntegration.cleanupStagedScrollbacks()
-        TerminalFileStaging.removeAllFiles()
+        ConchShellIntegration.cleanupTemporaryFileStaging()
     }
 
     private func enqueueOrForwardExternalFolders(_ urls: [URL]) {
@@ -91,7 +90,7 @@ struct ConchApp: App {
 
     init() {
         ProcessLimits.raiseFileDescriptorLimit()
-        TerminalFileStaging.removeAllFiles()
+        ConchShellIntegration.cleanupTemporaryFileStaging()
         ConchShellIntegration.cleanupStagedScrollbacks()
         _coordinator = State(initialValue: AppWindowCoordinator())
     }

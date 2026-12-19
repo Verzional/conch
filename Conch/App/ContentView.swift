@@ -48,7 +48,7 @@ struct ContentView: View {
             }
 
             if appState.isShortcutCardOpen {
-                ShortcutCardOverlay(appState: appState)
+                ShortcutCardOverlay(onDismiss: { appState.isShortcutCardOpen = false })
                     .transition(.opacity)
                     .zIndex(35)
             }

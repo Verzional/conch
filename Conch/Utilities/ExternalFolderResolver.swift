@@ -60,7 +60,10 @@ nonisolated enum ExternalFolderResolver {
 @MainActor
 enum FolderDropHandler {
     @discardableResult
-    static func handleDrop(providers: [NSItemProvider], into appState: AppState) -> Bool {
+    static func handleDrop(
+        providers: [NSItemProvider],
+        onFolders: @escaping ([URL]) -> Void
+    ) -> Bool {
         let matching = providers.filter {
             $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
         }
@@ -76,8 +79,8 @@ enum FolderDropHandler {
             }
 
             let folders = ExternalFolderResolver.filterDirectories(candidateURLs)
-            for folder in folders {
-                appState.addOrFocusWorkspace(at: folder)
+            if !folders.isEmpty {
+                onFolders(folders)
             }
         }
 

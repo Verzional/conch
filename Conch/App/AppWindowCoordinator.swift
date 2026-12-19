@@ -195,9 +195,6 @@ final class AppWindowCoordinator {
             onConfigChange: { [weak self] updated in
                 self?.updateConfig(updated)
             },
-            onExternalConfigReload: { [weak self] reloaded in
-                self?.applyReloadedConfig(reloaded)
-            },
             onExternalConfigReloadWithDiagnostics: { [weak self] loadResult in
                 self?.applyReloadedConfig(loadResult.config, warnings: loadResult.warnings)
             }
@@ -321,6 +318,7 @@ final class AppWindowCoordinator {
         if tab.isSplit {
             if tab.focusedPane.hasActiveProcess {
                 let targetWindow = window(for: appState)
+                guard targetWindow?.attachedSheet == nil else { return }
                 confirmCloseHandler(.pane(tabName: tab.name), targetWindow, {
                     appState.closeFocusedPane()
                 }, nil)
@@ -349,6 +347,7 @@ final class AppWindowCoordinator {
             return
         }
         let targetWindow = window(for: appState)
+        guard targetWindow?.attachedSheet == nil else { return }
         confirmCloseHandler(
             .tab(tabName: tab.name, activePaneCount: activeCount),
             targetWindow,
@@ -578,8 +577,10 @@ final class AppWindowCoordinator {
 
         let url = configURL
         let previous = configSaveTask
+        previous?.cancel()
         configSaveTask = Task.detached(priority: .utility) {
             await previous?.value
+            guard !Task.isCancelled else { return }
             try? sanitized.save(to: url)
         }
     }
@@ -698,6 +699,10 @@ struct WindowLifecycleObserver: NSViewRepresentable {
         nsView.syncWindowIfNeeded()
     }
 
+    static func dismantleNSView(_ nsView: ObserverView, coordinator: ()) {
+        nsView.clearObservers()
+    }
+
     @MainActor
     final class ObserverView: NSView {
         var windowID: UUID
@@ -789,7 +794,7 @@ struct WindowLifecycleObserver: NSViewRepresentable {
             notificationTokens = [becomeKeyToken, becomeMainToken, willCloseToken]
         }
 
-        private func clearObservers() {
+        func clearObservers() {
             closeDelegateProxy?.uninstall()
             closeDelegateProxy = nil
             let center = NotificationCenter.default
@@ -804,6 +809,8 @@ struct WindowLifecycleObserver: NSViewRepresentable {
 /// Forwarding `NSWindowDelegate` proxy that preserves SwiftUI's existing window delegate
 /// while intercepting `windowShouldClose(_:)` to guard active terminal processes.
 final class WindowCloseDelegateProxy: NSObject, NSWindowDelegate {
+    /// AppKit invokes `NSWindowDelegate` forwarding (`responds(to:)` / `forwardingTarget(for:)`)
+    /// strictly on the main thread, matching the `@MainActor` mutations in `install`/`uninstall`.
     nonisolated(unsafe) weak var originalDelegate: (any NSWindowDelegate)?
     private weak var attachedWindow: NSWindow?
     var onShouldClose: (@MainActor (NSWindow) -> Bool)?

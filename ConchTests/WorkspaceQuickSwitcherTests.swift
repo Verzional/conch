@@ -57,10 +57,11 @@ struct WorkspaceQuickSwitcherTests {
     }
 
     @Test func abbreviatesHomePath() {
-        #expect(WorkspaceMatcher.abbreviatedPath("/hm/me/code", homePath: "/hm/me") == "~/code")
-        #expect(WorkspaceMatcher.abbreviatedPath("/hm/me", homePath: "/hm/me/") == "~")
+        #expect(PathDisplayFormatter.abbreviatedPath("/hm/me/code", homePath: "/hm/me") == "~/code")
+        #expect(PathDisplayFormatter.abbreviatedPath("/hm/me", homePath: "/hm/me/") == "~")
         #expect(
-            WorkspaceMatcher.abbreviatedPath("/hm/meh/code", homePath: "/hm/me") == "/hm/meh/code")
-        #expect(WorkspaceMatcher.abbreviatedPath("/opt/x", homePath: "/hm/me") == "/opt/x")
+            PathDisplayFormatter.abbreviatedPath("/hm/meh/code", homePath: "/hm/me")
+                == "/hm/meh/code")
+        #expect(PathDisplayFormatter.abbreviatedPath("/opt/x", homePath: "/hm/me") == "/opt/x")
     }
 }

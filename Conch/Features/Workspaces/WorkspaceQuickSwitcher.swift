@@ -27,15 +27,6 @@ nonisolated enum WorkspaceMatcher {
         )
     }
 
-    static func abbreviatedPath(_ path: String, homePath: String) -> String {
-        var home = homePath
-        while home.count > 1, home.hasSuffix("/") { home.removeLast() }
-        guard !home.isEmpty, home != "/" else { return path }
-        if path == home { return "~" }
-        if path.hasPrefix(home + "/") { return "~" + path.dropFirst(home.count) }
-        return path
-    }
-
     private static func filterItems<Item>(
         _ items: [Item],
         name: (Item) -> String,
@@ -305,7 +296,7 @@ private struct SwitcherRow: View {
                     .lineLimit(1)
 
                 Text(
-                    WorkspaceMatcher.abbreviatedPath(path, homePath: homePath)
+                    PathDisplayFormatter.abbreviatedPath(path, homePath: homePath)
                 )
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(palette.textMuted)

@@ -1,5 +1,19 @@
 import Foundation
 
+/// Scope filter for `⌃R` reverse fuzzy command history search.
+nonisolated enum HistorySearchScope: String, Equatable, Sendable {
+    case all
+    case workspace
+}
+
+/// Ranked command history candidate returned by `CompletionEngine.searchHistory`.
+nonisolated struct HistorySearchResult: Identifiable, Equatable, Sendable {
+    var id: String { command }
+    let command: String
+    let isCurrentWorkspace: Bool
+    let score: Int
+}
+
 nonisolated enum CompletionKind: String, Codable, Equatable, Sendable {
     case command
     case subcommand

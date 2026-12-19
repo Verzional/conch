@@ -5,10 +5,7 @@ import Foundation
 import os
 
 nonisolated enum WorkspaceGitError: Error, Equatable, Sendable {
-    case unknownWorkspace(UUID)
     case invalidPath(String)
-    case commandFailed(exitCode: Int32, stderr: String)
-    case timedOut
 }
 
 /// Pure path filtering and path-traversal boundary checks for `WorkspaceWatcher`.
@@ -743,8 +740,8 @@ private nonisolated final class FSEventStreamHandle: @unchecked Sendable {
     }
 }
 
-/// Off-`@MainActor` actor managing one debounced `FSEvents` stream and coalesced background Git
-/// refreshes per workspace, plus real `git add` / `git checkout` / Trash actions.
+/// Off-`@MainActor` actor managing one debounced `FSEvents` stream and coalesced read-only
+/// background Git status/diff refreshes per workspace.
 actor WorkspaceWatcher {
     private struct WatchedEntry {
         let id: UUID
@@ -811,8 +808,8 @@ actor WorkspaceWatcher {
                 streamHandle: nil
             )
 
-            Task {
-                await self.refreshWorkspace(id: workspaceID, forcePublish: true)
+            Task { [weak self] in
+                await self?.refreshWorkspace(id: workspaceID, forcePublish: true)
             }
         }
     }
@@ -988,109 +985,6 @@ actor WorkspaceWatcher {
         }
     }
 
-    /// Stages a single repo-relative file via `git add -- <relativePath>` and refreshes status.
-    @discardableResult
-    func stageFile(
-        relativePath: String,
-        in workspaceID: UUID,
-        fallbackRootURL: URL? = nil
-    ) async throws -> WorkspaceGitSnapshot {
-        try await stageFiles(
-            relativePaths: [relativePath],
-            in: workspaceID,
-            fallbackRootURL: fallbackRootURL
-        )
-    }
-
-    /// Stages one or more repo-relative files in a single `git add -- <paths...>` call and
-    /// performs one coalesced status refresh.
-    @discardableResult
-    func stageFiles(
-        relativePaths: [String],
-        in workspaceID: UUID,
-        fallbackRootURL: URL? = nil
-    ) async throws -> WorkspaceGitSnapshot {
-        let rootURL = try resolveWorkspaceRoot(for: workspaceID, fallbackRootURL: fallbackRootURL)
-
-        var seen: Set<String> = []
-        var uniquePaths: [String] = []
-        uniquePaths.reserveCapacity(relativePaths.count)
-        for path in relativePaths {
-            _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: path, in: rootURL)
-            if seen.insert(path).inserted {
-                uniquePaths.append(path)
-            }
-        }
-
-        guard !uniquePaths.isEmpty else {
-            return await refreshWorkspace(
-                id: workspaceID,
-                fallbackRootURL: fallbackRootURL,
-                forcePublish: true
-            )
-        }
-
-        let result = await GitSubprocessRunner.run(
-            arguments: ["add", "--"] + uniquePaths,
-            in: rootURL
-        )
-        if result.timedOut {
-            throw WorkspaceGitError.timedOut
-        }
-        guard result.exitCode == 0 else {
-            throw WorkspaceGitError.commandFailed(
-                exitCode: result.exitCode,
-                stderr: result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-            )
-        }
-
-        return await refreshWorkspace(
-            id: workspaceID,
-            fallbackRootURL: fallbackRootURL,
-            forcePublish: true
-        )
-    }
-
-    /// Reverts a single repo-relative file: moves untracked files to Trash, or restores tracked
-    /// files via `git checkout -- <relativePath>`, then refreshes status.
-    @discardableResult
-    func revertFile(
-        relativePath: String,
-        status: WorkspaceGitFile.Status,
-        in workspaceID: UUID,
-        fallbackRootURL: URL? = nil
-    ) async throws -> WorkspaceGitSnapshot {
-        let rootURL = try resolveWorkspaceRoot(for: workspaceID, fallbackRootURL: fallbackRootURL)
-        let resolvedURL = try WorkspaceWatcherFilter.resolvedFileURL(
-            relativePath: relativePath,
-            in: rootURL
-        )
-
-        if status == .untracked {
-            try FileManager.default.trashItem(at: resolvedURL, resultingItemURL: nil)
-        } else {
-            let result = await GitSubprocessRunner.run(
-                arguments: ["checkout", "--", relativePath],
-                in: rootURL
-            )
-            if result.timedOut {
-                throw WorkspaceGitError.timedOut
-            }
-            guard result.exitCode == 0 else {
-                throw WorkspaceGitError.commandFailed(
-                    exitCode: result.exitCode,
-                    stderr: result.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
-                )
-            }
-        }
-
-        return await refreshWorkspace(
-            id: workspaceID,
-            fallbackRootURL: fallbackRootURL,
-            forcePublish: true
-        )
-    }
-
     /// Computes a complete `WorkspaceGitSnapshot` off `@MainActor` for `rootURL`.
     /// Transient subprocess failures are reported as `.nonGit` here; use `probeGitSnapshot` to
     /// distinguish a genuine non-Git folder from a failed / timed-out probe.
@@ -1221,15 +1115,5 @@ actor WorkspaceWatcher {
             }
         }
         handle.stop()
-    }
-
-    private func resolveWorkspaceRoot(for workspaceID: UUID, fallbackRootURL: URL?) throws -> URL {
-        if let entry = entries[workspaceID] {
-            return entry.rootURL
-        }
-        if let fallbackRootURL {
-            return fallbackRootURL.standardizedFileURL
-        }
-        throw WorkspaceGitError.unknownWorkspace(workspaceID)
     }
 }

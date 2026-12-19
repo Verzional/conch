@@ -247,7 +247,7 @@ struct WorkspaceWatcherTests {
         #expect(snapshot.unstagedFiles.isEmpty)
     }
 
-    @Test func watcherDetectsEditsStagesFilesRevertsTrackedAndTrashesUntracked() async throws {
+    @Test func watcherDetectsEditsAndUntrackedFiles() async throws {
         let repo = try makeTempDirectory(prefix: "conch-git-repo")
         defer { try? FileManager.default.removeItem(at: repo) }
 
@@ -298,66 +298,9 @@ struct WorkspaceWatcherTests {
         #expect(binEntry.status == .untracked)
         #expect(binEntry.isBinary)
         #expect(binEntry.linesAdded == 0)
-
-        // Path traversal is rejected by both stageFile and revertFile.
-        await #expect(throws: WorkspaceGitError.self) {
-            try await watcher.stageFile(
-                relativePath: "../escape.txt",
-                in: workspaceID,
-                fallbackRootURL: repo
-            )
-        }
-        await #expect(throws: WorkspaceGitError.self) {
-            try await watcher.revertFile(
-                relativePath: "../escape.txt",
-                status: .modified,
-                in: workspaceID,
-                fallbackRootURL: repo
-            )
-        }
-
-        // Revert tracked README.md restores original contents and removes it from unstagedFiles.
-        let afterRevertTracked = try await watcher.revertFile(
-            relativePath: "README.md",
-            status: .modified,
-            in: workspaceID,
-            fallbackRootURL: repo
-        )
-        #expect(try String(contentsOf: readmeURL, encoding: .utf8) == "line 1\nline 2\nline 3\n")
-        #expect(!afterRevertTracked.unstagedFiles.contains { $0.path == "README.md" })
-
-        // Revert untracked binary file moves it to Trash and clears it from unstagedFiles.
-        let afterTrashUntracked = try await watcher.revertFile(
-            relativePath: "blob.bin",
-            status: .untracked,
-            in: workspaceID,
-            fallbackRootURL: repo
-        )
-        #expect(!FileManager.default.fileExists(atPath: binURL.path))
-        #expect(!afterTrashUntracked.unstagedFiles.contains { $0.path == "blob.bin" })
-
-        // Edit README.md again and stage both README.md and untracked notes file.
-        try "line 1\nline 2\nline 3\nline 4\n".write(
-            to: readmeURL,
-            atomically: true,
-            encoding: .utf8
-        )
-        _ = try await watcher.stageFile(
-            relativePath: "README.md",
-            in: workspaceID,
-            fallbackRootURL: repo
-        )
-        let afterStageAll = try await watcher.stageFile(
-            relativePath: "notes with spaces.txt",
-            in: workspaceID,
-            fallbackRootURL: repo
-        )
-        #expect(afterStageAll.unstagedFiles.isEmpty)
-        #expect(afterStageAll.linesAdded == 0)
-        #expect(afterStageAll.linesRemoved == 0)
     }
 
-    @Test @MainActor func appStateAppliesGitSnapshotAndExecutesStageAndRevert() async throws {
+    @Test @MainActor func appStateAppliesGitSnapshot() async throws {
         let root = try makeTempDirectory(prefix: "conch-appstate-git")
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -393,20 +336,6 @@ struct WorkspaceWatcherTests {
         #expect(workspace.linesRemoved == 0)
         #expect(workspace.unstagedFileCount == 1)
         #expect(workspace.unstagedFiles.map(\.path) == ["hello.swift"])
-
-        await appState.stageFile(path: "hello.swift", in: workspace)
-        #expect(workspace.unstagedFileCount == 0)
-        #expect(workspace.unstagedFiles.isEmpty)
-        #expect(workspace.linesAdded == 0)
-
-        try "let a = 999\n".write(to: fileURL, atomically: true, encoding: .utf8)
-        await appState.refreshGitStatus(for: workspace)
-        let modified = try #require(workspace.unstagedFiles.first)
-        await appState.revertFile(modified, in: workspace)
-
-        #expect(workspace.unstagedFileCount == 0)
-        #expect(workspace.unstagedFiles.isEmpty)
-        #expect(try String(contentsOf: fileURL, encoding: .utf8) == "let a = 1\nlet b = 2\n")
     }
 
     // MARK: - Unstaged Popover Display & AppState Transitions
@@ -586,8 +515,8 @@ struct WorkspaceWatcherTests {
         appState.stopWatchingWorkspaces()
     }
 
-    @Test func batchStageFilesStagesAllInOneCallAndRejectsTraversalAtomically() async throws {
-        let repo = try makeTempDirectory(prefix: "conch-batch-stage")
+    @Test func stopAllSyncTearsDownActiveFSEventStreamImmediately() async throws {
+        let repo = try makeTempDirectory(prefix: "conch-stop-sync")
         defer { try? FileManager.default.removeItem(at: repo) }
 
         try runGit(["init", "-b", "main"], in: repo)
@@ -596,35 +525,11 @@ struct WorkspaceWatcherTests {
         try runGit(["add", "a.txt"], in: repo)
         try runGit(["commit", "-m", "initial"], in: repo)
 
-        // Create two unstaged changes: one modified tracked file + one untracked file.
-        try "v2\n".write(to: tracked, atomically: true, encoding: .utf8)
-        try "new\n".write(
-            to: repo.appendingPathComponent("b.txt"), atomically: true, encoding: .utf8)
-
         let workspaceID = UUID()
         let watcher = WorkspaceWatcher()
         await watcher.syncWorkspaces([(id: workspaceID, rootURL: repo)])
-        let initial = await watcher.refreshWorkspace(id: workspaceID, forcePublish: true)
-        #expect(initial.unstagedFiles.map(\.path) == ["a.txt", "b.txt"])
+        _ = await watcher.refreshWorkspace(id: workspaceID, forcePublish: true)
 
-        // A batch containing a traversal path must fail validation BEFORE staging any sibling file.
-        await #expect(throws: WorkspaceGitError.self) {
-            _ = try await watcher.stageFiles(
-                relativePaths: ["a.txt", "../outside.txt"],
-                in: workspaceID
-            )
-        }
-        let stillUnstaged = await watcher.refreshWorkspace(id: workspaceID, forcePublish: true)
-        #expect(stillUnstaged.unstagedFiles.map(\.path) == ["a.txt", "b.txt"])
-
-        // Staging both valid paths succeeds in one call and clears unstagedFiles.
-        let staged = try await watcher.stageFiles(
-            relativePaths: ["a.txt", "b.txt", "a.txt"],
-            in: workspaceID
-        )
-        #expect(staged.unstagedFiles.isEmpty)
-
-        // Synchronous stop tears down the active FSEventStream immediately.
         #expect(await watcher.hasActiveStream(for: workspaceID))
         watcher.stopAllSync()
         #expect(!(await watcher.hasActiveStream(for: workspaceID)))
@@ -640,21 +545,21 @@ struct WorkspaceWatcherTests {
         try runGit(["add", "notes.txt"], in: repo)
         try runGit(["commit", "-m", "initial"], in: repo)
 
-        try "line 1\nline 2\n".write(to: file, atomically: true, encoding: .utf8)
-
         let workspaceID = UUID()
         let watcher = WorkspaceWatcher()
         await watcher.syncWorkspaces([(id: workspaceID, rootURL: repo)])
         let baseline = await watcher.refreshWorkspace(id: workspaceID, forcePublish: true)
-        #expect(baseline.unstagedFiles.map(\.path) == ["notes.txt"])
+        #expect(baseline.unstagedFiles.isEmpty)
 
-        // Kick off a background refresh and concurrently stage the file; the stageFile call
-        // (and any waiter queued behind the in-flight refresh) must observe the post-stage state.
-        async let overlappingRefresh = watcher.refreshWorkspace(id: workspaceID)
-        let afterStage = try await watcher.stageFile(relativePath: "notes.txt", in: workspaceID)
-        _ = await overlappingRefresh
+        // Kick off an initial refresh, mutate disk while it is in flight, and queue a concurrent
+        // follow-up refresh; the waiter must observe the post-edit state rather than a stale snapshot.
+        async let firstRefresh = watcher.refreshWorkspace(id: workspaceID)
+        try "line 1\nline 2\nline 3\n".write(to: file, atomically: true, encoding: .utf8)
+        let secondRefresh = await watcher.refreshWorkspace(id: workspaceID, forcePublish: true)
+        _ = await firstRefresh
 
-        #expect(afterStage.unstagedFiles.isEmpty)
+        #expect(secondRefresh.unstagedFiles.map(\.path) == ["notes.txt"])
+        #expect(secondRefresh.linesAdded == 2)
         watcher.stopAllSync()
     }
 }

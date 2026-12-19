@@ -56,7 +56,7 @@ struct ShortcutKeycap: View {
 
 @MainActor
 struct ShortcutCardOverlay: View {
-    let appState: AppState
+    let onDismiss: () -> Void
 
     @FocusState private var isCardFocused: Bool
     @Environment(\.conchPalette) private var palette
@@ -203,7 +203,7 @@ struct ShortcutCardOverlay: View {
     }
 
     private func dismiss() {
-        appState.isShortcutCardOpen = false
+        onDismiss()
     }
 }
 

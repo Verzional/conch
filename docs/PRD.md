@@ -68,7 +68,7 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
   - Monochrome tab icons (`sparkles` for Agent, `server.rack` for Server, `terminal` for Shell); tint muted rose **only** on error.
 - **Far Right Diff Pill:**
   - Single minimal `± N` pill showing **unstaged file count ONLY** (no duplicate `+N -M` line counts; hidden when count is `0`).
-  - Clicking opens a compact read-only _Unstaged Changes_ launcher popover (`⌘⇧U`) listing modified files with per-file `+N -M` stats; clicking a file opens `config.externalEditor` (ready to swap to the Mini Editor Drawer in Phase 5).
+  - Clicking opens a compact read-only _Unstaged Changes_ launcher popover (`⌘⇧U`) listing modified files with per-file `+N -M` stats; clicking a file opens it in `config.externalEditor`.
 
 ---
 
@@ -85,24 +85,18 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
 - URLs and file paths remain **plain, un-underlined text** by default to keep terminal output calm.
 - Holding `⌘` and hovering reveals underlines and pointer affordances:
   - `http(s)://...` URLs → open in default browser (`NSWorkspace.shared.open`).
-  - Relative or absolute file paths with optional line/column (`src/app/page.tsx:42:10`) → resolved against the tab's live working directory (OSC 7) and opened directly in the **Mini Editor Drawer** at that line.
+  - Relative or absolute file paths with optional line/column (`src/app/page.tsx:42:10`) → resolved against the tab's live working directory (OSC 7) and opened directly in `config.externalEditor` at that line (with safe Finder-reveal fallback for apps, packages, and executables).
 
 ### 4.3 Block Copy (OSC 133)
 
 - Uses Ghostty's bundled shell integration (`OSC 133 A/B/C/D`) to track exact prompt, command, and output boundaries.
 - `⌘⇧C` copies the command & output of the latest (or selected) command block directly to `NSPasteboard`, supplemented by a subtle hover pill (`Copy Command` / `Copy Output` / `Copy Command & Output`).
 
-### 4.4 Mini Editor Drawer with AI Diffs (CodeMirror 6)
+### 4.4 Read-Only Git Status & Unstaged Changes Launcher (`⌘⇧U`)
 
-- **Zero Terminal Reflow:** Slides over the right ~55% of the terminal as a floating `ZStack` overlay (with a subtle left shadow and `Esc` to close). Opening or closing the drawer **never** triggers a PTY `SIGWINCH` resize.
-- **Tech:** Clean, self-contained Vite + TypeScript + **CodeMirror 6** (`@codemirror/merge` unified diff view) bundle hosted inside a persistent `WKWebView`.
-- **Git-Driven AI Diffs:** Decoupled from any specific CLI agent. `WorkspaceWatcher` (`FSEvents` + background `git status --porcelain` / `git diff --numstat`) detects edits made by Antigravity CLI or any tool on disk and updates the sidebar line deltas and `± N` pill automatically.
-- **Drawer Controls:**
-  - Header: File path, `+N -M` stats, `Diff | Edit` mode toggle, line-wrap toggle, and changed-file sub-tabs.
-  - Footer (real Git/disk semantics):
-    - **Revert:** Discards working-tree changes (`git checkout -- <file>`).
-    - **Stage:** Stages file into Git index (`git add <file>`) and removes it from the unstaged review queue.
-    - **Save `⌘S`:** Disabled/dimmed unless the user has made manual unsaved edits in `Edit` mode.
+- **Zero Terminal Reflow:** `UnstagedChangesPopover` (`⌘⇧U`) mounts as a floating `ZStack` popover without resizing the terminal surface or firing a PTY `SIGWINCH`.
+- **Git-Driven Diffs (Read-Only):** Decoupled from any specific CLI agent. `WorkspaceWatcher` (`FSEvents` + hardened read-only `/usr/bin/git status --porcelain` / `git diff --numstat`) detects disk edits made by any tool and updates sidebar line deltas and the `± N` pill automatically.
+- **External Editor Launch:** Clicking any modified file launches it in `config.externalEditor`. Conch intentionally performs zero destructive Git mutation commands (`git checkout --`, `git add`, etc.)—see `ADR-007` in `docs/DECISIONS.md`.
 
 ### 4.5 Warp-Style Native Bottom Input Bar, Autocomplete & `⌃R` History Search
 
@@ -167,8 +161,7 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
 | `⌘⇧U`         | Toggle Unstaged Changes popover                    |
 | `⌘⇧C`         | Copy last command & output (OSC 133)               |
 | `⌘,`          | Open minimal Settings sheet                        |
-| `⌘S`          | Save manual edits in Mini Editor Drawer            |
-| `Esc`         | Dismiss autocomplete popover or Mini Editor Drawer |
+| `Esc`         | Dismiss active overlay / popover                   |
 
 ---
 
@@ -180,4 +173,3 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
   - **Input, Shells & Autocomplete:** Optional docked multi-line input bar with live Classic toggle and 150ms PTY/TUI handoff, zero-config `zsh` / `bash` / `fish` integration + fallback, multi-shell history parsing, 10 bundled autocomplete specs (`git`, `pnpm`, `npm`, `bun`, `yarn`, `go`, `cargo`, `docker`, `gh`, `antigravity`), and `⌃R` reverse fuzzy history search.
   - **Splits, Persistence & Multi-Window:** Recursive `TerminalPane` / `TerminalSplitNode` split panes (`⌘D` / `⌘⇧D`, `⌘[` / `⌘]`, `⌘⌥←↑↓→`), `SQLiteSessionStore` v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`), global `config.toml` with neutral first-run auto-detection and `conch spawn [preset]` / `Tabs → Spawn Preset`, `option_as_alt`, and `⌘N` / `⌘⇧W` multi-window (`AppWindowCoordinator`).
   - **macOS Integration & Safety:** Dock drop, Finder **Open With / Services → Open in Conch**, zero-workspace empty launcher with recent workspaces, `NotificationCoordinator` background alerts, `ActiveProcessGuard` close/quit guards, `ConfigWarningBanner` line-accurate diagnostics, `Help → Copy Diagnostics`, `⌘/` `ShortcutCardOverlay`, and Sparkle 2 auto-updates.
-- **Post-v1.0.0 (Next — Phase 5):** Vite + CodeMirror 6 `mini-editor/` bundle inside floating `WKWebView` `DiffDrawer`.

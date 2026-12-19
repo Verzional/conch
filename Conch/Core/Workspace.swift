@@ -165,19 +165,4 @@ final class Workspace: Identifiable {
             unstagedFiles = snapshot.unstagedFiles
         }
     }
-
-    @discardableResult
-    func moveActiveTab(offset: Int) -> Bool {
-        guard offset != 0,
-            let activeID = activeTab?.id,
-            let currentIndex = tabs.firstIndex(where: { $0.id == activeID })
-        else {
-            return false
-        }
-        let targetIndex = currentIndex + offset
-        guard tabs.indices.contains(targetIndex) else { return false }
-        let tab = tabs.remove(at: currentIndex)
-        tabs.insert(tab, at: targetIndex)
-        return true
-    }
 }

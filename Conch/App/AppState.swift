@@ -66,7 +66,6 @@ final class AppState {
         }
     }
     var isSidebarVisible: Bool = true
-    var isDiffDrawerOpen: Bool = false
     var isUnstagedPopoverOpen: Bool = false {
         didSet {
             if isUnstagedPopoverOpen {
@@ -117,12 +116,12 @@ final class AppState {
     /// Shared live docked-mode file; `nil` when an `AppWindowCoordinator` owns it (or in tests).
     @ObservationIgnored private let dockedModeFileURL: URL?
     @ObservationIgnored private let onConfigChange: ((ConchConfig) -> Void)?
-    @ObservationIgnored private let onExternalConfigReload: ((ConchConfig) -> Void)?
     @ObservationIgnored private let onExternalConfigReloadWithDiagnostics:
         ((ConchConfigLoadResult) -> Void)?
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
     @ObservationIgnored private var sessionSaveTask: Task<Void, Never>?
     @ObservationIgnored private var watcherSyncTask: Task<Void, Never>?
+    @ObservationIgnored private var watcherRefreshTask: Task<Void, Never>?
     @ObservationIgnored private var isRestoringSession = false
 
     var activeWorkspace: Workspace? {
@@ -157,7 +156,6 @@ final class AppState {
         initialConfig: ConchConfig? = nil,
         initialWorkspaceURL: URL? = nil,
         onConfigChange: ((ConchConfig) -> Void)? = nil,
-        onExternalConfigReload: ((ConchConfig) -> Void)? = nil,
         onExternalConfigReloadWithDiagnostics: ((ConchConfigLoadResult) -> Void)? = nil
     ) {
         self.userDefaults = userDefaults
@@ -172,7 +170,6 @@ final class AppState {
         self.config = resolvedConfig
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.onConfigChange = onConfigChange
-        self.onExternalConfigReload = onExternalConfigReload
         self.onExternalConfigReloadWithDiagnostics = onExternalConfigReloadWithDiagnostics
 
         let storedRecentPaths = userDefaults.stringArray(forKey: Self.recentWorkspacePathsKey) ?? []
@@ -295,23 +292,6 @@ final class AppState {
         schedulePersistSession()
     }
 
-    func moveWorkspaces(fromOffsets source: IndexSet, toOffset destination: Int) {
-        let validSource = source.filter { workspaces.indices.contains($0) }
-        guard !validSource.isEmpty else { return }
-        let beforeIDs = workspaces.map(\.id)
-        let moving = validSource.map { workspaces[$0] }
-        let removedBeforeDestination = validSource.filter { $0 < destination }.count
-        for index in validSource.reversed() {
-            workspaces.remove(at: index)
-        }
-        let clampedInsertIndex = max(
-            0, min(destination - removedBeforeDestination, workspaces.count))
-        workspaces.insert(contentsOf: moving, at: clampedInsertIndex)
-        if workspaces.map(\.id) != beforeIDs {
-            schedulePersistSession()
-        }
-    }
-
     func applySharedConfig(_ sanitized: ConchConfig) {
         guard sanitized != config else { return }
         Self.syncDockedMode(sanitized, url: dockedModeFileURL)
@@ -341,8 +321,10 @@ final class AppState {
 
         let url = configURL
         let previous = configSaveTask
+        previous?.cancel()
         configSaveTask = Task.detached(priority: .utility) {
             await previous?.value
+            guard !Task.isCancelled else { return }
             try? sanitized.save(to: url)
         }
     }
@@ -489,11 +471,7 @@ final class AppState {
         if let onExternalConfigReloadWithDiagnostics {
             onExternalConfigReloadWithDiagnostics(loadResult)
         } else if loadResult.config != config {
-            if let onExternalConfigReload {
-                onExternalConfigReload(loadResult.config)
-            } else {
-                applySharedConfig(loadResult.config)
-            }
+            applySharedConfig(loadResult.config)
         }
     }
 
@@ -528,6 +506,10 @@ final class AppState {
         if let replacingTabID,
             let replaceIndex = workspace.tabs.firstIndex(where: { $0.id == replacingTabID })
         {
+            for pane in workspace.tabs[replaceIndex].allPanes {
+                pane.captureScrollbackForPersistence = nil
+                pane.needsConfirmClose = nil
+            }
             workspace.tabs.replaceSubrange(replaceIndex...replaceIndex, with: spawned)
         } else {
             workspace.tabs.append(contentsOf: spawned)
@@ -616,13 +598,6 @@ final class AppState {
         persist: Bool = true
     ) {
         if workspace.moveTab(fromID: sourceID, toID: destinationID), persist {
-            schedulePersistSession()
-        }
-    }
-
-    func moveActiveTabInActiveWorkspace(offset: Int) {
-        guard let workspace = activeWorkspace else { return }
-        if workspace.moveActiveTab(offset: offset) {
             schedulePersistSession()
         }
     }
@@ -789,32 +764,6 @@ final class AppState {
         )
     }
 
-    func stageFile(path: String, in workspace: Workspace) async {
-        await stageFiles([path], in: workspace)
-    }
-
-    func stageFiles(_ paths: [String], in workspace: Workspace) async {
-        guard !paths.isEmpty else { return }
-        if let snapshot = try? await workspaceWatcher.stageFiles(
-            relativePaths: paths,
-            in: workspace.id,
-            fallbackRootURL: workspace.rootURL
-        ) {
-            workspace.applyGitSnapshot(snapshot)
-        }
-    }
-
-    func revertFile(_ file: WorkspaceGitFile, in workspace: Workspace) async {
-        if let snapshot = try? await workspaceWatcher.revertFile(
-            relativePath: file.path,
-            status: file.status,
-            in: workspace.id,
-            fallbackRootURL: workspace.rootURL
-        ) {
-            workspace.applyGitSnapshot(snapshot)
-        }
-    }
-
     func refreshGitStatus(for workspace: Workspace) async {
         let snapshot = await workspaceWatcher.refreshWorkspace(
             id: workspace.id,
@@ -827,6 +776,8 @@ final class AppState {
     func stopWatchingWorkspaces() {
         watcherSyncTask?.cancel()
         watcherSyncTask = nil
+        watcherRefreshTask?.cancel()
+        watcherRefreshTask = nil
         workspaceWatcher.stopAllSync()
     }
 
@@ -874,9 +825,11 @@ final class AppState {
         let watcher = workspaceWatcher
         let pendingSync = watcherSyncTask
         let descriptors = targets.map { (id: $0.id, rootURL: $0.rootURL) }
-        Task.detached(priority: .utility) {
+        watcherRefreshTask?.cancel()
+        watcherRefreshTask = Task.detached(priority: .utility) {
             await pendingSync?.value
             for item in descriptors {
+                guard !Task.isCancelled else { return }
                 await watcher.refreshWorkspace(id: item.id, fallbackRootURL: item.rootURL)
             }
         }
@@ -893,6 +846,7 @@ final class AppState {
         let previous = watcherSyncTask
         watcherSyncTask = Task.detached(priority: .utility) { [weak self] in
             await previous?.value
+            guard !Task.isCancelled else { return }
             await watcher.setSnapshotHandler { [weak self] workspaceID, snapshot in
                 Task { @MainActor [weak self] in
                     self?.applyGitSnapshot(snapshot, to: workspaceID)
@@ -908,6 +862,7 @@ final class AppState {
         let previous = watcherSyncTask
         watcherSyncTask = Task.detached(priority: .utility) {
             await previous?.value
+            guard !Task.isCancelled else { return }
             await watcher.syncWorkspaces(targets)
         }
     }
@@ -1038,6 +993,7 @@ final class AppState {
         let snapshot = makeSessionSnapshot()
         let store = sessionStore
         let previous = sessionSaveTask
+        previous?.cancel()
         sessionSaveTask = Task.detached(priority: .userInitiated) {
             await previous?.value
             guard !Task.isCancelled else { return }

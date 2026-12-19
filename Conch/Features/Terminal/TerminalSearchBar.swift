@@ -245,7 +245,7 @@ private struct TerminalSearchTextField: NSViewRepresentable {
         field.cell?.wraps = false
         field.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
         field.delegate = context.coordinator
-        applyAppearance(to: field)
+        applyAppearance(to: field, coordinator: context.coordinator)
         field.stringValue = text
         context.coordinator.lastFocusRequestID = focusRequestID
         scheduleFocusAndSelect(field)
@@ -254,7 +254,7 @@ private struct TerminalSearchTextField: NSViewRepresentable {
 
     func updateNSView(_ field: NSTextField, context: Context) {
         context.coordinator.parent = self
-        applyAppearance(to: field)
+        applyAppearance(to: field, coordinator: context.coordinator)
 
         if field.stringValue != text {
             field.stringValue = text
@@ -266,21 +266,28 @@ private struct TerminalSearchTextField: NSViewRepresentable {
         }
     }
 
-    private func applyAppearance(to field: NSTextField) {
-        if field.textColor != textColor {
+    private func applyAppearance(to field: NSTextField, coordinator: Coordinator) {
+        if coordinator.lastTextColor != textColor {
+            coordinator.lastTextColor = textColor
             field.textColor = textColor
             if let editor = field.currentEditor() as? NSTextView {
                 editor.insertionPointColor = textColor
             }
         }
-        let attributes: [NSAttributedString.Key: Any] = [
-            .foregroundColor: placeholderColor,
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-        ]
-        field.placeholderAttributedString = NSAttributedString(
-            string: placeholder,
-            attributes: attributes
-        )
+        if coordinator.lastPlaceholderColor != placeholderColor
+            || coordinator.lastPlaceholder != placeholder
+        {
+            coordinator.lastPlaceholderColor = placeholderColor
+            coordinator.lastPlaceholder = placeholder
+            let attributes: [NSAttributedString.Key: Any] = [
+                .foregroundColor: placeholderColor,
+                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+            ]
+            field.placeholderAttributedString = NSAttributedString(
+                string: placeholder,
+                attributes: attributes
+            )
+        }
     }
 
     private func scheduleFocusAndSelect(_ field: NSTextField) {
@@ -327,6 +334,9 @@ private struct TerminalSearchTextField: NSViewRepresentable {
     final class Coordinator: NSObject, NSTextFieldDelegate {
         var parent: TerminalSearchTextField
         var lastFocusRequestID: UUID?
+        var lastTextColor: NSColor?
+        var lastPlaceholderColor: NSColor?
+        var lastPlaceholder: String?
 
         init(parent: TerminalSearchTextField) {
             self.parent = parent

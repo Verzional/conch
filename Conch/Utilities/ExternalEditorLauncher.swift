@@ -18,7 +18,7 @@ nonisolated struct FileLocation: Equatable, Sendable {
     }
 }
 
-/// Launches resolved local files in the user's configured external editor (fallback until Phase 5's MiniEditorDrawer).
+/// Launches resolved local files in the user's configured external editor (or safely via macOS fallback).
 nonisolated enum ExternalEditorLauncher {
     private static let headlessTerminalEditors: Set<String> = [
         "nvim", "vim", "vi", "nano", "emacs",

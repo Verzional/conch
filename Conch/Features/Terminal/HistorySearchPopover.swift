@@ -1,20 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Scope filter for `⌃R` reverse fuzzy command history search.
-nonisolated enum HistorySearchScope: String, Equatable, Sendable {
-    case all
-    case workspace
-}
-
-/// Ranked command history candidate returned by `CompletionEngine.searchHistory`.
-nonisolated struct HistorySearchResult: Identifiable, Equatable, Sendable {
-    var id: String { command }
-    let command: String
-    let isCurrentWorkspace: Bool
-    let score: Int
-}
-
 /// Pure state machine for the `⌃R` reverse fuzzy history search popover.
 nonisolated struct HistorySearchState: Equatable, Sendable {
     private(set) var isOpen: Bool = false

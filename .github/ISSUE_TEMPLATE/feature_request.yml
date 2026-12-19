@@ -1,0 +1,28 @@
+name: Feature Request
+description: Propose a new feature or workflow improvement for Conch.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Workflow
+      description: What problem or developer workflow are you trying to improve?
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Behavior
+      description: Describe the behavior, shortcut, or config option you have in mind.
+    validations:
+      required: true
+
+  - type: textarea
+    id: design_alignment
+    attributes:
+      label: Alignment with Calm Monochrome / Minimal Chrome
+      description: How does this fit Conch's Calm Monochrome, zero-chrome-bloat design philosophy (see DESIGN.md)?
+    validations:
+      required: true

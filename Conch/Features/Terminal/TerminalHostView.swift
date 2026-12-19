@@ -13,7 +13,6 @@ struct TerminalHostView: View {
     private var isOverlayActive: Bool {
         appState.isQuickSwitcherOpen
             || appState.isUnstagedPopoverOpen
-            || appState.isDiffDrawerOpen
             || appState.isTerminalSearchOpen
             || appState.isShortcutCardOpen
     }
@@ -53,7 +52,11 @@ struct TerminalHostView: View {
                         onOpenRecentWorkspace: { url in appState.addOrFocusWorkspace(at: url) }
                     )
                     .onDrop(of: [.fileURL], isTargeted: $isCanvasDropTargeted) { providers in
-                        FolderDropHandler.handleDrop(providers: providers, into: appState)
+                        FolderDropHandler.handleDrop(providers: providers) { folders in
+                            for folder in folders {
+                                appState.addOrFocusWorkspace(at: folder)
+                            }
+                        }
                     }
                 }
             }
@@ -203,7 +206,7 @@ private struct EmptyTerminalCanvasView: View {
                             ForEach(recentItems, id: \.1.path) { index, url in
                                 RecentWorkspaceRow(
                                     name: url.lastPathComponent,
-                                    parentPath: WorkspaceMatcher.abbreviatedPath(
+                                    parentPath: PathDisplayFormatter.abbreviatedPath(
                                         url.deletingLastPathComponent().path,
                                         homePath: homePath
                                     ),

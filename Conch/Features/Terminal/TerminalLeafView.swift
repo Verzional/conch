@@ -36,6 +36,7 @@ struct TerminalLeafView: View {
     @State private var inputDraft = ""
     @State private var commandHistory = CommandHistoryRing()
     @State private var hasLoadedTabHistory = false
+    @State private var seedHistoryTask: Task<Void, Never>?
     @State private var executionVisibility: CommandExecutionVisibilityState
     @State private var hasReconciledInitialCommand = false
     @State private var hideBarGraceTask: Task<Void, Never>?
@@ -481,6 +482,7 @@ struct TerminalLeafView: View {
             inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
             pane.captureScrollbackForPersistence = nil
             pane.needsConfirmClose = nil
+            interactionController.cancelPendingHoverCapture()
             clearBlockHoverTask?.cancel()
             hideBarGraceTask?.cancel()
             bootRevealTask?.cancel()
@@ -489,6 +491,8 @@ struct TerminalLeafView: View {
             historySearchTask?.cancel()
             historySearchTask = nil
             historySearchState.close()
+            seedHistoryTask?.cancel()
+            seedHistoryTask = nil
             scrollbackSaveTask?.cancel()
             if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
                 teardownSearchSession()
@@ -1177,8 +1181,10 @@ struct TerminalLeafView: View {
         let store = sessionStore
         let tabID = tab.id
         let wsID = workspaceID
-        Task {
+        seedHistoryTask?.cancel()
+        seedHistoryTask = Task {
             var persisted = await store.tabHistory(tabID: tabID, limit: commandHistory.capacity)
+            guard !Task.isCancelled else { return }
             if persisted.isEmpty {
                 // New tabs (`⌘T`) and `conch spawn` tabs inherit the workspace's recent commands.
                 persisted = await store.workspaceHistory(
@@ -1186,7 +1192,7 @@ struct TerminalLeafView: View {
                     limit: commandHistory.capacity
                 )
             }
-            guard !persisted.isEmpty else { return }
+            guard !Task.isCancelled, !persisted.isEmpty else { return }
             let existing = commandHistory.entries
             var merged = CommandHistoryRing(capacity: commandHistory.capacity)
             for entry in persisted {

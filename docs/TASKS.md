@@ -10,13 +10,13 @@
 | Phase       | Focus                                             | Status | Tasks | Exit Gate                                                               |
 | :---------- | :------------------------------------------------ | :----- | :---: | :---------------------------------------------------------------------- |
 | **Phase 0** | Foundation, Live PTY, Sidebar & VSA Baseline      | `DONE` | 5 / 5 | Live zsh PTY, persistent workspaces, animated sidebar & VSA green       |
-| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config             | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`, global config, & `⌘,` Settings work           |
+| **Phase 1** | Shrinking Tab Bar, Shortcuts & Config             | `DONE` | 6 / 6 | `⌘T`/`⌘W`/`⌘1–9`/`⌃⇧1–9`, global config, & `⌘,` Settings work           |
 | **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy          | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work               |
 | **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete        | `DONE` | 4 / 4 | Native multi-line bottom input bar + autocomplete auto-suppress on TUIs |
 | **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX       | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
 | **Phase 4** | Git Workspace Watcher & Unstaged Popover          | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧U`) popover update cleanly      |
 | **v1.0.0**  | Productization (Splits, Multi-Shell, Light, Safety) | `DONE` | 5 / 5 | All shipped Phases 0–4 + Productization Phases 1–2 in `v1.0.0` baseline |
-| **Phase 5** | Post-v1.0.0: Mini Editor Drawer (CodeMirror 6)    | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow             |
+| **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
 
@@ -58,18 +58,18 @@ Goal: Complete the daily-driver multi-tab workspace shell with content-hugging s
   - Replace the top header placeholder with `TabBarView(appState: appState, isFullScreen: isFullScreen)`.
 
 - [x] **P1-03 — Core Keyboard Shortcuts (`Conch/App/ConchApp.swift`)**
-  - Bind `⌘T` (New Tab), `⌘W` (Close active tab without closing window), `⌘1`–`⌘9` (Select tab in active workspace), and `⌘⌥1`–`⌘⌥9` (Select workspace 1–9).
+  - Bind `⌘T` (New Tab), `⌘W` (Close active tab without closing window), `⌘1`–`⌘9` (Select tab in active workspace), and `⌃⇧1`–`⌃⇧9` (Select workspace 1–9).
 
 - [x] **P1-04 — Workspace Quick Switcher (`⌘K`)**
   - Add minimal floating `⌘K` overlay to filter and jump between open workspaces without leaving the keyboard.
 
 - [x] **P1-05 — Global Config & `.conch.toml` Recipes (`Conch/Core/ConchConfig.swift`)**
-  - Parse optional `~/.config/conch/config.toml` (font family/size, theme preset, default shell, external editor) and match Ghostty surface background to `#111216` by default.
+  - Parse optional `~/.config/conch/config.toml` (font family/size, theme preset, default shell, external editor) and match Ghostty surface background to `conch-abyss` (`#161520`) by default.
   - Parse optional repo-root `.conch.toml` (`[[tabs]] name, kind, cmd`) to auto-spawn project tabs when adding/restoring a workspace.
 
 - [x] **P1-06 — Minimal Settings Sheet (`Conch/Features/Settings/SettingsView.swift`)**
   - Bind `⌘,` via SwiftUI `Settings` scene / macOS menu bar (zero Settings button in sidebar) for font, theme preset, default shell, and external editor.
-  - **Verify:** `⌘B` green, `⌘T`/`⌘W`/`⌘1–9`/`⌘⌥1–9`/`⌘,` all work, and `.conch.toml` spawns `Agent`, `Server`, `Shell` cleanly.
+  - **Verify:** `⌘B` green, `⌘T`/`⌘W`/`⌘1–9`/`⌃⇧1–9`/`⌘,` all work, and `.conch.toml` spawns `Agent`, `Server`, `Shell` cleanly.
 
 ---
 
@@ -141,10 +141,10 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Publish `gitBranch`, `linesAdded`, `linesRemoved`, and unstaged file list back to `Workspace` on `@MainActor` (keep `gitBranch = nil` for non-Git directories so Line 2 stays omitted).
 
 - [x] **P4-03 — Real Git Actions (`WorkspaceWatcher.swift`)**
-  - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
+  - Originally implemented `revertFile(path:)` and `stageFile(path:)`. **Pruned in Phase 4B**—Conch now keeps `WorkspaceWatcher` strictly read-only (`ADR-007`).
 
 - [x] **P4-04 — Unstaged Changes Popover (`⌘⇧U`) (`Conch/Features/Workspaces/UnstagedChangesPopover.swift`, `Conch/Features/Tabs/TabBarView.swift`)**
-  - Wire clicking the `± N` pill (or pressing `⌘⇧U`) to open a compact read-only _Unstaged Changes_ launcher popover listing modified files with per-file `+N -M` stats and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5; underlying `WorkspaceWatcher` Stage/Revert methods remain reserved for Phase 5).
+  - Wire clicking the `± N` pill (or pressing `⌘⇧U`) to open a compact read-only _Unstaged Changes_ launcher popover listing modified files with per-file `+N -M` stats and click-to-open in `config.externalEditor`. Staging/revert methods were pruned in Phase 4B (read-only launcher only).
   - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
 
 ---
@@ -164,23 +164,6 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
 
 ---
 
-## Post-v1.0.0 — Phase 5: Mini Editor Drawer (Vite + CodeMirror 6) (`TODO`)
+## Phase 5: Mini Editor Drawer (Vite + CodeMirror 6) (`DROPPED`)
 
-Goal: Ship the floating, zero-reflow CodeMirror 6 diff & edit drawer powered by a clean standalone Vite + TypeScript bundle inside a persistent `WKWebView`.
-
-- [ ] **P5-01 — Clean `mini-editor/` Bundle (`mini-editor/`)**
-  - Scaffold Vite + TypeScript + CodeMirror 6 (`@codemirror/merge` unified diff view) outside the Xcode source tree.
-  - Match Conch `#111216` dark theme, add `Diff | Edit` mode toggle, line-wrap toggle, and changed-file sub-tabs.
-
-- [ ] **P5-02 — Typed WebView Bridge (`Conch/Features/DiffDrawer/EditorWebBridge.swift`)**
-  - Implement `WKScriptMessageHandler` bridging `openDiff(path, original, modified, line)` (Swift -> JS) and `saveFile(path, content)`, `revertFile(path)`, `stageFile(path)` (JS -> Swift).
-
-- [ ] **P5-03 — Floating `MiniEditorDrawer` (`Conch/Features/DiffDrawer/MiniEditorDrawer.swift`)**
-  - Mount inside a right-side `ZStack` overlay (~55% width, subtle left shadow, `Esc` to close) so opening/closing **never** triggers a PTY `SIGWINCH` resize.
-  - Keep the `WKWebView` warm in memory across open/close cycles.
-
-- [ ] **P5-04 — Real Disk & Git Footer Semantics**
-  - Wire `Revert` (`git checkout --`), `Stage` (`git add`), and `Save ⌘S` (disabled/dimmed unless unsaved manual edits exist in `Edit` mode).
-
-- [ ] **P5-05 — Focus Hygiene & Phase 5 Gatekeeper**
-  - **Verify:** `⌘S`, `Esc`, and text selection inside `WKWebView` work cleanly without fighting Ghostty's responder chain, and opening/closing the drawer causes zero terminal reflow.
+**Dropped** — superseded by the read-only `⌘⇧U` Unstaged Changes launcher opening files in `config.externalEditor` (`ADR-007` in `docs/DECISIONS.md`). Conch remains a pure native Swift/`libghostty` terminal with zero bundled Node/Vite/CodeMirror 6 runtime and no destructive Git mutation commands.

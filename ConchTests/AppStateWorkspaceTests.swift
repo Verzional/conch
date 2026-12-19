@@ -383,10 +383,6 @@ struct AppStateWorkspaceTests {
         state.moveWorkspace(fromID: gamma.id, toID: alpha.id)
         #expect(state.workspaces.map(\.id) == [gamma.id, alpha.id, beta.id])
 
-        // Moving via IndexSet (move beta from index 2 to index 1)
-        state.moveWorkspaces(fromOffsets: IndexSet(integer: 2), toOffset: 1)
-        #expect(state.workspaces.map(\.id) == [gamma.id, beta.id, alpha.id])
-
         await state.flushPersistence()
 
         let reloaded = AppState(
@@ -397,10 +393,10 @@ struct AppStateWorkspaceTests {
             databaseURL: dbURL,
             loadPersistedWorkspaces: true
         )
-        #expect(reloaded.workspaces.map(\.id) == [gamma.id, beta.id, alpha.id])
+        #expect(reloaded.workspaces.map(\.id) == [gamma.id, alpha.id, beta.id])
     }
 
-    @Test func tabReorderingNudgingAndRenamePersistToSQLite() async throws {
+    @Test func tabReorderingAndRenamePersistToSQLite() async throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -426,16 +422,8 @@ struct AppStateWorkspaceTests {
         let second = state.addTab(to: workspace, name: "API", kind: .server)
         let third = state.addTab(to: workspace, name: "Worker", kind: .shell)
 
-        // Active tab is `third` at index 2. Nudging right at right edge is a no-op.
-        state.moveActiveTabInActiveWorkspace(offset: 1)
-        #expect(workspace.tabs.map(\.id) == [first.id, second.id, third.id])
-
-        // Nudge active tab left twice -> index 0; further left nudge is bounds-safe no-op.
-        state.moveActiveTabInActiveWorkspace(offset: -1)
-        #expect(workspace.tabs.map(\.id) == [first.id, third.id, second.id])
-        state.moveActiveTabInActiveWorkspace(offset: -1)
-        #expect(workspace.tabs.map(\.id) == [third.id, first.id, second.id])
-        state.moveActiveTabInActiveWorkspace(offset: -1)
+        // Reorder by index: move `third` from index 2 to index 0.
+        state.moveTab(from: 2, to: 0, in: workspace)
         #expect(workspace.tabs.map(\.id) == [third.id, first.id, second.id])
 
         // Reorder by ID: move `second` to `third`'s slot.

@@ -16,7 +16,6 @@ struct TerminalSplitContainerView: View {
     private var isOverlayActive: Bool {
         appState.isQuickSwitcherOpen
             || appState.isUnstagedPopoverOpen
-            || appState.isDiffDrawerOpen
             || appState.isTerminalSearchOpen
             || appState.isShortcutCardOpen
     }

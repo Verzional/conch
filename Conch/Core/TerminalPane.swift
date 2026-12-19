@@ -106,7 +106,7 @@ final class TerminalPane: Identifiable {
         self.restoredScrollback = restoredScrollback
         self.wantsDockedInputBar = wantsDockedInputBar
         let hasInitialCommand =
-            TerminalInputBarPolicy.sanitizedSubmission(initialCommand ?? "") != nil
+            !(initialCommand?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
         self.scrollbackGeneration = hasInitialCommand ? 1 : 0
     }
 }

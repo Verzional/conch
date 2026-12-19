@@ -355,6 +355,10 @@ private struct SettingsWindowConfigurator: NSViewRepresentable {
         nsView.openGeneration = openGeneration
     }
 
+    static func dismantleNSView(_ nsView: ConfiguratorView, coordinator: ()) {
+        nsView.clearWindowObserver()
+    }
+
     @MainActor
     final class ConfiguratorView: NSView {
         private var lastClearedGeneration: Int?
@@ -395,6 +399,13 @@ private struct SettingsWindowConfigurator: NSViewRepresentable {
             }
         }
 
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                clearWindowObserver()
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             syncWindowObserver()
@@ -402,12 +413,17 @@ private struct SettingsWindowConfigurator: NSViewRepresentable {
             clearInitialFocusIfNeeded()
         }
 
-        private func syncWindowObserver() {
-            guard observedWindow !== window else { return }
+        func clearWindowObserver() {
             if let willCloseToken {
                 NotificationCenter.default.removeObserver(willCloseToken)
                 self.willCloseToken = nil
             }
+            observedWindow = nil
+        }
+
+        private func syncWindowObserver() {
+            guard observedWindow !== window else { return }
+            clearWindowObserver()
             observedWindow = window
             guard let window else { return }
             willCloseToken = NotificationCenter.default.addObserver(

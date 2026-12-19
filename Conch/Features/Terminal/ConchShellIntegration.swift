@@ -1,22 +1,6 @@
 import Darwin
 import Foundation
-
-/// Shells recognized by Conch for first-class prompt/OSC integration and history parsing.
-nonisolated enum SupportedShell: String, Equatable, Hashable, Sendable {
-    case zsh
-    case bash
-    case fish
-    case unsupported
-
-    var supportsIntegration: Bool {
-        switch self {
-        case .zsh, .bash, .fish:
-            true
-        case .unsupported:
-            false
-        }
-    }
-}
+import GhosttyTerminal
 
 /// Zero-config bundled shell integration for Conch tabs (`Shell`, `Agent`, and `Server`).
 ///
@@ -82,13 +66,6 @@ enum ConchShellIntegration {
         default:
             return .unsupported
         }
-    }
-
-    nonisolated static func supportsIntegration(
-        defaultShell: String?,
-        userEnvironment: [String: String] = ProcessInfo.processInfo.environment
-    ) -> Bool {
-        classify(defaultShell: defaultShell, userEnvironment: userEnvironment).supportsIntegration
     }
 
     /// Returns `true` only when `defaultShell` is a supported shell AND its bundled integration
@@ -335,6 +312,11 @@ enum ConchShellIntegration {
         for url in entries where url.pathExtension == "ansi" {
             try? fileManager.removeItem(at: url)
         }
+    }
+
+    /// Removes temporary files staged by `GhosttyTerminal` for drag-and-drop / pasteboard handoffs.
+    static func cleanupTemporaryFileStaging() {
+        TerminalFileStaging.removeAllFiles()
     }
 
     // MARK: - Launch Command

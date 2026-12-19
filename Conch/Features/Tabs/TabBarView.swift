@@ -927,7 +927,7 @@ private struct TabPillInteractionView: NSViewRepresentable {
                     object: window,
                     queue: .main
                 ) { [weak self] _ in
-                    Task { @MainActor [weak self] in
+                    MainActor.assumeIsolated {
                         self?.cancelDragIfNeeded()
                     }
                 }
@@ -939,7 +939,7 @@ private struct TabPillInteractionView: NSViewRepresentable {
                 object: NSApp,
                 queue: .main
             ) { [weak self] _ in
-                Task { @MainActor [weak self] in
+                MainActor.assumeIsolated {
                     self?.cancelDragIfNeeded()
                 }
             }

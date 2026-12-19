@@ -122,7 +122,11 @@ struct WorkspaceSidebar: View {
         .frame(maxHeight: .infinity)
         .background(palette.sidebar)
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-            FolderDropHandler.handleDrop(providers: providers, into: appState)
+            FolderDropHandler.handleDrop(providers: providers) { folders in
+                for folder in folders {
+                    appState.addOrFocusWorkspace(at: folder)
+                }
+            }
         }
         .onDisappear {
             popDragCursorIfNeeded()
