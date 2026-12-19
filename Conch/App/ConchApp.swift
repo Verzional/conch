@@ -385,15 +385,22 @@ private struct ConchCommands: Commands {
             }
         }
 
-        CommandGroup(after: .help) {
-            Divider()
+        CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") {
                 activeAppState?.toggleShortcutCard()
             }
             .keyboardShortcut("/", modifiers: .command)
 
+            Divider()
+
             Button("Copy Diagnostics") {
                 coordinator.copyDiagnosticsToPasteboard(focusedAppState: focusedAppState)
+            }
+
+            Button("Report an Issue…") {
+                if let url = URL(string: "https://github.com/Verzional/conch/issues/new") {
+                    NSWorkspace.shared.open(url)
+                }
             }
         }
     }
