@@ -766,14 +766,17 @@ actor SQLiteSessionStore {
         at url: URL,
         busyTimeoutMilliseconds: Int = 5000
     ) -> OpaquePointer? {
+        let parentDir = url.deletingLastPathComponent()
         do {
             try FileManager.default.createDirectory(
-                at: url.deletingLastPathComponent(),
-                withIntermediateDirectories: true
+                at: parentDir,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
             )
         } catch {
             return nil
         }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: parentDir.path)
 
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_CREATE | SQLITE_OPEN_READWRITE | SQLITE_OPEN_FULLMUTEX
@@ -782,7 +785,10 @@ actor SQLiteSessionStore {
             return nil
         }
 
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+
         _ = exec("PRAGMA journal_mode = WAL;", on: handle)
+        enforceDatabaseFilePermissions(at: url)
         _ = exec("PRAGMA synchronous = NORMAL;", on: handle)
         _ = exec("PRAGMA foreign_keys = ON;", on: handle)
         _ = exec("PRAGMA busy_timeout = \(max(0, busyTimeoutMilliseconds));", on: handle)
@@ -857,7 +863,16 @@ actor SQLiteSessionStore {
             }
         }
 
+        enforceDatabaseFilePermissions(at: url)
         return handle
+    }
+
+    private nonisolated static func enforceDatabaseFilePermissions(at url: URL) {
+        let fm = FileManager.default
+        let paths = [url.path, url.path + "-wal", url.path + "-shm"]
+        for path in paths where fm.fileExists(atPath: path) {
+            try? fm.setAttributes([.posixPermissions: 0o600], ofItemAtPath: path)
+        }
     }
 
     private nonisolated static func readSchemaVersion(on handle: OpaquePointer) -> Int {
@@ -942,18 +957,22 @@ actor SQLiteSessionStore {
         on handle: OpaquePointer
     ) -> Bool {
         var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(handle, "PRAGMA table_info(\(table));", -1, &stmt, nil) == SQLITE_OK,
+        guard
+            sqlite3_prepare_v2(
+                handle,
+                "SELECT 1 FROM pragma_table_info(?) WHERE name = ? LIMIT 1;",
+                -1,
+                &stmt,
+                nil
+            ) == SQLITE_OK,
             let stmt
         else {
             return false
         }
         defer { sqlite3_finalize(stmt) }
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            if columnText(at: 1, in: stmt) == columnName {
-                return true
-            }
-        }
-        return false
+        bindText(table, at: 1, in: stmt)
+        bindText(columnName, at: 2, in: stmt)
+        return sqlite3_step(stmt) == SQLITE_ROW
     }
 
     private nonisolated static func readSnapshot(from handle: OpaquePointer) -> SessionSnapshot {

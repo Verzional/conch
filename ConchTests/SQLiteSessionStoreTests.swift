@@ -81,6 +81,59 @@ struct SQLiteSessionStoreTests {
         #expect(syncLoaded == snapshot)
     }
 
+    @Test func enforcesPrivatePosixPermissionsOnDatabaseDirectoryAndFiles() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let dbDir = root.appendingPathComponent("private-db", isDirectory: true)
+        let dbURL = dbDir.appendingPathComponent("conch.sqlite", isDirectory: false)
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let wsID = UUID()
+        let tabID = UUID()
+        await store.saveSnapshot(
+            SessionSnapshot(
+                workspaces: [
+                    PersistedWorkspaceSnapshot(
+                        id: wsID,
+                        path: "/tmp/perm-test",
+                        sortOrder: 0,
+                        activeTabID: tabID,
+                        tabs: [
+                            PersistedTabSnapshot(
+                                id: tabID,
+                                name: "Shell",
+                                kind: .shell,
+                                initialCommand: nil,
+                                lastWorkingDirectory: nil,
+                                sortOrder: 0
+                            )
+                        ]
+                    )
+                ],
+                activeWorkspaceID: wsID
+            )
+        )
+
+        let fm = FileManager.default
+        let dirAttrs = try fm.attributesOfItem(atPath: dbDir.path)
+        let dirMode = (dirAttrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(dirMode == 0o700)
+
+        let dbAttrs = try fm.attributesOfItem(atPath: dbURL.path)
+        let dbMode = (dbAttrs[.posixPermissions] as? NSNumber)?.intValue
+        #expect(dbMode == 0o600)
+
+        for suffix in ["-wal", "-shm"] {
+            let sidecarPath = dbURL.path + suffix
+            if fm.fileExists(atPath: sidecarPath) {
+                let attrs = try fm.attributesOfItem(atPath: sidecarPath)
+                let mode = (attrs[.posixPermissions] as? NSNumber)?.intValue
+                #expect(mode == 0o600)
+            }
+        }
+    }
+
     @Test func recordsTabHistoryWorkspaceFrequenciesAndPreservesHistoryAcrossSnapshotSaves()
         async throws
     {
