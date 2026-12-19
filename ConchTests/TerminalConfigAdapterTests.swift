@@ -8,11 +8,20 @@ import Testing
 @MainActor
 struct TerminalConfigAdapterTests {
     @Test func backgroundHexMatchesAllThemePresets() {
-        #expect(TerminalConfigAdapter.backgroundHex(for: .ghosttyDark) == "111216")
-        #expect(TerminalConfigAdapter.backgroundHex(for: .catppuccinMocha) == "1E1E2E")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .conchAbyss) == "161520")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .ghosttyDark) == "282C34")
         #expect(TerminalConfigAdapter.backgroundHex(for: .tokyoNight) == "1A1B26")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .catppuccinMocha) == "1E1E2E")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .dracula) == "282A36")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .nightOwl) == "011627")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .gruvboxDark) == "282828")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .conchPearl) == "FAF8F6")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .tomorrowLight) == "FFFFFF")
         #expect(TerminalConfigAdapter.backgroundHex(for: .tokyoNightDay) == "E1E2E7")
         #expect(TerminalConfigAdapter.backgroundHex(for: .catppuccinLatte) == "EFF1F5")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .alucard) == "FFFBEB")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .lightOwl) == "FBFBFB")
+        #expect(TerminalConfigAdapter.backgroundHex(for: .gruvboxLight) == "FBF1C7")
     }
 
     @Test func backgroundRGBAndNSColorMatchThemeSpecs() {
@@ -33,10 +42,15 @@ struct TerminalConfigAdapterTests {
             }
         }
 
+        let conch = TerminalConfigAdapter.backgroundRGB(for: .conchAbyss)
+        #expect(abs(conch.red - 22.0 / 255.0) < 0.0001)
+        #expect(abs(conch.green - 21.0 / 255.0) < 0.0001)
+        #expect(abs(conch.blue - 32.0 / 255.0) < 0.0001)
+
         let ghostty = TerminalConfigAdapter.backgroundRGB(for: .ghosttyDark)
-        #expect(abs(ghostty.red - 17.0 / 255.0) < 0.0001)
-        #expect(abs(ghostty.green - 18.0 / 255.0) < 0.0001)
-        #expect(abs(ghostty.blue - 22.0 / 255.0) < 0.0001)
+        #expect(abs(ghostty.red - 40.0 / 255.0) < 0.0001)
+        #expect(abs(ghostty.green - 44.0 / 255.0) < 0.0001)
+        #expect(abs(ghostty.blue - 52.0 / 255.0) < 0.0001)
     }
 
     @Test func dockedModeFileSyncWritesAtomicFlagAndEnvironmentExportsMode() throws {

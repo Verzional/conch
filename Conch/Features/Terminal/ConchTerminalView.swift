@@ -160,7 +160,7 @@ final class ConchTerminalView: TerminalView {
     private nonisolated(unsafe) var flagsChangedMonitor: Any?
     private let linkUnderlineLayer: CALayer = {
         let layer = CALayer()
-        layer.backgroundColor = ConchPalette.ghosttyDark.nsLinkUnderlineColor.cgColor
+        layer.backgroundColor = ConchPalette.conchAbyss.nsLinkUnderlineColor.cgColor
         layer.isHidden = true
         layer.zPosition = 10
         return layer
@@ -201,7 +201,7 @@ final class ConchTerminalView: TerminalView {
     init(
         frame: NSRect,
         backgroundColor: CGColor,
-        linkUnderlineColor: CGColor = ConchPalette.ghosttyDark.nsLinkUnderlineColor.cgColor,
+        linkUnderlineColor: CGColor = ConchPalette.conchAbyss.nsLinkUnderlineColor.cgColor,
         isDockedInputActive: Bool = false
     ) {
         self.themeBackgroundColor = backgroundColor

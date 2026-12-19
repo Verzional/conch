@@ -73,7 +73,7 @@ struct TabBarLayoutTests {
     @Test @MainActor func themePalettesAreDistinctAndMatchTerminalCanvas() {
         let presets = ConchThemePreset.allCases
         let palettes = presets.map { ($0, ConchTheme.palette(for: $0)) }
-        #expect(palettes.count == 5)
+        #expect(palettes.count == 14)
         for i in 0..<palettes.count {
             for j in (i + 1)..<palettes.count {
                 #expect(palettes[i].1 != palettes[j].1)
@@ -84,12 +84,18 @@ struct TabBarLayoutTests {
             var config = ConchConfig.default
             config.theme = preset
             #expect(palette.canvas == TerminalConfigAdapter.backgroundColor(for: config))
+            #expect(palette.unfocusedPaneScrim != .clear)
+            #expect(palette.focusedPaneAccent != .clear)
             if preset.isLight {
                 #expect(palette.colorScheme == .light)
                 #expect(palette.nsAppearanceName == .aqua)
+                #expect(palette.unfocusedPaneScrim == .black.opacity(0.055))
+                #expect(palette.focusedPaneAccent == palette.textSecondary.opacity(0.45))
             } else {
                 #expect(palette.colorScheme == .dark)
                 #expect(palette.nsAppearanceName == .darkAqua)
+                #expect(palette.unfocusedPaneScrim == .black.opacity(0.24))
+                #expect(palette.focusedPaneAccent == palette.textSecondary.opacity(0.55))
             }
         }
     }

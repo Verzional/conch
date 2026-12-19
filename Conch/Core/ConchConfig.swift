@@ -1,28 +1,50 @@
 import Foundation
 
 nonisolated enum ConchThemePreset: String, CaseIterable, Identifiable, Codable, Sendable {
+    case conchAbyss = "conch-abyss"
     case ghosttyDark = "ghostty-dark"
     case tokyoNight = "tokyo-night"
     case catppuccinMocha = "catppuccin-mocha"
+    case dracula = "dracula"
+    case nightOwl = "night-owl"
+    case gruvboxDark = "gruvbox-dark"
+    case conchPearl = "conch-pearl"
+    case tomorrowLight = "tomorrow-light"
     case tokyoNightDay = "tokyo-night-day"
     case catppuccinLatte = "catppuccin-latte"
+    case alucard = "alucard"
+    case lightOwl = "light-owl"
+    case gruvboxLight = "gruvbox-light"
 
     var id: String { rawValue }
 
     var isLight: Bool {
         switch self {
-        case .tokyoNightDay, .catppuccinLatte: true
-        case .ghosttyDark, .tokyoNight, .catppuccinMocha: false
+        case .conchPearl, .tomorrowLight, .tokyoNightDay, .catppuccinLatte, .alucard, .lightOwl,
+            .gruvboxLight:
+            true
+        case .conchAbyss, .ghosttyDark, .tokyoNight, .catppuccinMocha, .dracula, .nightOwl,
+            .gruvboxDark:
+            false
         }
     }
 
     var displayName: String {
         switch self {
+        case .conchAbyss: "Conch Abyss"
         case .ghosttyDark: "Ghostty Dark"
         case .tokyoNight: "Tokyo Night"
         case .catppuccinMocha: "Catppuccin Mocha"
+        case .dracula: "Dracula"
+        case .nightOwl: "Night Owl"
+        case .gruvboxDark: "Gruvbox Dark"
+        case .conchPearl: "Conch Pearl"
+        case .tomorrowLight: "Tomorrow Light"
         case .tokyoNightDay: "Tokyo Night Day"
         case .catppuccinLatte: "Catppuccin Latte"
+        case .alucard: "Alucard"
+        case .lightOwl: "Light Owl"
+        case .gruvboxLight: "Gruvbox Light"
         }
     }
 }
@@ -78,7 +100,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
     var fontFamily: String = ConchConfig.fallbackFontFamily
     var fontSize: Double = ConchConfig.fallbackFontSize
-    var theme: ConchThemePreset = .ghosttyDark
+    var theme: ConchThemePreset = .conchAbyss
     var defaultShell: String = ""
     var externalEditor: String = ""
     var notificationsEnabled: Bool = true
@@ -363,7 +385,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             # Conch global configuration
             font_family = \(TOMLLite.quote(fontFamily))
             font_size = \(TOMLLite.format(Self.clampedFontSize(fontSize)))
-            theme = \(TOMLLite.quote(theme.rawValue))
+            theme = \(TOMLLite.quote(theme.rawValue)) # \(ConchThemePreset.allCases.map(\.rawValue).joined(separator: " | "))
             default_shell = \(TOMLLite.quote(defaultShell))
             external_editor = \(TOMLLite.quote(externalEditor))
             notifications_enabled = \(notificationsEnabled ? "true" : "false")

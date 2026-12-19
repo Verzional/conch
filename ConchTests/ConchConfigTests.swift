@@ -8,7 +8,7 @@ struct ConchConfigTests {
         let config = ConchConfig.default
         #expect(config.fontFamily == "SF Mono")
         #expect(config.fontSize == 13.0)
-        #expect(config.theme == .ghosttyDark)
+        #expect(config.theme == .conchAbyss)
         #expect(config.defaultShell.isEmpty)
         #expect(config.externalEditor == "")
         #expect(config.notificationsEnabled == true)
@@ -61,7 +61,7 @@ struct ConchConfigTests {
     @Test func clampsFontSizeAndFallsBackOnInvalidTheme() {
         #expect(ConchConfig.parse("font_size = 4").fontSize == 9)
         #expect(ConchConfig.parse("font_size = 500").fontSize == 32)
-        #expect(ConchConfig.parse(#"theme = "solarized""#).theme == .ghosttyDark)
+        #expect(ConchConfig.parse(#"theme = "solarized""#).theme == .conchAbyss)
         #expect(ConchConfig.clampedFontSize(.nan) == 13)
         #expect(ConchConfig.clampedFontSize(.infinity) == 13)
     }
@@ -414,17 +414,37 @@ struct ConchConfigTests {
         #expect(parsed.resolvedTabIconSymbol(forTabName: "Scratchpad") == nil)
     }
 
-    @Test func lightThemesParseAndSerializeRoundTrip() {
-        #expect(!ConchThemePreset.ghosttyDark.isLight)
-        #expect(!ConchThemePreset.tokyoNight.isLight)
-        #expect(!ConchThemePreset.catppuccinMocha.isLight)
-        #expect(ConchThemePreset.tokyoNightDay.isLight)
-        #expect(ConchThemePreset.catppuccinLatte.isLight)
+    @Test func allFourteenThemesGroupSevenDarkSevenLightAndRoundTrip() {
+        let presets = ConchThemePreset.allCases
+        #expect(
+            presets == [
+                .conchAbyss, .ghosttyDark, .tokyoNight, .catppuccinMocha, .dracula, .nightOwl,
+                .gruvboxDark,
+                .conchPearl, .tomorrowLight, .tokyoNightDay, .catppuccinLatte, .alucard, .lightOwl,
+                .gruvboxLight,
+            ]
+        )
+        #expect(presets.prefix(7).allSatisfy { !$0.isLight })
+        #expect(presets.dropFirst(7).allSatisfy { $0.isLight })
 
-        for (preset, raw) in [
-            (ConchThemePreset.tokyoNightDay, "tokyo-night-day"),
-            (ConchThemePreset.catppuccinLatte, "catppuccin-latte"),
-        ] {
+        let expectedPairs: [(ConchThemePreset, String)] = [
+            (.conchAbyss, "conch-abyss"),
+            (.ghosttyDark, "ghostty-dark"),
+            (.tokyoNight, "tokyo-night"),
+            (.catppuccinMocha, "catppuccin-mocha"),
+            (.dracula, "dracula"),
+            (.nightOwl, "night-owl"),
+            (.gruvboxDark, "gruvbox-dark"),
+            (.conchPearl, "conch-pearl"),
+            (.tomorrowLight, "tomorrow-light"),
+            (.tokyoNightDay, "tokyo-night-day"),
+            (.catppuccinLatte, "catppuccin-latte"),
+            (.alucard, "alucard"),
+            (.lightOwl, "light-owl"),
+            (.gruvboxLight, "gruvbox-light"),
+        ]
+        for (preset, raw) in expectedPairs {
+            #expect(preset.rawValue == raw)
             var config = ConchConfig.default
             config.theme = preset
             let serialized = config.serializedTOML()
@@ -478,7 +498,7 @@ struct ConchConfigTests {
 
         let result = ConchConfig.parseWithDiagnostics(toml)
         #expect(result.config.fontSize == ConchConfig.fallbackFontSize)
-        #expect(result.config.theme == .ghosttyDark)
+        #expect(result.config.theme == .conchAbyss)
         #expect(result.config.notificationsEnabled == true)
         #expect(result.config.dockedInputBar == true)
         #expect(
