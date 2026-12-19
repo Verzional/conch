@@ -195,27 +195,113 @@ struct LinkResolverTests {
         #expect(LinkResolver.extractToken(in: line, at: line.count + 5) == nil)
     }
 
+    @Test func rejectsDisallowedURLSchemes() {
+        let disallowed = [
+            "mailto:dev@example.com",
+            "tel:+15551234567",
+            "smb://fileserver.local/share",
+            "javascript:alert(1)",
+            "ssh://user@host",
+            "custom-app://open?id=1",
+        ]
+        for raw in disallowed {
+            #expect(
+                LinkResolver.resolve(
+                    raw: raw,
+                    workingDirectory: workDir,
+                    fileExists: { _ in false }
+                ) == nil,
+                "Expected disallowed scheme to return nil: \(raw)"
+            )
+        }
+    }
+
     @Test func buildsExternalEditorArguments() {
         let location = FileLocation(
             url: URL(fileURLWithPath: "/repo/conch/src/app/page.tsx"),
             line: 42,
             column: 10
         )
+        let withoutLine = FileLocation(
+            url: URL(fileURLWithPath: "/repo/conch/src/app/file:2026.tsx"),
+            line: nil,
+            column: nil
+        )
         #expect(
             ExternalEditorLauncher.arguments(for: location, editor: "code")
                 == ["--goto", "/repo/conch/src/app/page.tsx:42:10"]
+        )
+        #expect(
+            ExternalEditorLauncher.arguments(for: withoutLine, editor: "code")
+                == ["/repo/conch/src/app/file:2026.tsx"]
         )
         #expect(
             ExternalEditorLauncher.arguments(for: location, editor: "cursor")
                 == ["--goto", "/repo/conch/src/app/page.tsx:42:10"]
         )
         #expect(
+            ExternalEditorLauncher.arguments(for: withoutLine, editor: "cursor")
+                == ["/repo/conch/src/app/file:2026.tsx"]
+        )
+        #expect(
             ExternalEditorLauncher.arguments(for: location, editor: "zed")
                 == ["/repo/conch/src/app/page.tsx:42:10"]
         )
         #expect(
-            ExternalEditorLauncher.arguments(for: location, editor: "nvim")
-                == ["+42", "/repo/conch/src/app/page.tsx"]
+            ExternalEditorLauncher.arguments(for: withoutLine, editor: "zed")
+                == ["/repo/conch/src/app/file:2026.tsx"]
         )
+        #expect(
+            ExternalEditorLauncher.arguments(for: location, editor: "nvim")
+                == ["+42", "--", "/repo/conch/src/app/page.tsx"]
+        )
+        #expect(
+            ExternalEditorLauncher.arguments(for: withoutLine, editor: "vim")
+                == ["--", "/repo/conch/src/app/file:2026.tsx"]
+        )
+    }
+
+    @Test func identifiesHeadlessTerminalEditorsAndSafeFallbackFiles() throws {
+        #expect(ExternalEditorLauncher.isHeadlessTerminalEditor("nvim"))
+        #expect(ExternalEditorLauncher.isHeadlessTerminalEditor("/opt/homebrew/bin/vim"))
+        #expect(ExternalEditorLauncher.isHeadlessTerminalEditor("vi"))
+        #expect(ExternalEditorLauncher.isHeadlessTerminalEditor("nano"))
+        #expect(ExternalEditorLauncher.isHeadlessTerminalEditor("emacs"))
+        #expect(!ExternalEditorLauncher.isHeadlessTerminalEditor("code"))
+        #expect(!ExternalEditorLauncher.isHeadlessTerminalEditor("cursor"))
+        #expect(!ExternalEditorLauncher.isHeadlessTerminalEditor("zed"))
+
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory
+            .appendingPathComponent("conch-editor-safe-\(UUID().uuidString)", isDirectory: true)
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let plainText = root.appendingPathComponent("notes.txt")
+        try "hello\n".write(to: plainText, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: plainText.path)
+        #expect(ExternalEditorLauncher.isSafeForFallbackWorkspaceOpen(plainText))
+
+        let executable = root.appendingPathComponent("run.sh")
+        try "#!/bin/sh\necho hi\n".write(to: executable, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        #expect(!ExternalEditorLauncher.isSafeForFallbackWorkspaceOpen(executable))
+
+        let commandFile = root.appendingPathComponent("launch.command")
+        try "echo hi\n".write(to: commandFile, atomically: true, encoding: .utf8)
+        try fm.setAttributes([.posixPermissions: 0o644], ofItemAtPath: commandFile.path)
+        #expect(!ExternalEditorLauncher.isSafeForFallbackWorkspaceOpen(commandFile))
+
+        let fakeApp = root.appendingPathComponent("Evil.app", isDirectory: true)
+        try fm.createDirectory(at: fakeApp, withIntermediateDirectories: true)
+        #expect(!ExternalEditorLauncher.isSafeForFallbackWorkspaceOpen(fakeApp))
+
+        let plainDir = root.appendingPathComponent("folder", isDirectory: true)
+        try fm.createDirectory(at: plainDir, withIntermediateDirectories: true)
+        #expect(!ExternalEditorLauncher.isSafeForFallbackWorkspaceOpen(plainDir))
+
+        let symlinkToExec = root.appendingPathComponent("innocent.txt")
+        try fm.createSymbolicLink(at: symlinkToExec, withDestinationURL: executable)
+        #expect(!ExternalEditorLauncher.isSafeForFallbackWorkspaceOpen(symlinkToExec))
     }
 }

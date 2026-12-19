@@ -3,11 +3,10 @@ import Foundation
 nonisolated enum ResolvedLink: Equatable, Sendable {
     case webURL(URL)
     case fileLocation(FileLocation)
-    case externalURL(URL)
 
     var previewText: String {
         switch self {
-        case .webURL(let url), .externalURL(let url):
+        case .webURL(let url):
             url.absoluteString
         case .fileLocation(let location):
             location.displayPath
@@ -23,6 +22,14 @@ nonisolated struct LinkTokenMatch: Equatable, Sendable {
 nonisolated enum LinkResolver {
     private static let tokenBoundaryCharacters = CharacterSet.whitespacesAndNewlines
         .union(CharacterSet(charactersIn: "\"'`<>|{}"))
+
+    private static let blockedURLSchemes: Set<String> = [
+        "mailto",
+        "tel",
+        "javascript",
+        "data",
+        "vbscript",
+    ]
 
     /// Resolves a raw URL, `file://` URI, or relative/absolute file path (with optional `:line[:col]`
     /// or `(line[,col])`) against the terminal's live working directory.
@@ -48,11 +55,14 @@ nonisolated enum LinkResolver {
             return resolveFileSchemeURL(cleaned, fileExists: fileExists)
         }
 
+        if lower.contains("://") {
+            return nil
+        }
+
         if let scheme = explicitURLScheme(in: cleaned),
-            scheme == "mailto" || scheme == "tel",
-            let url = URL(string: cleaned)
+            blockedURLSchemes.contains(scheme)
         {
-            return .externalURL(url)
+            return nil
         }
 
         return resolveLocalFilePath(

@@ -64,7 +64,7 @@ final class TerminalInteractionController {
         self.state = state
 
         state.onOpenURL = { [weak self] url, kind in
-            self?.handleOpenURL(url, kind: kind) ?? false
+            self?.handleOpenURL(url, kind: kind) ?? true
         }
 
         state.onHoverLink = { [weak self] url in
@@ -445,17 +445,25 @@ final class TerminalInteractionController {
                 workingDirectory: effectiveWorkingDirectory()
             )
         else {
-            return false
+            return true
         }
         return openResolvedLink(resolved)
     }
 
     private func handleNativeHoverLink(_ url: String?) {
-        nativeHoverURL = url
-        if let url, !url.isEmpty {
-            publishPreview(url)
-        } else if !lastHoveredResult.hasLink {
-            publishPreview(nil)
+        if let url, !url.isEmpty,
+            let resolved = LinkResolver.resolve(
+                raw: url,
+                workingDirectory: effectiveWorkingDirectory()
+            )
+        {
+            nativeHoverURL = resolved.previewText
+            publishPreview(resolved.previewText)
+        } else {
+            nativeHoverURL = nil
+            if !lastHoveredResult.hasLink {
+                publishPreview(nil)
+            }
         }
     }
 
@@ -561,7 +569,7 @@ final class TerminalInteractionController {
 
     private func openResolvedLink(_ link: ResolvedLink) -> Bool {
         switch link {
-        case .webURL(let url), .externalURL(let url):
+        case .webURL(let url):
             let configuration = NSWorkspace.OpenConfiguration()
             configuration.activates = true
             configuration.addsToRecentItems = false
