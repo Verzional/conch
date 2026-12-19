@@ -94,13 +94,7 @@ final class Workspace: Identifiable {
     func addTab(name: String? = nil, kind: TerminalTab.Kind = .shell, command: String? = nil)
         -> TerminalTab
     {
-        let resolvedName: String
-        if let name {
-            resolvedName = name
-        } else {
-            let shellCount = tabs.filter { $0.kind == .shell }.count
-            resolvedName = shellCount == 0 ? "Shell" : "Shell \(shellCount + 1)"
-        }
+        let resolvedName = name ?? "Shell"
 
         let tab = TerminalTab(name: resolvedName, kind: kind, initialCommand: command)
         tabs.append(tab)

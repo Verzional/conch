@@ -115,12 +115,12 @@ struct AppStateWorkspaceTests {
         #expect(workspace.tabs.count == countBefore + 2)
     }
 
-    @Test func addTabNamesShellsSequentially() {
+    @Test func addTabAlwaysDefaultsShellNameToShell() {
         let workspace = Workspace(rootURL: URL(fileURLWithPath: "/tmp", isDirectory: true))
         #expect(workspace.tabs.map(\.name) == ["Shell"])
         workspace.addTab()
         workspace.addTab()
-        #expect(workspace.tabs.map(\.name) == ["Shell", "Shell 2", "Shell 3"])
+        #expect(workspace.tabs.map(\.name) == ["Shell", "Shell", "Shell"])
         #expect(workspace.activeTab?.id == workspace.tabs.last?.id)
     }
 
