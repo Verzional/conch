@@ -66,8 +66,13 @@ if [ -z "$TARGET_VERSION" ]; then
     exit 1
 fi
 
+if [[ ! "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+    echo "Error: Invalid version '${TARGET_VERSION}'. Expected semver (e.g. 1.2.3 or 1.2.3-rc.1)." >&2
+    exit 1
+fi
+
 TAG_NAME="v${TARGET_VERSION}"
-for cmd in git xcodebuild codesign hdiutil gh python3; do
+for cmd in git xcodebuild codesign hdiutil gh python3 swift; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "Missing required tool: $cmd"; exit 1; }
 done
 
@@ -121,22 +126,14 @@ PUB_DATE=$(date "+%a, %d %b %Y %H:%M:%S %z")
 
 # Sign DMG with Sparkle EdDSA (required so Sparkle 2 never receives an unsigned appcast entry)
 find_sign_update() {
-    local candidate
-    for dir in ".release-build" "./DerivedData" "$HOME/Library/Developer/Xcode/DerivedData"; do
-        if [ -d "$dir" ]; then
-            candidate=$(find "$dir" -path "*/Sparkle/bin/sign_update" -type f -perm +111 2>/dev/null | head -n 1 || true)
-            if [ -n "$candidate" ]; then
-                echo "$candidate"
-                return 0
-            fi
-        fi
-    done
-    command -v sign_update 2>/dev/null || true
+    if [ -d ".release-build" ]; then
+        find ".release-build" -path "*/Sparkle/bin/sign_update" -type f -perm +111 2>/dev/null | head -n 1 || true
+    fi
 }
 
 SIGN_UPDATE=$(find_sign_update)
 if [ -z "$SIGN_UPDATE" ]; then
-    echo "Error: Could not find Sparkle's sign_update tool in .release-build, ./DerivedData, ~/Library/Developer/Xcode/DerivedData, or PATH." >&2
+    echo "Error: Could not find Sparkle's sign_update tool inside .release-build." >&2
     exit 1
 fi
 ED_SIG=$("$SIGN_UPDATE" -p Conch.dmg 2>/dev/null || true)
@@ -144,6 +141,31 @@ if [ -z "$ED_SIG" ]; then
     echo "Error: sign_update produced an empty EdDSA signature for Conch.dmg." >&2
     exit 1
 fi
+SUPUBLIC_ED_KEY=$(/usr/libexec/PlistBuddy -c "Print :SUPublicEDKey" Info.plist 2>/dev/null || true)
+if [ -z "$SUPUBLIC_ED_KEY" ]; then
+    echo "Error: Info.plist is missing SUPublicEDKey." >&2
+    exit 1
+fi
+if ! "$SIGN_UPDATE" --verify Conch.dmg "$ED_SIG" >/dev/null 2>&1; then
+    echo "Error: sign_update failed to verify EdDSA signature for Conch.dmg." >&2
+    exit 1
+fi
+swift - "$SUPUBLIC_ED_KEY" "$ED_SIG" "Conch.dmg" <<'SWIFT'
+import CryptoKit
+import Foundation
+
+let args = CommandLine.arguments
+guard args.count == 4,
+      let pubData = Data(base64Encoded: args[1]),
+      let sigData = Data(base64Encoded: args[2]),
+      let key = try? Curve25519.Signing.PublicKey(rawRepresentation: pubData),
+      let fileData = try? Data(contentsOf: URL(fileURLWithPath: args[3]), options: .mappedIfSafe),
+      key.isValidSignature(sigData, for: fileData)
+else {
+    fputs("Error: EdDSA signature does not match Info.plist SUPublicEDKey.\n", stderr)
+    exit(1)
+}
+SWIFT
 ED_SIG_ATTR=" sparkle:edSignature=\"${ED_SIG}\""
 
 python3 - "$TARGET_VERSION" "$NEW_BUILD" "$PUB_DATE" "$DMG_LEN" "$ED_SIG_ATTR" <<'PY'
@@ -183,7 +205,7 @@ PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
 git add Conch.xcodeproj/project.xcproj appcast.xml CHANGELOG.md
 git commit -m "chore(release): prepare Conch ${TAG_NAME}"
 git tag -a "$TAG_NAME" -m "Conch ${TAG_NAME}"
-git push origin main --tags
+git push origin "$TAG_NAME"
 
 if [ -n "$CUSTOM_NOTES" ]; then
     CHANGES_BODY="$CUSTOM_NOTES"
@@ -208,6 +230,8 @@ EOF
 gh release create "$TAG_NAME" Conch.dmg \
     --title "$TAG_NAME" \
     --notes "$RELEASE_NOTES"
+
+git push origin main
 
 TAP_REPO="Verzional/homebrew-tap"
 CASK_PATH="Casks/conch.rb"
