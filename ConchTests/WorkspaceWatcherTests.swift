@@ -136,7 +136,31 @@ struct WorkspaceWatcherTests {
         }
 
         let valid = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: "src/Main.swift", in: root)
-        #expect(valid.path == root.standardizedFileURL.appendingPathComponent("src/Main.swift").path)
+        #expect(
+            valid.path
+                == root.resolvingSymlinksInPath().standardizedFileURL
+                .appendingPathComponent("src/Main.swift").path
+        )
+
+        // Dangling symlinks pointing outside the workspace root must be rejected.
+        let fm = FileManager.default
+        let danglingAbsolute = root.appendingPathComponent("dangling-abs")
+        try fm.createSymbolicLink(
+            atPath: danglingAbsolute.path,
+            withDestinationPath: "/tmp/conch-nonexistent-escape-\(UUID().uuidString)"
+        )
+        #expect(throws: WorkspaceGitError.self) {
+            _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: "dangling-abs", in: root)
+        }
+
+        let danglingRelative = root.appendingPathComponent("dangling-rel")
+        try fm.createSymbolicLink(
+            atPath: danglingRelative.path,
+            withDestinationPath: "../../conch-nonexistent-escape-\(UUID().uuidString)"
+        )
+        #expect(throws: WorkspaceGitError.self) {
+            _ = try WorkspaceWatcherFilter.resolvedFileURL(relativePath: "dangling-rel", in: root)
+        }
     }
 
     // MARK: - Parser Tests

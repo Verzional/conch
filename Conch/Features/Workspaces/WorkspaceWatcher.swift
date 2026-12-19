@@ -109,22 +109,60 @@ nonisolated enum WorkspaceWatcherFilter {
             throw WorkspaceGitError.invalidPath(relativePath)
         }
 
-        // Verify symlink resolution does not escape the workspace root.
+        // Verify symlink resolution (including dangling symlinks) does not escape the workspace root.
         let canonicalRoot = standardizedRoot.resolvingSymlinksInPath().standardizedFileURL
         let canonicalPrefix = canonicalRoot.path == "/" ? "/" : canonicalRoot.path + "/"
-        let canonicalCandidate: URL
-        if FileManager.default.fileExists(atPath: candidate.path) {
-            canonicalCandidate = candidate.resolvingSymlinksInPath().standardizedFileURL
-        } else {
-            let parent = candidate.deletingLastPathComponent().resolvingSymlinksInPath()
-            canonicalCandidate = parent.appendingPathComponent(candidate.lastPathComponent)
-                .standardizedFileURL
-        }
+        let canonicalCandidate = try resolveCanonicalCandidate(
+            candidate,
+            relativePath: relativePath
+        )
         guard canonicalCandidate.path.hasPrefix(canonicalPrefix) else {
             throw WorkspaceGitError.invalidPath(relativePath)
         }
 
-        return candidate
+        return canonicalCandidate
+    }
+
+    private static func resolveCanonicalCandidate(
+        _ candidate: URL,
+        relativePath: String
+    ) throws -> URL {
+        let fm = FileManager.default
+        var current = candidate
+        var hops = 0
+        let maxSymlinkHops = 16
+
+        while true {
+            var st = stat()
+            let isSymlink = lstat(current.path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK
+            if !isSymlink {
+                break
+            }
+            hops += 1
+            guard hops <= maxSymlinkHops else {
+                throw WorkspaceGitError.invalidPath(relativePath)
+            }
+            if fm.fileExists(atPath: current.path) {
+                return current.resolvingSymlinksInPath().standardizedFileURL
+            }
+            guard let destination = try? fm.destinationOfSymbolicLink(atPath: current.path) else {
+                throw WorkspaceGitError.invalidPath(relativePath)
+            }
+            if destination.hasPrefix("/") {
+                current = URL(fileURLWithPath: destination).standardizedFileURL
+            } else {
+                let parent = current.deletingLastPathComponent().resolvingSymlinksInPath()
+                    .standardizedFileURL
+                current = parent.appendingPathComponent(destination).standardizedFileURL
+            }
+        }
+
+        if fm.fileExists(atPath: current.path) {
+            return current.resolvingSymlinksInPath().standardizedFileURL
+        }
+        let parent = current.deletingLastPathComponent().resolvingSymlinksInPath()
+            .standardizedFileURL
+        return parent.appendingPathComponent(current.lastPathComponent).standardizedFileURL
     }
 
     private static func trimTrailingSlashes(_ path: String) -> String {
@@ -378,6 +416,24 @@ private nonisolated enum GitSubprocessRunner {
         let timedOut: Bool
     }
 
+    private static let maxStdoutBytes = 16 * 1024 * 1024
+    private static let maxStderrBytes = 1 * 1024 * 1024
+    private static let pipeChunkSize = 64 * 1024
+
+    private static let scrubbedGitEnvironmentKeys: [String] = [
+        "GIT_DIR",
+        "GIT_WORK_TREE",
+        "GIT_INDEX_FILE",
+        "GIT_OBJECT_DIRECTORY",
+        "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+        "GIT_CONFIG_PARAMETERS",
+        "GIT_CONFIG_COUNT",
+        "GIT_CONFIG_GLOBAL",
+        "GIT_EXTERNAL_DIFF",
+        "GIT_PAGER",
+        "GIT_ASKPASS",
+    ]
+
     private static let runnerQueue = DispatchQueue(
         label: "com.conch.workspace-watcher.git",
         qos: .utility,
@@ -393,10 +449,20 @@ private nonisolated enum GitSubprocessRunner {
             runnerQueue.async {
                 let process = Process()
                 process.executableURL = URL(fileURLWithPath: "/usr/bin/git")
-                process.arguments = ["-C", workspaceURL.path] + arguments
+                process.arguments =
+                    [
+                        "-C", workspaceURL.path,
+                        "-c", "core.fsmonitor=false",
+                        "-c", "core.pager=cat",
+                        "-c", "diff.external=",
+                    ] + arguments
 
                 var environment = ProcessInfo.processInfo.environment
+                for key in scrubbedGitEnvironmentKeys {
+                    environment.removeValue(forKey: key)
+                }
                 environment["GIT_OPTIONAL_LOCKS"] = "0"
+                environment["GIT_TERMINAL_PROMPT"] = "0"
                 environment["LC_ALL"] = "C"
                 process.environment = environment
 
@@ -472,13 +538,13 @@ private nonisolated enum GitSubprocessRunner {
                 let stderrHandle = stderrPipe.fileHandleForReading
 
                 runnerQueue.async {
-                    let data = (try? stdoutHandle.readToEnd()) ?? Data()
+                    let data = readBounded(from: stdoutHandle, maxBytes: maxStdoutBytes)
                     stdoutBuffer.withLock { $0 = data }
                     try? stdoutHandle.close()
                     readGroup.leave()
                 }
                 runnerQueue.async {
-                    let data = (try? stderrHandle.readToEnd()) ?? Data()
+                    let data = readBounded(from: stderrHandle, maxBytes: maxStderrBytes)
                     stderrBuffer.withLock { $0 = data }
                     try? stderrHandle.close()
                     readGroup.leave()
@@ -511,6 +577,21 @@ private nonisolated enum GitSubprocessRunner {
                 }
             }
         }
+    }
+
+    private static func readBounded(from handle: FileHandle, maxBytes: Int) -> Data {
+        var result = Data()
+        while let chunk = try? handle.read(upToCount: pipeChunkSize), !chunk.isEmpty {
+            if result.count < maxBytes {
+                let remaining = maxBytes - result.count
+                if chunk.count <= remaining {
+                    result.append(chunk)
+                } else {
+                    result.append(chunk.prefix(remaining))
+                }
+            }
+        }
+        return result
     }
 }
 
@@ -1075,7 +1156,7 @@ actor WorkspaceWatcher {
             in: rootURL
         )
         async let numstatRun = GitSubprocessRunner.run(
-            arguments: ["diff", "--numstat", "-z"],
+            arguments: ["diff", "--no-ext-diff", "--no-textconv", "--numstat", "-z"],
             in: rootURL
         )
 
