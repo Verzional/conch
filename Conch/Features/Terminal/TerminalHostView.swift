@@ -10,6 +10,14 @@ struct TerminalHostView: View {
     @State private var inputBridge = ActiveTerminalInputBridge()
     @State private var isCanvasDropTargeted = false
 
+    private var isOverlayActive: Bool {
+        appState.isQuickSwitcherOpen
+            || appState.isUnstagedPopoverOpen
+            || appState.isDiffDrawerOpen
+            || appState.isTerminalSearchOpen
+            || appState.isShortcutCardOpen
+    }
+
     var body: some View {
         ZStack(alignment: .bottom) {
             ZStack {
@@ -34,7 +42,13 @@ struct TerminalHostView: View {
                     EmptyTerminalCanvasView(
                         recentWorkspaceURLs: appState.availableRecentWorkspaceURLs,
                         isDropTargeted: isCanvasDropTargeted,
+                        isOverlayActive: isOverlayActive,
                         onOpenFolderPicker: { appState.requestAddWorkspacePicker() },
+                        onOpenHome: {
+                            appState.addOrFocusWorkspace(
+                                at: FileManager.default.homeDirectoryForCurrentUser
+                            )
+                        },
                         onShowShortcuts: { appState.toggleShortcutCard() },
                         onOpenRecentWorkspace: { url in appState.addOrFocusWorkspace(at: url) }
                     )
@@ -52,11 +66,7 @@ struct TerminalHostView: View {
             TerminalInputBarOverlay(
                 bridge: inputBridge,
                 config: appState.config,
-                isOverlayActive: appState.isQuickSwitcherOpen
-                    || appState.isUnstagedPopoverOpen
-                    || appState.isDiffDrawerOpen
-                    || appState.isTerminalSearchOpen
-                    || appState.isShortcutCardOpen
+                isOverlayActive: isOverlayActive
             )
         }
         .onAppear {
@@ -84,14 +94,54 @@ struct TerminalHostView: View {
     }
 }
 
+nonisolated enum EmptyLauncherNavigation {
+    enum Item: Equatable, Hashable, Sendable {
+        case openWorkspace
+        case openHome
+        case keyboardShortcuts
+        case settings
+        case recentWorkspace(URL)
+    }
+
+    static func items(recentWorkspaceURLs: [URL]) -> [Item] {
+        var result: [Item] = [.openWorkspace]
+        if recentWorkspaceURLs.isEmpty {
+            result.append(.openHome)
+        }
+        result.append(.keyboardShortcuts)
+        result.append(.settings)
+        if !recentWorkspaceURLs.isEmpty {
+            result.append(contentsOf: recentWorkspaceURLs.map(Item.recentWorkspace))
+        }
+        return result
+    }
+
+    static func moveSelection(current: Int?, count: Int, delta: Int) -> Int? {
+        guard count > 0 else { return nil }
+        guard let current else {
+            return delta > 0 ? 0 : count - 1
+        }
+        let step = delta % count
+        return (current + step + count) % count
+    }
+
+    static func clampedSelection(_ current: Int?, count: Int) -> Int? {
+        guard let current, count > 0 else { return nil }
+        return min(max(current, 0), count - 1)
+    }
+}
+
 @MainActor
 private struct EmptyTerminalCanvasView: View {
     let recentWorkspaceURLs: [URL]
     let isDropTargeted: Bool
+    let isOverlayActive: Bool
     let onOpenFolderPicker: () -> Void
+    let onOpenHome: () -> Void
     let onShowShortcuts: () -> Void
     let onOpenRecentWorkspace: (URL) -> Void
 
+    @State private var selectedIndex: Int? = nil
     @Environment(\.conchPalette) private var palette
     @Environment(\.openSettings) private var openSettings
 
@@ -99,58 +149,68 @@ private struct EmptyTerminalCanvasView: View {
         FileManager.default.homeDirectoryForCurrentUser.path
     }
 
+    private var navigationItems: [EmptyLauncherNavigation.Item] {
+        EmptyLauncherNavigation.items(recentWorkspaceURLs: recentWorkspaceURLs)
+    }
+
     var body: some View {
+        let items = navigationItems
+        let actionItems = items.enumerated().filter {
+            if case .recentWorkspace = $0.element { return false }
+            return true
+        }
+        let recentItems = items.enumerated().compactMap { index, item -> (Int, URL)? in
+            if case .recentWorkspace(let url) = item { return (index, url) }
+            return nil
+        }
+
         ZStack {
             palette.canvas
 
-            VStack(alignment: .leading, spacing: 22) {
+            VStack(alignment: .leading, spacing: 18) {
                 headerLockup
 
-                VStack(alignment: .leading, spacing: 8) {
+                palette.hairline.frame(height: 1)
+
+                VStack(alignment: .leading, spacing: 4) {
                     Text("GET STARTED")
                         .font(.system(size: 10, weight: .medium))
                         .tracking(0.8)
                         .foregroundStyle(palette.textMuted)
-                        .padding(.leading, 4)
+                        .padding(.leading, 10)
 
-                    launcherCard {
-                        EmptyStateActionRow(
-                            symbol: "folder.badge.plus",
-                            title: "Open Workspace",
-                            tokens: ["⌘", "O"],
-                            action: onOpenFolderPicker
-                        )
-                        EmptyStateActionRow(
-                            symbol: "keyboard",
-                            title: "Keyboard Shortcuts",
-                            tokens: ["⌘", "/"],
-                            action: onShowShortcuts
-                        )
-                        EmptyStateActionRow(
-                            symbol: "gearshape",
-                            title: "Settings",
-                            tokens: ["⌘", ","],
-                            action: { openSettings() }
-                        )
+                    VStack(spacing: 2) {
+                        ForEach(actionItems, id: \.element) { index, item in
+                            actionRow(for: item, isSelected: selectedIndex == index)
+                        }
                     }
                 }
 
-                if !recentWorkspaceURLs.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
+                if recentItems.isEmpty {
+                    Text("Drag a folder from Finder, or press ⌘K once workspaces are open")
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(palette.textMuted)
+                        .padding(.leading, 10)
+                } else {
+                    VStack(alignment: .leading, spacing: 4) {
                         Text("RECENT WORKSPACES")
                             .font(.system(size: 10, weight: .medium))
                             .tracking(0.8)
                             .foregroundStyle(palette.textMuted)
-                            .padding(.leading, 4)
+                            .padding(.leading, 10)
 
-                        launcherCard {
-                            ForEach(recentWorkspaceURLs, id: \.path) { url in
+                        VStack(spacing: 2) {
+                            ForEach(recentItems, id: \.1.path) { index, url in
                                 RecentWorkspaceRow(
                                     name: url.lastPathComponent,
                                     parentPath: WorkspaceMatcher.abbreviatedPath(
                                         url.deletingLastPathComponent().path,
                                         homePath: homePath
                                     ),
+                                    isSelected: selectedIndex == index,
+                                    onHoverChange: { hovering in
+                                        if hovering { selectedIndex = nil }
+                                    },
                                     action: { onOpenRecentWorkspace(url) }
                                 )
                             }
@@ -162,51 +222,277 @@ private struct EmptyTerminalCanvasView: View {
             .offset(y: -20)
 
             if isDropTargeted {
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(palette.hairlineElevated, lineWidth: 1)
-                    .padding(16)
-                    .allowsHitTesting(false)
+                ZStack(alignment: .bottom) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(palette.activeRow.opacity(0.35))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .strokeBorder(palette.hairlineElevated, lineWidth: 1)
+                        )
+
+                    HStack(spacing: 6) {
+                        Image(systemName: "folder.badge.plus")
+                            .font(.system(size: 11.5, weight: .medium))
+                        Text("Drop folder to open workspace")
+                            .font(.system(size: 11.5, weight: .medium))
+                    }
+                    .foregroundStyle(palette.textPrimary)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 7)
+                    .background(
+                        Capsule(style: .continuous)
+                            .fill(palette.elevated)
+                    )
+                    .overlay(
+                        Capsule(style: .continuous)
+                            .strokeBorder(palette.hairlineElevated, lineWidth: 1)
+                    )
+                    .padding(.bottom, 20)
+                }
+                .padding(16)
+                .allowsHitTesting(false)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .contentShape(Rectangle())
+        .background(
+            EmptyLauncherKeyMonitor(
+                isEnabled: !isOverlayActive,
+                onMoveDown: {
+                    selectedIndex = EmptyLauncherNavigation.moveSelection(
+                        current: selectedIndex,
+                        count: items.count,
+                        delta: 1
+                    )
+                },
+                onMoveUp: {
+                    selectedIndex = EmptyLauncherNavigation.moveSelection(
+                        current: selectedIndex,
+                        count: items.count,
+                        delta: -1
+                    )
+                },
+                onActivate: {
+                    guard let index = selectedIndex, items.indices.contains(index) else {
+                        return false
+                    }
+                    activate(items[index])
+                    return true
+                },
+                onEscape: {
+                    guard selectedIndex != nil else { return false }
+                    selectedIndex = nil
+                    return true
+                }
+            )
+            .allowsHitTesting(false)
+        )
+        .onChange(of: isOverlayActive) { _, active in
+            if active {
+                selectedIndex = nil
+            }
+        }
+        .onChange(of: items.count) { _, newCount in
+            selectedIndex = EmptyLauncherNavigation.clampedSelection(
+                selectedIndex,
+                count: newCount
+            )
+        }
+    }
+
+    @ViewBuilder
+    private func actionRow(
+        for item: EmptyLauncherNavigation.Item,
+        isSelected: Bool
+    ) -> some View {
+        switch item {
+        case .openWorkspace:
+            EmptyStateActionRow(
+                symbol: "folder.badge.plus",
+                title: "Open Workspace",
+                tokens: ["⌘", "O"],
+                isSelected: isSelected,
+                onHoverChange: { if $0 { selectedIndex = nil } },
+                action: onOpenFolderPicker
+            )
+        case .openHome:
+            EmptyStateActionRow(
+                symbol: "house",
+                title: "Open Home",
+                trailingLabel: "~",
+                isSelected: isSelected,
+                onHoverChange: { if $0 { selectedIndex = nil } },
+                action: onOpenHome
+            )
+        case .keyboardShortcuts:
+            EmptyStateActionRow(
+                symbol: "keyboard",
+                title: "Keyboard Shortcuts",
+                tokens: ["⌘", "/"],
+                isSelected: isSelected,
+                onHoverChange: { if $0 { selectedIndex = nil } },
+                action: onShowShortcuts
+            )
+        case .settings:
+            EmptyStateActionRow(
+                symbol: "gearshape",
+                title: "Settings",
+                tokens: ["⌘", ","],
+                isSelected: isSelected,
+                onHoverChange: { if $0 { selectedIndex = nil } },
+                action: { openSettings() }
+            )
+        case .recentWorkspace:
+            EmptyView()
+        }
+    }
+
+    private func activate(_ item: EmptyLauncherNavigation.Item) {
+        switch item {
+        case .openWorkspace:
+            onOpenFolderPicker()
+        case .openHome:
+            onOpenHome()
+        case .keyboardShortcuts:
+            onShowShortcuts()
+        case .settings:
+            openSettings()
+        case .recentWorkspace(let url):
+            onOpenRecentWorkspace(url)
+        }
     }
 
     private var headerLockup: some View {
         HStack(spacing: 12) {
-            Image(nsImage: NSApp.applicationIconImage)
+            Image("ConchMark")
+                .renderingMode(.template)
                 .resizable()
                 .interpolation(.high)
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 44, height: 44)
+                .frame(width: 34, height: 34)
+                .foregroundStyle(palette.textPrimary.opacity(0.88))
 
             VStack(alignment: .leading, spacing: 2) {
                 Text("Conch")
-                    .font(.system(size: 16, weight: .medium))
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(palette.textPrimary)
 
-                Text("Drop a folder anywhere to open")
+                Text("Drop any folder to start")
                     .font(.system(size: 12, weight: .regular))
                     .foregroundStyle(palette.textMuted)
             }
         }
-        .frame(maxWidth: .infinity, alignment: .center)
+        .padding(.horizontal, 10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+@MainActor
+private struct EmptyLauncherKeyMonitor: NSViewRepresentable {
+    let isEnabled: Bool
+    let onMoveDown: () -> Void
+    let onMoveUp: () -> Void
+    let onActivate: () -> Bool
+    let onEscape: () -> Bool
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        update(view)
+        return view
     }
 
-    private func launcherCard<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        VStack(spacing: 2) {
-            content()
+    func updateNSView(_ nsView: MonitorView, context: Context) {
+        update(nsView)
+    }
+
+    private func update(_ view: MonitorView) {
+        view.isEnabled = isEnabled
+        view.onMoveDown = onMoveDown
+        view.onMoveUp = onMoveUp
+        view.onActivate = onActivate
+        view.onEscape = onEscape
+    }
+
+    final class MonitorView: NSView {
+        var isEnabled = true
+        var onMoveDown: (() -> Void)?
+        var onMoveUp: (() -> Void)?
+        var onActivate: (() -> Bool)?
+        var onEscape: (() -> Bool)?
+
+        nonisolated(unsafe) private var keyDownMonitor: Any?
+
+        deinit {
+            if let monitor = keyDownMonitor {
+                NSEvent.removeMonitor(monitor)
+            }
         }
-        .padding(4)
-        .background(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(palette.sidebar)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(palette.hairline, lineWidth: 1)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
+        }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            super.viewWillMove(toWindow: newWindow)
+            if newWindow == nil {
+                removeMonitor()
+            }
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if window != nil {
+                installMonitorIfNeeded()
+            } else {
+                removeMonitor()
+            }
+        }
+
+        private func installMonitorIfNeeded() {
+            guard keyDownMonitor == nil, window != nil else { return }
+            keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+                [weak self] event in
+                let consumed = MainActor.assumeIsolated {
+                    guard let self else { return false }
+                    return self.handleKeyDown(event)
+                }
+                return consumed ? nil : event
+            }
+        }
+
+        private func removeMonitor() {
+            if let monitor = keyDownMonitor {
+                NSEvent.removeMonitor(monitor)
+                keyDownMonitor = nil
+            }
+        }
+
+        private func handleKeyDown(_ event: NSEvent) -> Bool {
+            guard isEnabled else { return false }
+            guard let window = self.window, window.isKeyWindow, window.attachedSheet == nil else {
+                return false
+            }
+            guard event.window == nil || event.window === window else { return false }
+            guard event.modifierFlags.intersection([.command, .option, .shift, .control]).isEmpty
+            else {
+                return false
+            }
+
+            switch event.keyCode {
+            case 125:
+                onMoveDown?()
+                return true
+            case 126:
+                onMoveUp?()
+                return true
+            case 36, 76:
+                return onActivate?() ?? false
+            case 53:
+                return onEscape?() ?? false
+            default:
+                return false
+            }
+        }
     }
 }
 
@@ -214,18 +500,32 @@ private struct EmptyTerminalCanvasView: View {
 private struct EmptyStateActionRow: View {
     let symbol: String
     let title: String
-    let tokens: [String]
+    var tokens: [String] = []
+    var trailingLabel: String? = nil
+    var isSelected: Bool = false
+    var onHoverChange: ((Bool) -> Void)? = nil
     let action: () -> Void
 
     @State private var isHovered = false
     @Environment(\.conchPalette) private var palette
+
+    private var iconColor: Color {
+        (isSelected || isHovered) ? palette.textPrimary : palette.textMuted
+    }
+
+    private var rowFill: Color {
+        if isSelected {
+            return palette.activeRow
+        }
+        return isHovered ? palette.hoverRow : .clear
+    }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: symbol)
                     .font(.system(size: 12.5, weight: .regular))
-                    .foregroundStyle(isHovered ? palette.textSecondary : palette.textMuted)
+                    .foregroundStyle(iconColor)
                     .frame(width: 16)
 
                 Text(title)
@@ -234,19 +534,28 @@ private struct EmptyStateActionRow: View {
 
                 Spacer(minLength: 12)
 
-                ShortcutKeycap(tokens: tokens)
+                if let trailingLabel {
+                    Text(trailingLabel)
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(palette.textMuted)
+                } else if !tokens.isEmpty {
+                    ShortcutKeycap(tokens: tokens)
+                }
             }
-            .padding(.horizontal, 12)
-            .frame(height: 34)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
             .frame(maxWidth: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isHovered ? palette.hoverRow : .clear)
+                    .fill(rowFill)
             )
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverChange?(hovering)
+        }
     }
 }
 
@@ -254,17 +563,26 @@ private struct EmptyStateActionRow: View {
 private struct RecentWorkspaceRow: View {
     let name: String
     let parentPath: String
+    var isSelected: Bool = false
+    var onHoverChange: ((Bool) -> Void)? = nil
     let action: () -> Void
 
     @State private var isHovered = false
     @Environment(\.conchPalette) private var palette
+
+    private var rowFill: Color {
+        if isSelected {
+            return palette.activeRow
+        }
+        return isHovered ? palette.hoverRow : .clear
+    }
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 10) {
                 Image(systemName: "folder")
                     .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(isHovered ? palette.textSecondary : palette.textMuted)
+                    .foregroundStyle((isSelected || isHovered) ? palette.textPrimary : palette.textMuted)
                     .frame(width: 16)
 
                 Text(name)
@@ -280,17 +598,20 @@ private struct RecentWorkspaceRow: View {
                     .lineLimit(1)
                     .truncationMode(.head)
             }
-            .padding(.horizontal, 12)
-            .frame(height: 34)
+            .padding(.horizontal, 10)
+            .frame(height: 32)
             .frame(maxWidth: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isHovered ? palette.hoverRow : .clear)
+                    .fill(rowFill)
             )
             .contentShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         }
         .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
+        .onHover { hovering in
+            isHovered = hovering
+            onHoverChange?(hovering)
+        }
     }
 }
 
