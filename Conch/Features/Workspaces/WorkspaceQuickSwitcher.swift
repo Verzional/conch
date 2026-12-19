@@ -9,19 +9,22 @@ nonisolated enum WorkspaceMatcher {
     }
 
     static func filter(_ candidates: [Candidate], query: String) -> [UUID] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !needle.isEmpty else { return candidates.map(\.id) }
+        filterItems(candidates, name: \.name, path: \.path, query: query).map(\.id)
+    }
 
-        var scored: [(score: Int, index: Int, id: UUID)] = []
-        for (index, candidate) in candidates.enumerated() {
-            if let score = score(candidate, needle: needle) {
-                scored.append((score, index, candidate.id))
-            }
-        }
-        scored.sort { lhs, rhs in
-            lhs.score != rhs.score ? lhs.score < rhs.score : lhs.index < rhs.index
-        }
-        return scored.map(\.id)
+    static func filterURLs(_ urls: [URL], query: String) -> [URL] {
+        filterItems(urls, name: { $0.lastPathComponent }, path: { $0.path }, query: query)
+    }
+
+    static func filter(
+        open: [Candidate],
+        recent: [URL],
+        query: String
+    ) -> (open: [UUID], recent: [URL]) {
+        (
+            open: filter(open, query: query),
+            recent: filterURLs(recent, query: query)
+        )
     }
 
     static func abbreviatedPath(_ path: String, homePath: String) -> String {
@@ -33,9 +36,30 @@ nonisolated enum WorkspaceMatcher {
         return path
     }
 
-    private static func score(_ candidate: Candidate, needle: String) -> Int? {
-        let name = candidate.name.lowercased()
-        let path = candidate.path.lowercased()
+    private static func filterItems<Item>(
+        _ items: [Item],
+        name: (Item) -> String,
+        path: (Item) -> String,
+        query: String
+    ) -> [Item] {
+        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard !needle.isEmpty else { return items }
+
+        var scored: [(score: Int, index: Int, item: Item)] = []
+        for (index, item) in items.enumerated() {
+            if let score = score(name: name(item), path: path(item), needle: needle) {
+                scored.append((score, index, item))
+            }
+        }
+        scored.sort { lhs, rhs in
+            lhs.score != rhs.score ? lhs.score < rhs.score : lhs.index < rhs.index
+        }
+        return scored.map(\.item)
+    }
+
+    private static func score(name rawName: String, path rawPath: String, needle: String) -> Int? {
+        let name = rawName.lowercased()
+        let path = rawPath.lowercased()
         if name == needle { return 0 }
         if name.hasPrefix(needle) { return 1 }
         if name.contains(needle) { return 2 }
@@ -54,6 +78,20 @@ nonisolated enum WorkspaceMatcher {
     }
 }
 
+private enum SwitcherEntry: Identifiable {
+    case open(Workspace)
+    case recent(URL)
+
+    var id: String {
+        switch self {
+        case .open(let workspace):
+            return "open:\(workspace.id.uuidString)"
+        case .recent(let url):
+            return "recent:\(url.standardizedFileURL.path)"
+        }
+    }
+}
+
 @MainActor
 struct WorkspaceQuickSwitcher: View {
     let appState: AppState
@@ -63,13 +101,20 @@ struct WorkspaceQuickSwitcher: View {
     @FocusState private var isSearchFocused: Bool
     @Environment(\.conchPalette) private var palette
 
-    private var filteredWorkspaces: [Workspace] {
+    private var filteredEntries: (open: [Workspace], recent: [URL], flat: [SwitcherEntry]) {
         let candidates = appState.workspaces.map {
             WorkspaceMatcher.Candidate(id: $0.id, name: $0.name, path: $0.rootURL.path)
         }
-        let ids = WorkspaceMatcher.filter(candidates, query: query)
+        let matched = WorkspaceMatcher.filter(
+            open: candidates,
+            recent: appState.availableRecentWorkspaceURLs,
+            query: query
+        )
         let byID = Dictionary(uniqueKeysWithValues: appState.workspaces.map { ($0.id, $0) })
-        return ids.compactMap { byID[$0] }
+        let openWorkspaces = matched.open.compactMap { byID[$0] }
+        let recentURLs = matched.recent
+        let flat = openWorkspaces.map(SwitcherEntry.open) + recentURLs.map(SwitcherEntry.recent)
+        return (open: openWorkspaces, recent: recentURLs, flat: flat)
     }
 
     var body: some View {
@@ -84,6 +129,13 @@ struct WorkspaceQuickSwitcher: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onAppear { isSearchFocused = true }
         .onChange(of: query) { _, _ in selectedIndex = 0 }
+        .onChange(of: filteredEntries.flat.count) { _, newCount in
+            if newCount == 0 {
+                selectedIndex = 0
+            } else if selectedIndex >= newCount {
+                selectedIndex = newCount - 1
+            }
+        }
         .onExitCommand(perform: dismiss)
     }
 
@@ -129,22 +181,58 @@ struct WorkspaceQuickSwitcher: View {
     }
 
     private var results: some View {
-        let workspaces = filteredWorkspaces
+        let matched = filteredEntries
+        let entries = matched.flat
+        let recentStartIndex = matched.open.count
         return ScrollViewReader { reader in
             ScrollView {
                 LazyVStack(spacing: 2) {
-                    if workspaces.isEmpty {
+                    if entries.isEmpty {
                         Text("No matching workspaces")
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundStyle(palette.textMuted)
                             .frame(maxWidth: .infinity)
                             .padding(.vertical, 18)
-                    }
-                    ForEach(Array(workspaces.enumerated()), id: \.element.id) { index, workspace in
-                        SwitcherRow(workspace: workspace, isSelected: index == selectedIndex) {
-                            select(workspace)
+                    } else {
+                        ForEach(Array(matched.open.enumerated()), id: \.element.id) { index, workspace in
+                            let entry = SwitcherEntry.open(workspace)
+                            SwitcherRow(
+                                name: workspace.name,
+                                path: workspace.rootURL.path,
+                                iconColor: workspace.hasError ? palette.errorRose : palette.textSecondary,
+                                trailingText: workspace.gitBranch,
+                                isSelected: index == selectedIndex
+                            ) {
+                                select(entry)
+                            }
+                            .id(entry.id)
                         }
-                        .id(workspace.id)
+
+                        if !matched.recent.isEmpty {
+                            Text("RECENT")
+                                .font(.system(size: 10, weight: .medium, design: .monospaced))
+                                .tracking(0.8)
+                                .foregroundStyle(palette.textMuted)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(.horizontal, 10)
+                                .padding(.top, matched.open.isEmpty ? 4 : 8)
+                                .padding(.bottom, 2)
+
+                            ForEach(Array(matched.recent.enumerated()), id: \.element) { offset, url in
+                                let entry = SwitcherEntry.recent(url)
+                                let index = recentStartIndex + offset
+                                SwitcherRow(
+                                    name: url.lastPathComponent,
+                                    path: url.path,
+                                    iconColor: palette.textMuted,
+                                    trailingText: "Recent",
+                                    isSelected: index == selectedIndex
+                                ) {
+                                    select(entry)
+                                }
+                                .id(entry.id)
+                            }
+                        }
                     }
                 }
                 .padding(6)
@@ -152,27 +240,33 @@ struct WorkspaceQuickSwitcher: View {
             .scrollIndicators(.never)
             .frame(maxHeight: 280)
             .onChange(of: selectedIndex) { _, index in
-                guard workspaces.indices.contains(index) else { return }
-                reader.scrollTo(workspaces[index].id)
+                guard entries.indices.contains(index) else { return }
+                reader.scrollTo(entries[index].id)
             }
         }
     }
 
     private func moveSelection(by delta: Int) -> KeyPress.Result {
-        let count = filteredWorkspaces.count
+        let count = filteredEntries.flat.count
         guard count > 0 else { return .handled }
-        selectedIndex = (selectedIndex + delta + count) % count
+        let clamped = min(max(selectedIndex, 0), count - 1)
+        selectedIndex = (clamped + delta + count) % count
         return .handled
     }
 
     private func selectCurrent() {
-        let workspaces = filteredWorkspaces
-        guard workspaces.indices.contains(selectedIndex) else { return }
-        select(workspaces[selectedIndex])
+        let entries = filteredEntries.flat
+        guard entries.indices.contains(selectedIndex) else { return }
+        select(entries[selectedIndex])
     }
 
-    private func select(_ workspace: Workspace) {
-        appState.activeWorkspaceID = workspace.id
+    private func select(_ entry: SwitcherEntry) {
+        switch entry {
+        case .open(let workspace):
+            appState.activeWorkspaceID = workspace.id
+        case .recent(let url):
+            _ = appState.addOrFocusWorkspace(at: url)
+        }
         dismiss()
     }
 
@@ -183,7 +277,10 @@ struct WorkspaceQuickSwitcher: View {
 
 @MainActor
 private struct SwitcherRow: View {
-    let workspace: Workspace
+    let name: String
+    let path: String
+    let iconColor: Color
+    let trailingText: String?
     let isSelected: Bool
     let onSelect: () -> Void
 
@@ -199,19 +296,16 @@ private struct SwitcherRow: View {
             HStack(spacing: 8) {
                 Image(systemName: "folder")
                     .font(.system(size: 12.5))
-                    .foregroundStyle(
-                        workspace.hasError ? palette.errorRose : palette.textSecondary
-                    )
+                    .foregroundStyle(iconColor)
                     .frame(width: 14)
 
-                Text(workspace.name)
+                Text(name)
                     .font(.system(size: 12.5, design: .monospaced))
                     .foregroundStyle(palette.textPrimary)
                     .lineLimit(1)
 
                 Text(
-                    WorkspaceMatcher.abbreviatedPath(
-                        workspace.rootURL.path, homePath: homePath)
+                    WorkspaceMatcher.abbreviatedPath(path, homePath: homePath)
                 )
                 .font(.system(size: 10.5, design: .monospaced))
                 .foregroundStyle(palette.textMuted)
@@ -220,8 +314,8 @@ private struct SwitcherRow: View {
 
                 Spacer(minLength: 4)
 
-                if let branch = workspace.gitBranch {
-                    Text(branch)
+                if let trailingText {
+                    Text(trailingText)
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(palette.textMuted)
                         .lineLimit(1)

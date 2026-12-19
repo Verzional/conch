@@ -37,6 +37,25 @@ struct WorkspaceQuickSwitcherTests {
         #expect(WorkspaceMatcher.filter(all, query: "zzz").isEmpty)
     }
 
+    @Test func filtersOpenAndRecentWorkspaces() {
+        let recentAlpha = URL(fileURLWithPath: "/archive/alpha-old")
+        let recentDelta = URL(fileURLWithPath: "/archive/delta")
+
+        let empty = WorkspaceMatcher.filter(open: all, recent: [recentAlpha, recentDelta], query: "")
+        #expect(empty.open == all.map(\.id))
+        #expect(empty.recent == [recentAlpha, recentDelta])
+
+        let both = WorkspaceMatcher.filter(
+            open: all, recent: [recentAlpha, recentDelta], query: "alpha")
+        #expect(both.open == [alpha.id, alphabet.id, beta.id])
+        #expect(both.recent == [recentAlpha])
+
+        let recentOnly = WorkspaceMatcher.filter(
+            open: all, recent: [recentAlpha, recentDelta], query: "delt")
+        #expect(recentOnly.open.isEmpty)
+        #expect(recentOnly.recent == [recentDelta])
+    }
+
     @Test func abbreviatesHomePath() {
         #expect(WorkspaceMatcher.abbreviatedPath("/hm/me/code", homePath: "/hm/me") == "~/code")
         #expect(WorkspaceMatcher.abbreviatedPath("/hm/me", homePath: "/hm/me/") == "~")
