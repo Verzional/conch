@@ -47,7 +47,12 @@ nonisolated enum EnvironmentDetector {
             fileManager.homeDirectoryForCurrentUser.appendingPathComponent(".local/bin").path,
         ]
         if let envPath = environment["PATH"] {
-            searchPaths.append(contentsOf: envPath.split(separator: ":").map(String.init))
+            searchPaths.append(
+                contentsOf: envPath
+                    .split(separator: ":")
+                    .map(String.init)
+                    .filter { $0.hasPrefix("/") }
+            )
         }
 
         for dir in searchPaths {

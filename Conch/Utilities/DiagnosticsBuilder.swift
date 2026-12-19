@@ -12,7 +12,7 @@ nonisolated struct DiagnosticsConfigWarning: Equatable, Sendable {
 
     init(_ diagnostic: ConfigDiagnostic) {
         self.line = diagnostic.line
-        self.message = diagnostic.message
+        self.message = diagnostic.diagnosticsSummary
     }
 }
 
@@ -76,6 +76,15 @@ nonisolated enum DiagnosticsBuilder {
             fdHardText = "\(snapshot.fileDescriptorHardLimit)"
         }
 
+        let sanitizedFontFamily = String(
+            snapshot.fontFamily.unicodeScalars.filter {
+                !CharacterSet.controlCharacters.contains($0)
+                    && !CharacterSet.newlines.contains($0)
+            }
+        ).trimmingCharacters(in: .whitespaces)
+        let displayFontFamily =
+            sanitizedFontFamily.isEmpty ? ConchConfig.fallbackFontFamily : sanitizedFontFamily
+
         var lines: [String] = [
             "Conch Diagnostics",
             "-----------------",
@@ -87,7 +96,7 @@ nonisolated enum DiagnosticsBuilder {
             "",
             "Config:",
             "- theme: \(snapshot.theme.rawValue)",
-            "- font: \(snapshot.fontFamily) \(fontSizeText)",
+            "- font: \(displayFontFamily) \(fontSizeText)",
             "- docked_input_bar: \(snapshot.dockedInputBar)",
             "- option_as_alt: \(snapshot.optionAsAlt.rawValue)",
             "- notifications: \(snapshot.notificationsEnabled) (threshold: \(snapshot.notificationThresholdSeconds)s)",

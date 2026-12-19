@@ -70,8 +70,15 @@ struct DiagnosticsBuilderTests {
 
         let configURL = root.appendingPathComponent("config.toml")
         try """
-        theme = "catppuccin-mocha"
+        font_family = "JetBrains\\nMono\u{0007}"
+        font_size = "SECRET_FONT_SIZE_VALUE"
+        theme = "SECRET_THEME_VALUE"
+        notifications_enabled = "SECRET_BOOL_VALUE"
+        notification_threshold_seconds = "SECRET_THRESHOLD_VALUE"
+        option_as_alt = "SECRET_ALT_VALUE"
         unknown_secret_key = "TOP_SECRET_TOKEN_VALUE_999"
+        [secret_section_TOKEN_123]
+        nested = "SECRET_NESTED"
         """.write(to: configURL, atomically: true, encoding: .utf8)
 
         let suiteName = "com.conch.tests.diag.\(UUID().uuidString)"
@@ -93,14 +100,29 @@ struct DiagnosticsBuilderTests {
 
         let report = coordinator.buildDiagnosticsReport()
 
-        #expect(report.contains("- theme: catppuccin-mocha"))
-        #expect(report.contains("- config_warnings: 1"))
-        #expect(report.contains("line 2:"))
+        #expect(report.contains("- font: JetBrainsMono 13pt"))
+        #expect(report.contains("- config_warnings: 7"))
+        #expect(report.contains("Invalid font_size"))
+        #expect(report.contains("Unknown theme"))
+        #expect(report.contains("Invalid boolean value"))
+        #expect(report.contains("Invalid notification_threshold_seconds"))
+        #expect(report.contains("Invalid option_as_alt"))
+        #expect(report.contains("Unknown key"))
+        #expect(report.contains("Unknown section"))
         #expect(report.contains("- active_processes: 1"))
 
-        // Privacy assertions: never leak workspace filesystem paths or raw config values.
+        // Privacy assertions: never leak workspace filesystem paths or raw config values/sections.
         #expect(!report.contains(secretWorkspaceName))
         #expect(!report.contains(secretWorkspaceURL.path))
+        #expect(!report.contains("SECRET_FONT_SIZE_VALUE"))
+        #expect(!report.contains("SECRET_THEME_VALUE"))
+        #expect(!report.contains("SECRET_BOOL_VALUE"))
+        #expect(!report.contains("SECRET_THRESHOLD_VALUE"))
+        #expect(!report.contains("SECRET_ALT_VALUE"))
         #expect(!report.contains("TOP_SECRET_TOKEN_VALUE_999"))
+        #expect(!report.contains("unknown_secret_key"))
+        #expect(!report.contains("secret_section_TOKEN_123"))
+        #expect(!report.contains("SECRET_NESTED"))
+        #expect(!report.contains("\u{0007}"))
     }
 }

@@ -55,5 +55,17 @@ struct EnvironmentDetectorTests {
         #expect(resolved?.path == tool.path)
         #expect(EnvironmentDetector.resolveExecutable(named: "conch-missing-tool", environment: [:]) == nil)
         #expect(EnvironmentDetector.resolveExecutable(named: tool.path, environment: [:])?.path == tool.path)
+
+        // Relative and empty PATH entries must be ignored.
+        let originalCWD = fm.currentDirectoryPath
+        fm.changeCurrentDirectoryPath(dir.deletingLastPathComponent().path)
+        defer { fm.changeCurrentDirectoryPath(originalCWD) }
+        let relativeDirName = dir.lastPathComponent
+        #expect(
+            EnvironmentDetector.resolveExecutable(
+                named: "conch-fake-tool",
+                environment: ["PATH": ":\(relativeDirName):.:./\(relativeDirName)"]
+            ) == nil
+        )
     }
 }

@@ -71,12 +71,14 @@ nonisolated struct ConfigDiagnostic: Identifiable, Equatable, Sendable {
     let id: String
     let line: Int
     let message: String
+    let diagnosticsSummary: String
     let rawLine: String
 
-    init(line: Int, message: String, rawLine: String) {
+    init(line: Int, message: String, diagnosticsSummary: String? = nil, rawLine: String) {
         self.id = "\(line):\(message)"
         self.line = line
         self.message = message
+        self.diagnosticsSummary = diagnosticsSummary ?? message
         self.rawLine = rawLine
     }
 }
@@ -238,6 +240,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         ConfigDiagnostic(
                             line: lineNumber,
                             message: "Unknown section '\(trimmed)'",
+                            diagnosticsSummary: "Unknown section",
                             rawLine: rawLine
                         )
                     )
@@ -250,6 +253,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                     ConfigDiagnostic(
                         line: lineNumber,
                         message: "Malformed line (expected 'key = value')",
+                        diagnosticsSummary: "Malformed line (expected 'key = value')",
                         rawLine: rawLine
                     )
                 )
@@ -271,6 +275,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         ConfigDiagnostic(
                             line: lineNumber,
                             message: "Unknown preset key '\(key)'",
+                            diagnosticsSummary: "Unknown preset key",
                             rawLine: rawLine
                         )
                     )
@@ -289,6 +294,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         ConfigDiagnostic(
                             line: lineNumber,
                             message: "Invalid font_size '\(value)'",
+                            diagnosticsSummary: "Invalid font_size",
                             rawLine: rawLine
                         )
                     )
@@ -301,6 +307,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         ConfigDiagnostic(
                             line: lineNumber,
                             message: "Unknown theme '\(value)'",
+                            diagnosticsSummary: "Unknown theme",
                             rawLine: rawLine
                         )
                     )
@@ -317,6 +324,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         ConfigDiagnostic(
                             line: lineNumber,
                             message: "Invalid boolean for '\(key)': '\(value)'",
+                            diagnosticsSummary: "Invalid boolean value",
                             rawLine: rawLine
                         )
                     )
@@ -329,6 +337,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         ConfigDiagnostic(
                             line: lineNumber,
                             message: "Invalid boolean for '\(key)': '\(value)'",
+                            diagnosticsSummary: "Invalid boolean value",
                             rawLine: rawLine
                         )
                     )
@@ -344,6 +353,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         ConfigDiagnostic(
                             line: lineNumber,
                             message: "Invalid notification_threshold_seconds '\(value)'",
+                            diagnosticsSummary: "Invalid notification_threshold_seconds",
                             rawLine: rawLine
                         )
                     )
@@ -358,6 +368,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         ConfigDiagnostic(
                             line: lineNumber,
                             message: "Invalid option_as_alt '\(value)'",
+                            diagnosticsSummary: "Invalid option_as_alt",
                             rawLine: rawLine
                         )
                     )
@@ -367,6 +378,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                     ConfigDiagnostic(
                         line: lineNumber,
                         message: "Unknown key '\(key)'",
+                        diagnosticsSummary: "Unknown key",
                         rawLine: rawLine
                     )
                 )
