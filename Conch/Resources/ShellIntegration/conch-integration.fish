@@ -34,6 +34,9 @@ set -g _conch_integration_loaded 1
 set -g _conch_initialized 0
 set -g _conch_did_initial_anchor 0
 set -g _CONCH_AT_INITIAL_ANCHOR 0
+set -g _CONCH_AT_RESTORED_ANCHOR 0
+set -g _conch_anchor_blank_above 0
+set -g _conch_restored_line_lens
 set -g _CONCH_RAN_INITIAL_COMMAND 0
 
 # Suppress default startup greeting when docked or launching a one-shot initial command.
@@ -59,14 +62,105 @@ end
 function clear --wraps clear
     command clear $argv
     if _conch_is_docked
+        set -g _CONCH_AT_RESTORED_ANCHOR 0
+        set -g _conch_restored_line_lens
         set -g _CONCH_AT_INITIAL_ANCHOR 1
         printf '\e[999;1H'
     end
 end
 
+function _conch_term_rows
+    set -l _sz (command stty size 2>/dev/null)
+    set -l _r ""
+    if test -n "$_sz"
+        set _r (string split ' ' -- "$_sz")[1]
+    end
+    if test -z "$_r"; or not string match -qr '^[0-9]+$' -- "$_r"; or test "$_r" -lt 1
+        set _r $LINES
+    end
+    if test -z "$_r"; or not string match -qr '^[0-9]+$' -- "$_r"; or test "$_r" -lt 1
+        echo 0
+    else
+        echo $_r
+    end
+end
+
+function _conch_term_cols
+    set -l _sz (command stty size 2>/dev/null)
+    set -l _c ""
+    if test -n "$_sz"
+        set _c (string split ' ' -- "$_sz")[2]
+    end
+    if test -z "$_c"; or not string match -qr '^[0-9]+$' -- "$_c"; or test "$_c" -lt 1
+        set _c $COLUMNS
+    end
+    if test -z "$_c"; or not string match -qr '^[0-9]+$' -- "$_c"; or test "$_c" -lt 1
+        echo 80
+    else
+        echo $_c
+    end
+end
+
+function _conch_measure_line_lens
+    set -l _lens
+    set -l _count 0
+    for _line in $argv
+        set -l _plain (string replace -ra '\e\[[0-9;?]*[^0-9;?]' '' -- "$_line")
+        set -a _lens (string length -- "$_plain")
+        set _count (math "$_count + 1")
+        if test "$_count" -ge 512
+            set -g _conch_restored_line_lens
+            return
+        end
+    end
+    set -g _conch_restored_line_lens $_lens
+end
+
+function _conch_visual_rows_for_cols
+    set -l _cols "$argv[1]"
+    if test -z "$_cols"; or test "$_cols" -lt 1
+        set _cols 80
+    end
+    set -l _rows 0
+    for _len in $_conch_restored_line_lens
+        if test "$_len" -gt 0
+            set _rows (math "$_rows + floor(($_len - 1) / $_cols) + 1")
+        else
+            set _rows (math "$_rows + 1")
+        end
+    end
+    if test "$_rows" -lt 1
+        set _rows 1
+    end
+    echo $_rows
+end
+
+function _conch_reanchor_restored
+    if test "$_CONCH_AT_RESTORED_ANCHOR" != "1"; or test (count $_conch_restored_line_lens) -eq 0; or not _conch_is_docked
+        return
+    end
+    set -l _new_rows (_conch_term_rows)
+    set -l _new_cols (_conch_term_cols)
+    if test "$_new_rows" -lt 1
+        return
+    end
+    set -l _vis (_conch_visual_rows_for_cols "$_new_cols")
+    set -l _total_rows (math "$_conch_anchor_blank_above + $_vis + 1")
+    if test "$_new_rows" -gt "$_total_rows"
+        set -l _gap (math "$_new_rows - $_total_rows")
+        printf '\e[%dT\e[999;1H' $_gap
+        set -g _conch_anchor_blank_above (math "$_conch_anchor_blank_above + $_gap")
+    end
+end
+
 function _conch_winch --on-signal WINCH
-    if test "$_CONCH_AT_INITIAL_ANCHOR" = "1"; and _conch_is_docked
+    if not _conch_is_docked
+        return
+    end
+    if test "$_CONCH_AT_INITIAL_ANCHOR" = "1"
         printf '\e[999;1H'
+    else if test "$_CONCH_AT_RESTORED_ANCHOR" = "1"
+        _conch_reanchor_restored
     end
 end
 
@@ -109,17 +203,37 @@ function _conch_precmd --on-event fish_prompt
 
         if not set -q CONCH_INITIAL_COMMAND; or test -z "$CONCH_INITIAL_COMMAND"
             if set -q CONCH_RESTORE_SCROLLBACK_FILE; and test -n "$CONCH_RESTORE_SCROLLBACK_FILE"; and test -f "$CONCH_RESTORE_SCROLLBACK_FILE"; and not test -L "$CONCH_RESTORE_SCROLLBACK_FILE"; and test -r "$CONCH_RESTORE_SCROLLBACK_FILE"; and string match -q '*.ansi' -- "$CONCH_RESTORE_SCROLLBACK_FILE"
-                set -g _conch_did_initial_anchor 1
-                set -g _CONCH_AT_INITIAL_ANCHOR 0
-                printf '\e[2J\e[3J\e[999;1H'
-                command cat -- "$CONCH_RESTORE_SCROLLBACK_FILE"
-                if _conch_is_docked
-                    printf '\e[0m\n\e[?25l'
-                else
-                    printf '\e[0m\n\e[?25h'
-                end
+                set -l _conch_lines (command cat -- "$CONCH_RESTORE_SCROLLBACK_FILE")
                 command rm -f -- "$CONCH_RESTORE_SCROLLBACK_FILE" 2>/dev/null
                 set -e CONCH_RESTORE_SCROLLBACK_FILE
+                while test (count $_conch_lines) -gt 0; and test -z "$_conch_lines[-1]"
+                    set -e _conch_lines[-1]
+                end
+                if test (count $_conch_lines) -gt 0
+                    set -g _conch_did_initial_anchor 1
+                    set -g _CONCH_AT_INITIAL_ANCHOR 0
+                    _conch_measure_line_lens $_conch_lines
+                    set -l _r0 (_conch_term_rows)
+                    if test "$_r0" -gt 0
+                        set -g _conch_anchor_blank_above (math "$_r0 - 1")
+                    else
+                        set -g _conch_anchor_blank_above 0
+                    end
+                    set -l _conch_buf (string join \n -- $_conch_lines)
+                    if _conch_is_docked
+                        printf '\e[2J\e[3J\e[999;1H%s\e[0m\n\e[?25l' "$_conch_buf"
+                        if test (count $_conch_restored_line_lens) -gt 0
+                            set -g _CONCH_AT_RESTORED_ANCHOR 1
+                            _conch_reanchor_restored
+                        else
+                            set -g _CONCH_AT_RESTORED_ANCHOR 0
+                        end
+                    else
+                        printf '\e[2J\e[3J\e[999;1H%s\e[0m\n\e[?25h' "$_conch_buf"
+                        set -g _CONCH_AT_RESTORED_ANCHOR 0
+                        set -g _conch_restored_line_lens
+                    end
+                end
             end
         else
             set -l _conch_init_cmd "$CONCH_INITIAL_COMMAND"
@@ -138,6 +252,8 @@ function _conch_precmd --on-event fish_prompt
 
     if not _conch_is_docked
         set -g _CONCH_AT_INITIAL_ANCHOR 0
+        set -g _CONCH_AT_RESTORED_ANCHOR 0
+        set -g _conch_restored_line_lens
         set -g _conch_did_initial_anchor 1
         printf '\e[?25h'
     else if test "$_conch_did_initial_anchor" != "1"
@@ -150,6 +266,9 @@ function _conch_precmd --on-event fish_prompt
             printf '\e[2J\e[3J\e[999;1H\e[?25l'
         end
     else
+        if test "$_CONCH_AT_RESTORED_ANCHOR" = "1"
+            _conch_reanchor_restored
+        end
         printf '\e[?25l'
     end
 
@@ -160,6 +279,8 @@ end
 
 function _conch_preexec --on-event fish_preexec
     set -l _conch_cmd "$argv[1]"
+    set -g _CONCH_AT_RESTORED_ANCHOR 0
+    set -g _conch_restored_line_lens
 
     if not _conch_is_docked
         set -g _CONCH_AT_INITIAL_ANCHOR 0

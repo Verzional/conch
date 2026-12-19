@@ -8,7 +8,6 @@ nonisolated struct ConchPalette: Equatable, Sendable {
     let dragShadowOpacity: Double
     let popoverShadowOpacity: Double
     let unfocusedPaneScrim: Color
-    let focusedPaneAccent: Color
 
     let canvas: Color
     let sidebar: Color
@@ -57,7 +56,6 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         self.dragShadowOpacity = dragShadowOpacity
         self.popoverShadowOpacity = popoverShadowOpacity
         self.unfocusedPaneScrim = Color.black.opacity(colorScheme == .light ? 0.055 : 0.24)
-        self.focusedPaneAccent = textSecondary.opacity(colorScheme == .light ? 0.45 : 0.55)
         self.canvas = canvas
         self.sidebar = sidebar
         self.elevated = elevated

@@ -486,4 +486,256 @@ struct TerminalConfigAdapterTests {
             #expect(terminalConfig.rendered.contains("minimum-contrast = \(expected)"))
         }
     }
+
+    @Test func restoredScrollbackStaysBottomAnchoredAcrossVerticalGrowAndShrink() async throws {
+        func readNonEmptyRows(from state: TerminalViewState) -> (rows: Int, lines: [(row: Int, text: String)]) {
+            guard let surface = state.surface, let metrics = state.surfaceSize else {
+                return (0, [])
+            }
+            let rows = Int(metrics.rows)
+            let cols = Int(metrics.columns)
+            var result: [(Int, String)] = []
+            for row in 0..<rows {
+                let start = row * cols
+                let end = start + cols - 1
+                let text = surface.readCells(start...end, columns: cols, viewport: true)?.text ?? ""
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    result.append((row, trimmed))
+                }
+            }
+            return (rows, result)
+        }
+
+        func verify(shell: String, lineCount: Int, shrinkThenGrowAgain: Bool) async throws {
+            let transcript = (1...lineCount)
+                .map { String(format: "\u{1B}[32mRESTORE_LINE_%02d\u{1B}[0m", $0) }
+                .joined(separator: "\n") + "\u{1B}[0m"
+
+            var config = ConchConfig.default
+            config.defaultShell = shell
+            config.dockedInputBar = true
+
+            let tab = TerminalTab(
+                name: "RestoreAnchor",
+                kind: .shell,
+                initialCommand: nil,
+                restoredScrollback: transcript
+            )
+            TerminalSurfaceBootstrapper.configureIfNeeded(
+                tab: tab,
+                workingDirectory: URL(fileURLWithPath: "/tmp", isDirectory: true),
+                config: config,
+                isActive: true
+            )
+
+            let state = tab.terminalState
+            let view = try #require(state.makePlatformView?() as? ConchTerminalView)
+            let initialSize = NSSize(width: 640, height: 390)
+            view.frame = NSRect(origin: .zero, size: initialSize)
+            view.delegate = state
+            view.controller = state.controller
+            view.configuration = state.configuration
+            view.setSurfaceVisible(true)
+
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: initialSize),
+                styleMask: [.titled],
+                backing: .buffered,
+                defer: false
+            )
+            window.contentView = view
+            window.layoutIfNeeded()
+
+            for _ in 0..<60 {
+                state.controller.tick()
+                try await Task.sleep(for: .milliseconds(25))
+                if state.workingDirectory != nil {
+                    break
+                }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            state.controller.tick()
+
+            let lastMarker = String(format: "RESTORE_LINE_%02d", lineCount)
+
+            let before = readNonEmptyRows(from: state)
+            #expect(before.rows >= 20, "shell=\(shell) before=\(before)")
+            #expect(before.lines.last?.text == lastMarker, "shell=\(shell) before=\(before)")
+            #expect(before.lines.last?.row == before.rows - 2, "shell=\(shell) before=\(before)")
+
+            // Grow vertically (simulating launch frame restore, zoom, or Full Screen).
+            let grownSize = NSSize(width: 640, height: 590)
+            window.setContentSize(grownSize)
+            view.frame = NSRect(origin: .zero, size: grownSize)
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(250))
+            state.controller.tick()
+
+            let afterGrow = readNonEmptyRows(from: state)
+            #expect(afterGrow.rows > before.rows)
+            #expect(afterGrow.lines.last?.text == lastMarker)
+            #expect(afterGrow.lines.last?.row == afterGrow.rows - 2)
+            let expectedVisibleAfterGrow = min(lineCount, afterGrow.rows - 1)
+            #expect(afterGrow.lines.count == expectedVisibleAfterGrow)
+
+            if shrinkThenGrowAgain {
+                let shrunkSize = NSSize(width: 640, height: 450)
+                window.setContentSize(shrunkSize)
+                view.frame = NSRect(origin: .zero, size: shrunkSize)
+                window.layoutIfNeeded()
+                try await Task.sleep(for: .milliseconds(200))
+                state.controller.tick()
+
+                let tallerSize = NSSize(width: 640, height: 670)
+                window.setContentSize(tallerSize)
+                view.frame = NSRect(origin: .zero, size: tallerSize)
+                window.layoutIfNeeded()
+                try await Task.sleep(for: .milliseconds(250))
+                state.controller.tick()
+
+                let afterSecondGrow = readNonEmptyRows(from: state)
+                #expect(afterSecondGrow.rows > afterGrow.rows)
+                #expect(afterSecondGrow.lines.last?.text == lastMarker)
+                #expect(afterSecondGrow.lines.last?.row == afterSecondGrow.rows - 2)
+                #expect(afterSecondGrow.lines.count == min(lineCount, afterSecondGrow.rows - 1))
+            }
+        }
+
+        try await verify(shell: "/bin/zsh", lineCount: 10, shrinkThenGrowAgain: true)
+        try await verify(shell: "/bin/zsh", lineCount: 40, shrinkThenGrowAgain: false)
+        try await verify(shell: "/bin/bash", lineCount: 10, shrinkThenGrowAgain: false)
+    }
+
+    @Test func restoredScrollback15And17LinesShareIdenticalBottomBaselineAcrossGrowAndShrink() async throws {
+        func readViewport(_ state: TerminalViewState) -> (rows: Int, lines: [(row: Int, text: String)]) {
+            guard let surface = state.surface, let metrics = state.surfaceSize else {
+                return (0, [])
+            }
+            let rows = Int(metrics.rows)
+            let cols = Int(metrics.columns)
+            var lines: [(Int, String)] = []
+            for row in 0..<rows {
+                let start = row * cols
+                let end = start + cols - 1
+                let text = surface.readCells(start...end, columns: cols, viewport: true)?.text ?? ""
+                let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                if !trimmed.isEmpty {
+                    lines.append((row, trimmed))
+                }
+            }
+            return (rows, lines)
+        }
+
+        func runCase(shell: String, lineCount: Int, trailingNewline: Bool) async throws -> (growRow: Int, growRows: Int, shrinkRow: Int, shrinkRows: Int) {
+            let lines = (1...lineCount).map { idx -> String in
+                if idx == 2 {
+                    // 48-char line that soft-wraps at 39 cols and unwraps at 57 cols
+                    return "\u{1B}[33mf523131\u{1B}[0m (\u{1B}[1;36mHEAD\u{1B}[0m -> \u{1B}[1;32mmain\u{1B}[0m) docs: add launch policies"
+                }
+                return String(format: "\u{1B}[32mLINE_%02d\u{1B}[0m", idx)
+            }
+            var transcript = lines.joined(separator: "\n") + "\u{1B}[0m"
+            if trailingNewline {
+                transcript += "\n"
+            }
+
+            var config = ConchConfig.default
+            config.defaultShell = shell
+            config.dockedInputBar = true
+            config.fontSize = 13
+
+            let tab = TerminalTab(
+                name: "Baseline",
+                kind: .shell,
+                initialCommand: nil,
+                restoredScrollback: transcript
+            )
+            TerminalSurfaceBootstrapper.configureIfNeeded(
+                tab: tab,
+                workingDirectory: URL(fileURLWithPath: "/tmp", isDirectory: true),
+                config: config,
+                isActive: true
+            )
+
+            let state = tab.terminalState
+            let view = try #require(state.makePlatformView?() as? ConchTerminalView)
+            // Start narrow & short (~26x39) so the 48-char line wraps, then grow in 2D to ~50x57 and shrink to ~36x57.
+            let sizeNarrow = NSSize(width: 335, height: 415)
+            let size50 = NSSize(width: 480, height: 820)
+            let size36 = NSSize(width: 480, height: 590)
+
+            view.frame = NSRect(origin: .zero, size: sizeNarrow)
+            view.delegate = state
+            view.controller = state.controller
+            view.configuration = state.configuration
+            view.setSurfaceVisible(true)
+
+            let window = NSWindow(
+                contentRect: NSRect(origin: .zero, size: sizeNarrow),
+                styleMask: [.titled],
+                backing: .buffered,
+                defer: false
+            )
+            window.contentView = view
+            window.layoutIfNeeded()
+
+            for _ in 0..<80 {
+                state.controller.tick()
+                try await Task.sleep(for: .milliseconds(25))
+                if state.workingDirectory != nil {
+                    break
+                }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            state.controller.tick()
+
+            let firstMarker = "LINE_01"
+            let lastMarker = String(format: "LINE_%02d", lineCount)
+
+            // Path A: 26x39 -> 50x57 2D grow (unwraps the 48-char line while growing vertically)
+            window.setContentSize(size50)
+            view.frame = NSRect(origin: .zero, size: size50)
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(250))
+            state.controller.tick()
+
+            let afterGrow = readViewport(state)
+            #expect(afterGrow.rows >= 45, "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
+            #expect(afterGrow.lines.count == lineCount, "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
+            #expect(afterGrow.lines.first?.text == firstMarker, "shell=\(shell) L=\(lineCount)")
+            #expect(afterGrow.lines.last?.text == lastMarker, "shell=\(shell) L=\(lineCount)")
+            #expect(afterGrow.lines.last?.row == afterGrow.rows - 2, "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
+
+            // Path B: 50x57 -> 36x57 shrink after grow
+            window.setContentSize(size36)
+            view.frame = NSRect(origin: .zero, size: size36)
+            window.layoutIfNeeded()
+            try await Task.sleep(for: .milliseconds(250))
+            state.controller.tick()
+
+            let afterShrink = readViewport(state)
+            #expect(afterShrink.rows >= 32 && afterShrink.rows < afterGrow.rows)
+            #expect(afterShrink.lines.count == lineCount, "shell=\(shell) L=\(lineCount)")
+            #expect(afterShrink.lines.first?.text == firstMarker, "shell=\(shell) L=\(lineCount)")
+            #expect(afterShrink.lines.last?.text == lastMarker, "shell=\(shell) L=\(lineCount)")
+            #expect(afterShrink.lines.last?.row == afterShrink.rows - 2, "shell=\(shell) L=\(lineCount)")
+
+            return (
+                growRow: afterGrow.lines.last?.row ?? -1,
+                growRows: afterGrow.rows,
+                shrinkRow: afterShrink.lines.last?.row ?? -1,
+                shrinkRows: afterShrink.rows
+            )
+        }
+
+        for shell in ["/bin/zsh", "/bin/bash"] {
+            let res15 = try await runCase(shell: shell, lineCount: 15, trailingNewline: true)
+            let res17 = try await runCase(shell: shell, lineCount: 17, trailingNewline: false)
+            #expect(res15.growRows == res17.growRows)
+            #expect(res15.growRow == res17.growRow)
+            #expect(res15.shrinkRows == res17.shrinkRows)
+            #expect(res15.shrinkRow == res17.shrinkRow)
+        }
+    }
 }

@@ -195,20 +195,10 @@ struct TerminalLeafView: View {
                     .transaction { $0.animation = nil }
             }
 
-            if isSplit && isVisibleInTab {
-                if !isFocused {
-                    palette.unfocusedPaneScrim
-                        .allowsHitTesting(false)
-                        .transaction { $0.animation = nil }
-                } else {
-                    VStack {
-                        Spacer(minLength: 0)
-                        palette.focusedPaneAccent
-                            .frame(height: 2)
-                    }
+            if isSplit && isVisibleInTab && !isFocused {
+                palette.unfocusedPaneScrim
                     .allowsHitTesting(false)
                     .transaction { $0.animation = nil }
-                }
             }
 
             if isVisibleInTab {

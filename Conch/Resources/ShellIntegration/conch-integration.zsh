@@ -28,6 +28,9 @@ builtin autoload -Uz add-zsh-hook
 
 typeset -g _conch_did_initial_anchor=0
 typeset -g _CONCH_AT_INITIAL_ANCHOR=0
+typeset -g _CONCH_AT_RESTORED_ANCHOR=0
+typeset -g _conch_anchor_blank_above=0
+typeset -g _conch_restored_line_lens=""
 typeset -g _CONCH_RAN_INITIAL_COMMAND=0
 typeset -g _conch_fallback_command_ran=0
 typeset -g PROMPT_EOL_MARK=""
@@ -50,13 +53,80 @@ _conch_is_docked() {
 clear() {
   command clear "$@"
   if _conch_is_docked; then
+    _CONCH_AT_RESTORED_ANCHOR=0
+    _conch_restored_line_lens=""
     _CONCH_AT_INITIAL_ANCHOR=1
     builtin printf '\e[999;1H'
   fi
 }
 
+_conch_term_size() {
+  local _sz="" _r="" _c=""
+  _sz="$(command stty size 2>/dev/null)" || _sz="$(command stty size </dev/tty 2>/dev/null)" || _sz=""
+  _r="${_sz%% *}"
+  _c="${_sz##* }"
+  if [[ "$_r" != <-> ]] || (( _r < 1 )); then
+    _r="${LINES:-0}"
+  fi
+  [[ "$_r" == <-> ]] && (( _r > 0 )) || _r=0
+  if [[ "$_c" != <-> ]] || (( _c < 1 )); then
+    _c="${COLUMNS:-80}"
+  fi
+  [[ "$_c" == <-> ]] && (( _c > 0 )) || _c=80
+  _conch_term_rows_out=$_r
+  _conch_term_cols_out=$_c
+}
+
+_conch_measure_line_lens() {
+  builtin setopt localoptions extendedglob
+  local _text="$1" _line _plain _count=0 _lens=""
+  for _line in "${(@ps:\n:)_text}"; do
+    _plain="${_line//$'\e'\[[0-9;?]#[^0-9;?]/}"
+    _lens+="${#_plain} "
+    (( _count += 1 ))
+    if (( _count >= 512 )); then
+      _conch_line_lens_out=""
+      _conch_line_count_out=$_count
+      return
+    fi
+  done
+  _conch_line_lens_out="$_lens"
+  _conch_line_count_out=$_count
+}
+
+_conch_visual_rows_for_cols() {
+  local _cols="$1" _rows=0 _len
+  (( _cols < 1 )) && _cols=80
+  for _len in ${=_conch_restored_line_lens}; do
+    if (( _len > 0 )); then
+      (( _rows += ((_len - 1) / _cols) + 1 ))
+    else
+      (( _rows += 1 ))
+    fi
+  done
+  (( _rows < 1 )) && _rows=1
+  _conch_visual_rows_out=$_rows
+}
+
+_conch_reanchor_restored() {
+  (( _CONCH_AT_RESTORED_ANCHOR )) || return
+  [[ -n "$_conch_restored_line_lens" ]] || return
+  _conch_is_docked || return
+  _conch_term_size
+  local _new_rows=$_conch_term_rows_out
+  local _new_cols=$_conch_term_cols_out
+  (( _new_rows > 0 )) || return
+  _conch_visual_rows_for_cols "$_new_cols"
+  local _total_rows=$(( _conch_anchor_blank_above + _conch_visual_rows_out + 1 ))
+  if (( _new_rows > _total_rows )); then
+    local _gap=$(( _new_rows - _total_rows ))
+    builtin printf '\e[%dT\e[999;1H' "$_gap"
+    (( _conch_anchor_blank_above += _gap ))
+  fi
+}
+
 # Chain any existing TRAPWINCH so launch-time / fullscreen resizes keep an empty
-# fresh (or freshly cleared) viewport anchored to the bottom row.
+# fresh (or freshly cleared) viewport and restored scrollback anchored to the bottom row.
 if (( $+functions[TRAPWINCH] )) && (( ! $+functions[_conch_orig_trapwinch] )); then
   functions[_conch_orig_trapwinch]="$functions[TRAPWINCH]"
 fi
@@ -65,8 +135,13 @@ TRAPWINCH() {
   if (( $+functions[_conch_orig_trapwinch] )); then
     _conch_orig_trapwinch "$@"
   fi
-  if (( _CONCH_AT_INITIAL_ANCHOR )) && _conch_is_docked; then
+  if ! _conch_is_docked; then
+    return
+  fi
+  if (( _CONCH_AT_INITIAL_ANCHOR )); then
     builtin printf '\e[999;1H'
+  elif (( _CONCH_AT_RESTORED_ANCHOR )); then
+    _conch_reanchor_restored
   fi
 }
 
@@ -107,6 +182,8 @@ _conch_precmd() {
       PS2="$PROMPT2"
     fi
     _CONCH_AT_INITIAL_ANCHOR=0
+    _CONCH_AT_RESTORED_ANCHOR=0
+    _conch_restored_line_lens=""
     if (( ! _conch_did_initial_anchor )); then
       _conch_did_initial_anchor=1
       _conch_is_initial=1
@@ -142,7 +219,11 @@ _conch_precmd() {
       builtin printf '\e[2J\e[3J\e[999;1H\e[?25l'
     fi
   else
-    # Hide the idle terminal cursor without saving/restoring cursor or erasing any lines.
+    # Reconcile any startup resize that arrived while a foreground child ran before precmd,
+    # then hide the idle terminal cursor without saving/restoring cursor or erasing any lines.
+    if (( _CONCH_AT_RESTORED_ANCHOR )); then
+      _conch_reanchor_restored
+    fi
     builtin printf '\e[?25l'
   fi
 
@@ -163,6 +244,8 @@ _conch_precmd() {
 
 _conch_preexec() {
   local _conch_cmd="$1"
+  _CONCH_AT_RESTORED_ANCHOR=0
+  _conch_restored_line_lens=""
 
   # Classic mode: leave the native terminal echo untouched.
   if ! _conch_is_docked; then
@@ -224,17 +307,35 @@ add-zsh-hook preexec _conch_preexec
 if (( ! ${+CONCH_INITIAL_COMMAND} || ${#CONCH_INITIAL_COMMAND} == 0 )) \
   && (( ${+CONCH_RESTORE_SCROLLBACK_FILE} )) \
   && [[ -n "$CONCH_RESTORE_SCROLLBACK_FILE" && -f "$CONCH_RESTORE_SCROLLBACK_FILE" && ! -L "$CONCH_RESTORE_SCROLLBACK_FILE" && -r "$CONCH_RESTORE_SCROLLBACK_FILE" && "$CONCH_RESTORE_SCROLLBACK_FILE" == *.ansi ]]; then
-  _conch_did_initial_anchor=1
-  _CONCH_AT_INITIAL_ANCHOR=0
-  builtin printf '\e[2J\e[3J\e[999;1H'
-  command cat -- "$CONCH_RESTORE_SCROLLBACK_FILE"
-  if _conch_is_docked; then
-    builtin printf '\e[0m\n\e[?25l'
-  else
-    builtin printf '\e[0m\n\e[?25h'
-  fi
+  _conch_buf="$(<"$CONCH_RESTORE_SCROLLBACK_FILE")"
   command rm -f -- "$CONCH_RESTORE_SCROLLBACK_FILE" 2>/dev/null
   unset CONCH_RESTORE_SCROLLBACK_FILE
+  if [[ -n "$_conch_buf" ]]; then
+    _conch_did_initial_anchor=1
+    _CONCH_AT_INITIAL_ANCHOR=0
+    _conch_measure_line_lens "$_conch_buf"
+    _conch_restored_line_lens="$_conch_line_lens_out"
+    _conch_term_size
+    if (( _conch_term_rows_out > 0 )); then
+      _conch_anchor_blank_above=$(( _conch_term_rows_out - 1 ))
+    else
+      _conch_anchor_blank_above=0
+    fi
+    if _conch_is_docked; then
+      builtin printf '\e[2J\e[3J\e[999;1H%s\e[0m\n\e[?25l' "$_conch_buf"
+      if [[ -n "$_conch_restored_line_lens" ]]; then
+        _CONCH_AT_RESTORED_ANCHOR=1
+        _conch_reanchor_restored
+      else
+        _CONCH_AT_RESTORED_ANCHOR=0
+      fi
+    else
+      builtin printf '\e[2J\e[3J\e[999;1H%s\e[0m\n\e[?25h' "$_conch_buf"
+      _CONCH_AT_RESTORED_ANCHOR=0
+      _conch_restored_line_lens=""
+    fi
+  fi
+  unset _conch_buf
 fi
 
 # Run one-shot preset command (e.g., `conch spawn`) once after user `.zshrc` and Ghostty

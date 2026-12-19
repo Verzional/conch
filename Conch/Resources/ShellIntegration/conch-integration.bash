@@ -13,12 +13,18 @@ _conch_integration_loaded=1
 
 [[ $- == *i* && -t 1 ]] || return
 
+shopt -s checkwinsize 2>/dev/null || true
+
 _conch_did_initial_anchor=0
 _CONCH_AT_INITIAL_ANCHOR=0
+_CONCH_AT_RESTORED_ANCHOR=0
+_conch_anchor_blank_above=0
+_conch_restored_line_lens=""
 _CONCH_RAN_INITIAL_COMMAND=0
 _conch_command_ran=0
 _conch_command_active=0
 _conch_in_prompt_command=1
+_conch_in_winch=0
 _conch_sentinel_prompt=$'\[\e]133;B\a\]'
 _conch_saved_ps1="${PS1-}"
 _conch_saved_ps2="${PS2-}"
@@ -38,8 +44,132 @@ _conch_is_docked() {
 clear() {
   command clear "$@"
   if _conch_is_docked; then
+    _CONCH_AT_RESTORED_ANCHOR=0
+    _conch_restored_line_lens=""
     _CONCH_AT_INITIAL_ANCHOR=1
     builtin printf '\e[999;1H'
+  fi
+}
+
+_conch_term_size() {
+  local _sz="" _r="" _c=""
+  _sz="$(command stty size 2>/dev/null)" || _sz="$(command stty size </dev/tty 2>/dev/null)" || _sz=""
+  _r="${_sz%% *}"
+  _c="${_sz##* }"
+  case "$_r" in
+    ''|*[!0-9]*) _r="${LINES:-0}" ;;
+  esac
+  case "$_r" in
+    ''|*[!0-9]*) _r=0 ;;
+  esac
+  case "$_c" in
+    ''|*[!0-9]*) _c="${COLUMNS:-80}" ;;
+  esac
+  case "$_c" in
+    ''|*[!0-9]*) _c=80 ;;
+  esac
+  if (( _c < 1 )); then
+    _c=80
+  fi
+  _conch_term_rows_out="$_r"
+  _conch_term_cols_out="$_c"
+}
+
+_conch_strip_ansi() {
+  local _s="$1" _prefix _after _csi=$'\e['
+  _conch_strip_ansi_out=""
+  while [[ "$_s" == *"$_csi"* ]]; do
+    _prefix="${_s%%"$_csi"*}"
+    _conch_strip_ansi_out="${_conch_strip_ansi_out}${_prefix}"
+    _after="${_s#*"$_csi"}"
+    case "$_after" in
+      *m*) _s="${_after#*m}" ;;
+      *) _s="" ;;
+    esac
+  done
+  _conch_strip_ansi_out="${_conch_strip_ansi_out}${_s}"
+}
+
+_conch_measure_line_lens() {
+  local _rest="$1" _line _len _count=0 _lens="" _csi=$'\e['
+  while :; do
+    case "$_rest" in
+      *$'\n'*)
+        _line="${_rest%%$'\n'*}"
+        _rest="${_rest#*$'\n'}"
+        if [[ "$_line" == *"$_csi"* ]]; then
+          _conch_strip_ansi "$_line"
+          _len=${#_conch_strip_ansi_out}
+        else
+          _len=${#_line}
+        fi
+        _lens="${_lens}${_len} "
+        _count=$(( _count + 1 ))
+        if (( _count >= 512 )); then
+          _conch_line_lens_out=""
+          return
+        fi
+        ;;
+      *)
+        if [[ "$_rest" == *"$_csi"* ]]; then
+          _conch_strip_ansi "$_rest"
+          _len=${#_conch_strip_ansi_out}
+        else
+          _len=${#_rest}
+        fi
+        _lens="${_lens}${_len} "
+        _count=$(( _count + 1 ))
+        break
+        ;;
+    esac
+  done
+  if (( _count >= 512 )); then
+    _conch_line_lens_out=""
+  else
+    _conch_line_lens_out="$_lens"
+  fi
+}
+
+_conch_visual_rows_for_cols() {
+  local _cols="$1" _rows=0 _len
+  if (( _cols < 1 )); then
+    _cols=80
+  fi
+  for _len in $_conch_restored_line_lens; do
+    if (( _len > 0 )); then
+      _rows=$(( _rows + ((_len - 1) / _cols) + 1 ))
+    else
+      _rows=$(( _rows + 1 ))
+    fi
+  done
+  if (( _rows < 1 )); then
+    _rows=1
+  fi
+  _conch_visual_rows_out=$_rows
+}
+
+_conch_reanchor_restored() {
+  if (( ! _CONCH_AT_RESTORED_ANCHOR )); then
+    return
+  fi
+  if [[ -z "${_conch_restored_line_lens:-}" ]]; then
+    return
+  fi
+  if ! _conch_is_docked; then
+    return
+  fi
+  _conch_term_size
+  local _new_rows="$_conch_term_rows_out"
+  local _new_cols="$_conch_term_cols_out"
+  if (( _new_rows < 1 )); then
+    return
+  fi
+  _conch_visual_rows_for_cols "$_new_cols"
+  local _total_rows=$(( _conch_anchor_blank_above + _conch_visual_rows_out + 1 ))
+  if (( _new_rows > _total_rows )); then
+    local _gap=$(( _new_rows - _total_rows ))
+    builtin printf '\e[%dT\e[999;1H' "$_gap"
+    _conch_anchor_blank_above=$(( _conch_anchor_blank_above + _gap ))
   fi
 }
 
@@ -114,6 +244,8 @@ _conch_precmd() {
       PS2="$_conch_saved_ps2"
     fi
     _CONCH_AT_INITIAL_ANCHOR=0
+    _CONCH_AT_RESTORED_ANCHOR=0
+    _conch_restored_line_lens=""
     if (( ! _conch_did_initial_anchor )); then
       _conch_did_initial_anchor=1
     fi
@@ -136,6 +268,9 @@ _conch_precmd() {
         builtin printf '\e[2J\e[3J\e[999;1H\e[?25l'
       fi
     else
+      if (( _CONCH_AT_RESTORED_ANCHOR )); then
+        _conch_reanchor_restored
+      fi
       builtin printf '\e[?25l'
     fi
   fi
@@ -154,12 +289,12 @@ _conch_precmd() {
 }
 
 _conch_debug_trap() {
-  if [[ "${_conch_in_prompt_command:-0}" == "1" || "${_conch_command_active:-0}" == "1" ]]; then
+  if [[ "${_conch_in_prompt_command:-0}" == "1" || "${_conch_in_winch:-0}" == "1" || "${_conch_command_active:-0}" == "1" ]]; then
     return
   fi
 
   local _conch_cmd="${BASH_COMMAND:-}"
-  if [[ -z "$_conch_cmd" || "$_conch_cmd" == "_conch_precmd" ]]; then
+  if [[ -z "$_conch_cmd" || "$_conch_cmd" == "_conch_precmd" || "$_conch_cmd" == "_conch_winch_trap" ]]; then
     return
   fi
 
@@ -173,6 +308,8 @@ _conch_debug_trap() {
 
   _conch_command_active=1
   _conch_command_ran=1
+  _CONCH_AT_RESTORED_ANCHOR=0
+  _conch_restored_line_lens=""
 
   if ! _conch_is_docked; then
     _CONCH_AT_INITIAL_ANCHOR=0
@@ -248,12 +385,20 @@ unset -f _conch_extract_trap_action
 unset _conch_existing_winch
 
 _conch_winch_trap() {
+  _conch_in_winch=1
   if [[ -n "${_conch_orig_winch_trap:-}" ]]; then
     eval -- "$_conch_orig_winch_trap"
   fi
-  if (( _CONCH_AT_INITIAL_ANCHOR )) && _conch_is_docked; then
-    builtin printf '\e[999;1H'
+  if ! _conch_is_docked; then
+    _conch_in_winch=0
+    return
   fi
+  if (( _CONCH_AT_INITIAL_ANCHOR )); then
+    builtin printf '\e[999;1H'
+  elif (( _CONCH_AT_RESTORED_ANCHOR )); then
+    _conch_reanchor_restored
+  fi
+  _conch_in_winch=0
 }
 
 _conch_ensure_prompt_command
@@ -262,17 +407,35 @@ trap '_conch_debug_trap' DEBUG
 
 # Restore persisted ANSI scrollback BEFORE the first prompt / OSC 133;A fires.
 if [[ -z "${CONCH_INITIAL_COMMAND:-}" && -n "${CONCH_RESTORE_SCROLLBACK_FILE:-}" && -f "$CONCH_RESTORE_SCROLLBACK_FILE" && ! -L "$CONCH_RESTORE_SCROLLBACK_FILE" && -r "$CONCH_RESTORE_SCROLLBACK_FILE" && "$CONCH_RESTORE_SCROLLBACK_FILE" == *.ansi ]]; then
-  _conch_did_initial_anchor=1
-  _CONCH_AT_INITIAL_ANCHOR=0
-  builtin printf '\e[2J\e[3J\e[999;1H'
-  command cat -- "$CONCH_RESTORE_SCROLLBACK_FILE"
-  if _conch_is_docked; then
-    builtin printf '\e[0m\n\e[?25l'
-  else
-    builtin printf '\e[0m\n\e[?25h'
-  fi
+  _conch_buf="$(<"$CONCH_RESTORE_SCROLLBACK_FILE")"
   command rm -f -- "$CONCH_RESTORE_SCROLLBACK_FILE" 2>/dev/null
   unset CONCH_RESTORE_SCROLLBACK_FILE
+  if [[ -n "$_conch_buf" ]]; then
+    _conch_did_initial_anchor=1
+    _CONCH_AT_INITIAL_ANCHOR=0
+    _conch_measure_line_lens "$_conch_buf"
+    _conch_restored_line_lens="$_conch_line_lens_out"
+    _conch_term_size
+    if (( _conch_term_rows_out > 0 )); then
+      _conch_anchor_blank_above=$(( _conch_term_rows_out - 1 ))
+    else
+      _conch_anchor_blank_above=0
+    fi
+    if _conch_is_docked; then
+      builtin printf '\e[2J\e[3J\e[999;1H%s\e[0m\n\e[?25l' "$_conch_buf"
+      if [[ -n "$_conch_restored_line_lens" ]]; then
+        _CONCH_AT_RESTORED_ANCHOR=1
+        _conch_reanchor_restored
+      else
+        _CONCH_AT_RESTORED_ANCHOR=0
+      fi
+    else
+      builtin printf '\e[2J\e[3J\e[999;1H%s\e[0m\n\e[?25h' "$_conch_buf"
+      _CONCH_AT_RESTORED_ANCHOR=0
+      _conch_restored_line_lens=""
+    fi
+  fi
+  unset _conch_buf
 fi
 
 # Run one-shot preset command once after profile load, preserving output above the dock.
@@ -284,6 +447,8 @@ if [[ -n "${CONCH_INITIAL_COMMAND:-}" ]]; then
   _CONCH_AT_INITIAL_ANCHOR=0
   _conch_command_active=1
   _conch_command_ran=1
+  _CONCH_AT_RESTORED_ANCHOR=0
+  _conch_restored_line_lens=""
 
   builtin printf '\e[?25h\e]133;C\a'
   eval -- "$_conch_init_cmd"
@@ -297,4 +462,5 @@ if [[ -n "${CONCH_INITIAL_COMMAND:-}" ]]; then
 fi
 
 _conch_command_active=0
-_conch_in_prompt_command=0
+# Keep `_conch_in_prompt_command=1` until the first `_conch_precmd` runs so
+# trailing rcfile cleanup commands never fire `_conch_debug_trap` during startup.
