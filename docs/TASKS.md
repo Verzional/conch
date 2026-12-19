@@ -144,7 +144,7 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
 
 - [x] **P4-04 — Unstaged Changes Popover (`⌘⇧E`) (`Conch/Features/Workspaces/UnstagedChangesPopover.swift`, `Conch/Features/Tabs/TabBarView.swift`)**
-  - Wire clicking the `± N` pill (or pressing `⌘⇧E`) to open a compact _Unstaged Changes_ popover listing modified files with per-file `+N -M` stats, quick Stage / 2-step Revert, and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5).
+  - Wire clicking the `± N` pill (or pressing `⌘⇧E`) to open a compact read-only _Unstaged Changes_ launcher popover listing modified files with per-file `+N -M` stats and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5; underlying `WorkspaceWatcher` Stage/Revert methods remain reserved for Phase 5).
   - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
 
 ---
@@ -156,7 +156,7 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
 - [x] **Split Panes & Schema v4 Persistence (Phase 2A)**
   - Added `TerminalPane`, `TerminalSplitLayout`, `TerminalSplitContainerView`, pane-keyed `ActiveTerminalInputBridge`, `⌘D` / `⌘⇧D` / `⌘[` / `⌘]` / `⌘⌥←→↑↓` split commands, and SQLite schema v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`).
 - [x] **Light Themes & Palette Appearance Sync (Phase 2B)**
-  - Added light theme presets (`tokyo-night-day`, `catppuccin-latte`), grouped theme selector in Settings, live `NSWindow` appearance sync, and adaptive overlay shadows/dimming.
+  - Expanded theme lineup to 7 dark + 7 light presets (`conch-abyss` default, `ghostty-dark`, `tokyo-night`, `catppuccin-mocha`, `dracula`, `night-owl`, `gruvbox-dark`, `conch-pearl`, `tomorrow-light`, `tokyo-night-day`, `catppuccin-latte`, `alucard`, `light-owl`, `gruvbox-light`), grouped 7:7 in Settings, with live `NSWindow` appearance sync and adaptive overlay shadows/dimming (`unfocusedPaneScrim`, `focusedPaneAccent`).
 - [x] **Safety Guards & Diagnostics (Phase 2D)**
   - Added `ActiveProcessGuard` close/quit confirmation sheets, `ConfigWarningBanner`, privacy-safe `DiagnosticsBuilder` (`Help → Copy Diagnostics`), `EnvironmentDetector`, and startup `RLIMIT_NOFILE` elevation.
 - [x] **macOS Integration, Empty Launcher & `⌘/` Shortcut Card (Phase 2C / 2E)**

@@ -11,12 +11,12 @@ A minimalistic native macOS terminal built around a workspace sidebar and horizo
 
 ## Features
 
-- **Workspace Sidebar & Live Git:** Project containers with persistent background sessions, drag-to-reorder, live branch and `+N -M` diff deltas, and the `⌘⇧E` Unstaged Changes popover (Stage, Stage All, 2-step Revert).
+- **Workspace Sidebar & Live Git:** Project containers with persistent background sessions, drag-to-reorder, live branch and `+N -M` diff deltas, and the read-only `⌘⇧E` Unstaged Changes launcher popover.
 - **Split Panes & Tabs:** Horizontal and vertical splits (`⌘D` / `⌘⇧D`, `⌘[` / `⌘]`, `⌘⌥←↑↓→`), shrinking tabs with drag-to-reorder, double-click inline rename, and full-ANSI scrollback restore across restarts.
 - **Docked Multi-Line Input Bar:** Optional bottom-pinned input bar with a live Classic mode toggle and automatic raw PTY/TUI handoff.
 - **Zero-Config Shell Integration:** Built-in `zsh`, `bash`, and `fish` integration with graceful fallback for other shells.
 - **Autocomplete & Search:** Upward-anchored autocomplete (history, live `pwd`, and 10 bundled command specs), `⌃R` reverse fuzzy history search, and `⌘F` / `⌘G` / `⌘⇧G` scrollback search.
-- **Calm Monochrome Themes:** 5 theme-synced dark and light palettes with live `NSWindow` appearance sync and configurable `option_as_alt`.
+- **Calm Monochrome Themes:** 14 theme-synced palettes (7 dark, 7 light) with live `NSWindow` appearance sync and configurable `option_as_alt`.
 - **macOS Integration & Safety:** Finder **Open With → Conch**, Finder **Services → Open in Conch**, Dock/sidebar folder drop, active-process close/quit guards, line-accurate config diagnostics, and Sparkle auto-updates.
 
 ---
@@ -43,7 +43,7 @@ Conch creates `~/.config/conch/config.toml` on first launch (with one-time auto-
 ```toml
 font_family = "SF Mono"
 font_size = 13
-theme = "ghostty-dark" # ghostty-dark | tokyo-night | catppuccin-mocha | tokyo-night-day | catppuccin-latte
+theme = "conch-abyss" # conch-abyss | ghostty-dark | tokyo-night | catppuccin-mocha | dracula | night-owl | gruvbox-dark | conch-pearl | tomorrow-light | tokyo-night-day | catppuccin-latte | alucard | light-owl | gruvbox-light
 default_shell = ""
 external_editor = ""
 docked_input_bar = true

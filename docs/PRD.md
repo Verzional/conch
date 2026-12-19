@@ -25,17 +25,17 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 ### 3.1 Color & Typography Tokens
 
-All 5 theme-synced palettes (3 dark: `ghostty-dark`, `tokyo-night`, `catppuccin-mocha`; 2 light: `tokyo-night-day`, `catppuccin-latte`) are defined in `ConchPalette`—see `DESIGN.md` for the full light and dark token spec. Default dark (`ghostty-dark`) values:
+All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-night`, `catppuccin-mocha`, `dracula`, `night-owl`, `gruvbox-dark`; 7 light: `conch-pearl`, `tomorrow-light`, `tokyo-night-day`, `catppuccin-latte`, `alucard`, `light-owl`, `gruvbox-light`) are defined in `ConchPalette`—see `DESIGN.md` for the full light and dark token spec. Default dark (`conch-abyss`) values:
 
 | Token                   | Value                                     | Usage                                       |
 | :---------------------- | :---------------------------------------- | :------------------------------------------ |
-| `canvas`                | `#111216`                                 | Main terminal & tab bar background          |
-| `sidebar`               | `#16181E`                                 | Workspace sidebar background                |
-| `hairline`              | `rgba(255, 255, 255, 0.07)`               | 1pt structural dividers & active tab border |
-| `activeRow`             | `rgba(255, 255, 255, 0.065)`              | Selected workspace / active tab pill        |
-| `hoverRow`              | `rgba(255, 255, 255, 0.035)`              | Hover highlight                             |
-| `errorRose`             | `#F43F5E`                                 | Error state tint on folder/tab icons ONLY   |
-| `diffGreen` / `diffRed` | `#4ADE80` / `#F87171` (95%, theme-synced via `ConchPalette`) | Git line deltas (`+N -M`) |
+| `canvas`                | `#161520`                                 | Main terminal & tab bar background          |
+| `sidebar`               | `#111019`                                 | Workspace sidebar background                |
+| `hairline`              | `rgba(212, 208, 236, 0.085)`              | 1pt structural dividers & active tab border |
+| `activeRow`             | `rgba(207, 201, 237, 0.08)`               | Selected workspace / active tab pill        |
+| `hoverRow`              | `rgba(207, 201, 237, 0.045)`              | Hover highlight                             |
+| `errorRose`             | `#F46A9B`                                 | Error state tint on folder/tab icons ONLY   |
+| `diffGreen` / `diffRed` | `#7CE0B8` / `#F46A9B` (95%, theme-synced via `ConchPalette`) | Git line deltas (`+N -M`) |
 | Typography              | Monospaced (`SF Mono` / `JetBrains Mono`) | Workspace names, branches, tabs, terminal   |
 
 ### 3.2 Window Chrome
@@ -68,7 +68,7 @@ All 5 theme-synced palettes (3 dark: `ghostty-dark`, `tokyo-night`, `catppuccin-
   - Monochrome tab icons (`sparkles` for Agent, `server.rack` for Server, `terminal` for Shell); tint muted rose **only** on error.
 - **Far Right Diff Pill:**
   - Single minimal `± N` pill showing **unstaged file count ONLY** (no duplicate `+N -M` line counts; hidden when count is `0`).
-  - Clicking opens a compact _Unstaged Changes_ popover (`⌘⇧E`) listing modified files with per-file `+N -M` stats; clicking a file opens `config.externalEditor` (ready to swap to the Mini Editor Drawer in Phase 5).
+  - Clicking opens a compact read-only _Unstaged Changes_ launcher popover (`⌘⇧E`) listing modified files with per-file `+N -M` stats; clicking a file opens `config.externalEditor` (ready to swap to the Mini Editor Drawer in Phase 5).
 
 ---
 
@@ -114,7 +114,7 @@ All 5 theme-synced palettes (3 dark: `ghostty-dark`, `tokyo-night`, `catppuccin-
 
 - **Native Scrollback Search (`⌘F` / `⌘G` / `⌘⇧G`):** Floating top-right monochrome pill (`TerminalSearchBar`) wired to Ghostty's built-in search engine with zero terminal reflow (`SIGWINCH`), visual down/up match traversal, and clean focus handoff with the docked input bar.
 - **Native macOS Background Alerts (`NotificationCoordinator`):** System banners + sound via `UNUserNotificationCenter` (zero extra sidebar/tab badges) for long-running command completion (configurable `notifications_enabled` and `notification_threshold_seconds` in `config.toml` / Settings), OSC 9 / OSC 777 desktop notifications, and rate-limited `BEL` alerts—suppressed for the frontmost key window's active tab, with cross-window click-to-focus routing.
-- **Multi-Window Support (`AppWindowCoordinator`, Option A):** `⌘N` opens a clean secondary scratch window seeded from the focused window's active workspace while keeping the primary window as the sole writer to `conch.sqlite` session state. Shared `ConchConfig` updates and live theme/font/appearance changes (`option_as_alt`, 3 dark + 2 light themes) propagate across all open windows simultaneously.
+- **Multi-Window Support (`AppWindowCoordinator`, Option A):** `⌘N` opens a clean secondary scratch window seeded from the focused window's active workspace while keeping the primary window as the sole writer to `conch.sqlite` session state. Shared `ConchConfig` updates and live theme/font/appearance changes (`option_as_alt`, 7 dark + 7 light themes) propagate across all open windows simultaneously.
 - **Active-Process Guards, Diagnostics & Shortcut Card:** `ActiveProcessGuard` protects active foreground processes on close/quit with confirmation sheets; `ConfigWarningBanner` surfaces line-accurate TOML parse diagnostics with click-to-open-line; `Help → Copy Diagnostics` (`DiagnosticsBuilder`) exports a privacy-safe diagnostic summary; and `⌘/` toggles the read-only `ShortcutCardOverlay`.
 - **macOS Folder Integration & Empty Launcher:** Dock drops, Finder **Open With → Conch**, Finder **Services → Open in Conch** (`Info.plist` `CFBundleDocumentTypes` + `NSServices`), and sidebar/canvas `.fileURL` drag-and-drop all route through `ExternalFolderResolver` (rejecting files, missing paths, and macOS packages). When zero workspaces are open, the sidebar stays blank below `WORKSPACES` (drop outline scoped below the header) and the canvas shows a grounded launcher with `GET STARTED` actions and up to 5 recent workspaces (`conch.recentWorkspacePaths`).
 
@@ -123,7 +123,7 @@ All 5 theme-synced palettes (3 dark: `ghostty-dark`, `tokyo-night`, `catppuccin-
 ## 5. Configuration & Persistence Model
 
 - **Automatic SQLite Session Persistence (`~/Library/Application Support/Conch/conch.sqlite`, schema v4):** Workspaces, workspace order, tabs (name, kind, initial command, last working directory, sort order), split trees (`split_layout`, `focused_pane_id`), per-pane scrollback (`pane_scrollback`), empty-session marker (`has_saved_session`), active selections, and per-tab/workspace command history persist automatically via `SQLiteSessionStore` (WAL mode, off `@MainActor`).
-- **Global Config (`~/.config/conch/config.toml`):** Auto-materialized on first launch with neutral defaults and one-time environment auto-detection (`EnvironmentDetector`) for installed editor and AI CLI—font family/size, all 5 theme presets (`ghostty-dark`, `tokyo-night`, `catppuccin-mocha`, `tokyo-night-day`, `catppuccin-latte`), `default_shell`, `external_editor`, `docked_input_bar`, `option_as_alt`, notification settings, line-accurate TOML diagnostics (`ConfigWarningBanner`), and named tab presets (`[[presets.<name>.tabs]]`). Editable via `⌘,` Settings window or any text editor.
+- **Global Config (`~/.config/conch/config.toml`):** Auto-materialized on first launch with neutral defaults and one-time environment auto-detection (`EnvironmentDetector`) for installed editor and AI CLI—font family/size, all 14 theme presets (`conch-abyss`, `ghostty-dark`, `tokyo-night`, `catppuccin-mocha`, `dracula`, `night-owl`, `gruvbox-dark`, `conch-pearl`, `tomorrow-light`, `tokyo-night-day`, `catppuccin-latte`, `alucard`, `light-owl`, `gruvbox-light`), `default_shell`, `external_editor`, `docked_input_bar`, `option_as_alt`, notification settings, line-accurate TOML diagnostics (`ConfigWarningBanner`), and named tab presets (`[[presets.<name>.tabs]]`). Editable via `⌘,` Settings window or any text editor.
 - **Named Tab Presets & `conch spawn [preset]`:** Per-repo `.conch.toml` is retired in favor of global presets in `~/.config/conch/config.toml`. Running `conch spawn` (or `conch spawn <name>`) in a Shell tab—or choosing **`Tabs → Spawn Preset`** from the menu bar—live-reloads `config.toml` and spawns the preset's tabs into the active workspace:
   ```toml
   # Tab presets for `conch spawn` and `conch spawn <name>`
@@ -174,8 +174,8 @@ All 5 theme-synced palettes (3 dark: `ghostty-dark`, `tokyo-night`, `catppuccin-
 ## 7. Delivery Roadmap
 
 - **v1.0.0 (Shipped):**
-  - **Foundation & Chrome:** Swift 6 + `libghostty-spm` persistent multi-workspace PTY host, animated `WorkspaceSidebar`, hidden-titlebar chrome, shrinking `TabBarView`, drag-to-reorder, double-click inline rename, and 5 theme-synced dark/light palettes (`ConchPalette`).
-  - **Navigation, Search & Git:** `⌘ + Click` link/file resolution, `⌘⇧C` OSC 133 block copy, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `WorkspaceWatcher` (`FSEvents` + Git), sidebar `+N -M` deltas, and `⌘⇧E` Unstaged Changes popover (Stage, Stage All, 2-step Revert).
+  - **Foundation & Chrome:** Swift 6 + `libghostty-spm` persistent multi-workspace PTY host, animated `WorkspaceSidebar`, hidden-titlebar chrome, shrinking `TabBarView`, drag-to-reorder, double-click inline rename, and 14 theme-synced dark/light palettes (`ConchPalette`).
+  - **Navigation, Search & Git:** `⌘ + Click` link/file resolution, `⌘⇧C` OSC 133 block copy, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `WorkspaceWatcher` (`FSEvents` + Git), sidebar `+N -M` deltas, and read-only `⌘⇧E` Unstaged Changes launcher popover.
   - **Input, Shells & Autocomplete:** Optional docked multi-line input bar with live Classic toggle and 150ms PTY/TUI handoff, zero-config `zsh` / `bash` / `fish` integration + fallback, multi-shell history parsing, 10 bundled autocomplete specs (`git`, `pnpm`, `npm`, `bun`, `yarn`, `go`, `cargo`, `docker`, `gh`, `antigravity`), and `⌃R` reverse fuzzy history search.
   - **Splits, Persistence & Multi-Window:** Recursive `TerminalPane` / `TerminalSplitNode` split panes (`⌘D` / `⌘⇧D`, `⌘[` / `⌘]`, `⌘⌥←↑↓→`), `SQLiteSessionStore` v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`), global `config.toml` with neutral first-run auto-detection and `conch spawn [preset]` / `Tabs → Spawn Preset`, `option_as_alt`, and `⌘N` / `⌘⇧W` multi-window (`AppWindowCoordinator`).
   - **macOS Integration & Safety:** Dock drop, Finder **Open With / Services → Open in Conch**, zero-workspace empty launcher with recent workspaces, `NotificationCoordinator` background alerts, `ActiveProcessGuard` close/quit guards, `ConfigWarningBanner` line-accurate diagnostics, `Help → Copy Diagnostics`, `⌘/` `ShortcutCardOverlay`, and Sparkle 2 auto-updates.

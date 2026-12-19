@@ -73,7 +73,7 @@ Conch/                                  # Outer Git repository root
     │   ├── Workspaces/
     │   │   ├── WorkspaceSidebar.swift  # Sidebar UI, drag-to-reorder, context menu
     │   │   ├── WorkspaceQuickSwitcher.swift # Centered ⌘K workspace switcher
-    │   │   ├── UnstagedChangesPopover.swift # Floating ⌘⇧E unstaged diff list with Stage / Stage All / 2-step Revert
+    │   │   ├── UnstagedChangesPopover.swift # Floating ⌘⇧E read-only unstaged changes launcher popover
     │   │   └── WorkspaceWatcher.swift  # Off-MainActor FSEvents + background git status/diff actor
     │   ├── Tabs/
     │   │   ├── TabBarView.swift        # Shrinking tabs, drag-to-reorder, inline rename, + button, ± N pill

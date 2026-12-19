@@ -6,21 +6,45 @@
 
 All views read semantic tokens from `ConchPalette` (switched live via `ConchConfig.theme`). Window backgrounds (`NSWindow.backgroundColor`) use `palette.nsCanvas`; AppKit text views use `palette.nsTextPrimary`.
 
-| Token | Ghostty Dark (`ghosttyDark`) | Tokyo Night (`tokyoNight`) | Catppuccin Mocha (`catppuccinMocha`) | Tokyo Night Day (`tokyoNightDay`) | Catppuccin Latte (`catppuccinLatte`) | Usage |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| `canvas` / `nsCanvas` | `#111216` | `#1A1B26` | `#1E1E2E` | `#E1E2E7` | `#EFF1F5` | Terminal surface, tab bar, Settings canvas & titlebar |
-| `sidebar` | `#16181E` | `#16161E` | `#181825` | `#D0D5E3` | `#E6E9EF` | Workspace sidebar & input well backgrounds |
-| `elevated` | `#1C1F27` | `#1F2335` | `#242436` | `#EBECEF` | `#F7F8FB` | Floating popovers, pills, monochrome controls |
-| `hairline` | `white @ 7%` | `#C0CAF5 @ 8%` | `#CDD6F4 @ 8%` | `#3760BF @ 12%` | `#4C4F69 @ 12%` | 1pt structural dividers & resting borders |
-| `hairlineElevated` | `white @ 11%` | `#C0CAF5 @ 13%` | `#CDD6F4 @ 13%` | `#3760BF @ 22%` | `#4C4F69 @ 22%` | Active tab pill border, focused inputs, popover borders |
-| `activeRow` | `white @ 6.5%` | `#C0CAF5 @ 7.5%` | `#CDD6F4 @ 7.5%` | `#3760BF @ 9%` | `#4C4F69 @ 9%` | Active workspace row, active tab/scope pill |
-| `hoverRow` | `white @ 3.5%` | `#C0CAF5 @ 4%` | `#CDD6F4 @ 4%` | `#3760BF @ 5%` | `#4C4F69 @ 4.5%` | Hover row and button fill |
-| `textPrimary` / `nsTextPrimary` | `white @ 92%` | `#C0CAF5 @ 94%` | `#CDD6F4 @ 94%` | `#3760BF @ 96%` | `#4C4F69 @ 96%` | Active titles, terminal/input text |
-| `textSecondary` | `white @ 62%` | `#A9B1D6 @ 68%` | `#BAC2DE @ 68%` | `#6172B0 @ 88%` | `#5C5F77 @ 78%` | Inactive tabs, secondary labels |
-| `textMuted` | `white @ 38%` | `#A9B1D6 @ 42%` | `#BAC2DE @ 42%` | `#6172B0 @ 62%` | `#6C6F85 @ 62%` | Section headers, shortcut hints, placeholders |
-| `errorRose` | `#F43F5E` | `#F7768E` | `#F38BA8` | `#F52A65` | `#D20F39` | Error tint on folder/tab icons & armed revert ONLY |
-| `diffGreen` | `#4ADE80 @ 95%` | `#9ECE6A @ 95%` | `#A6E3A1 @ 95%` | `#587539 @ 95%` | `#40A02B @ 95%` | Git `+N` additions ONLY |
-| `diffRed` | `#F87171 @ 95%` | `#F7768E @ 95%` | `#F38BA8 @ 95%` | `#F52A65 @ 95%` | `#D20F39 @ 95%` | Git `-M` deletions ONLY |
+### Dark Palettes (7)
+
+| Token | Conch Abyss (`conchAbyss`, default) | Ghostty Dark (`ghosttyDark`) | Tokyo Night (`tokyoNight`) | Catppuccin Mocha (`catppuccinMocha`) | Dracula (`dracula`) | Night Owl (`nightOwl`) | Gruvbox Dark (`gruvboxDark`) | Usage |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `canvas` / `nsCanvas` | `#161520` | `#282C34` | `#1A1B26` | `#1E1E2E` | `#282A36` | `#011627` | `#282828` | Terminal surface, tab bar, Settings canvas & titlebar |
+| `sidebar` | `#111019` | `#21252B` | `#16161E` | `#181825` | `#21222C` | `#01111D` | `#1D2021` | Workspace sidebar & input well backgrounds |
+| `elevated` | `#1E1D2B` | `#2F343F` | `#1F2335` | `#242436` | `#343746` | `#0B2942` | `#3C3836` | Floating popovers, pills, monochrome controls |
+| `hairline` | `#D4D0EC @ 8.5%` | `white @ 8%` | `#C0CAF5 @ 8%` | `#CDD6F4 @ 8%` | `#F8F8F2 @ 8%` | `#D6DEEB @ 9%` | `#EBDBB2 @ 9%` | 1pt structural dividers & resting borders |
+| `hairlineElevated` | `#D4D0EC @ 16%` | `white @ 14%` | `#C0CAF5 @ 13%` | `#CDD6F4 @ 13%` | `#F8F8F2 @ 14%` | `#D6DEEB @ 16%` | `#EBDBB2 @ 15%` | Active tab pill border, focused inputs, popover borders |
+| `activeRow` | `#CFC9ED @ 8%` | `white @ 7.5%` | `#C0CAF5 @ 7.5%` | `#CDD6F4 @ 7.5%` | `#F8F8F2 @ 8%` | `#D6DEEB @ 8%` | `#EBDBB2 @ 8%` | Active workspace row, active tab/scope pill |
+| `hoverRow` | `#CFC9ED @ 4.5%` | `white @ 4%` | `#C0CAF5 @ 4%` | `#CDD6F4 @ 4%` | `#F8F8F2 @ 4%` | `#D6DEEB @ 4%` | `#EBDBB2 @ 4%` | Hover row and button fill |
+| `textPrimary` / `nsTextPrimary` | `#E6E4F0 @ 95%` | `white @ 94%` | `#C0CAF5 @ 94%` | `#CDD6F4 @ 94%` | `#F8F8F2 @ 95%` | `#D6DEEB @ 95%` | `#EBDBB2 @ 95%` | Active titles, terminal/input text |
+| `textSecondary` | `#A8A4BD @ 82%` | `#C4C8C6 @ 74%` | `#A9B1D6 @ 68%` | `#BAC2DE @ 68%` | `#F8F8F2 @ 68%` | `#80A4C2 @ 82%` | `#BDAE93 @ 80%` | Inactive tabs, secondary labels |
+| `textMuted` | `#716D87 @ 86%` | `#C4C8C6 @ 46%` | `#A9B1D6 @ 42%` | `#BAC2DE @ 42%` | `#6272A4 @ 92%` | `#5F7E97 @ 85%` | `#928374 @ 88%` | Section headers, shortcut hints, placeholders |
+| `errorRose` | `#F46A9B` | `#CC6566` | `#F7768E` | `#F38BA8` | `#FF5555` | `#EF5350` | `#FB4934` | Error tint on folder/tab icons ONLY |
+| `diffGreen` | `#7CE0B8 @ 95%` | `#B6BD68 @ 95%` | `#9ECE6A @ 95%` | `#A6E3A1 @ 95%` | `#50FA7B @ 95%` | `#22DA6E @ 95%` | `#B8BB26 @ 95%` | Git `+N` additions ONLY |
+| `diffRed` | `#F46A9B @ 95%` | `#CC6566 @ 95%` | `#F7768E @ 95%` | `#F38BA8 @ 95%` | `#FF5555 @ 95%` | `#EF5350 @ 95%` | `#FB4934 @ 95%` | Git `-M` deletions ONLY |
+| `unfocusedPaneScrim` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | Split-pane unfocused dimming scrim |
+| `focusedPaneAccent` | `textSecondary @ 55%` | `textSecondary @ 55%` | `textSecondary @ 55%` | `textSecondary @ 55%` | `textSecondary @ 55%` | `textSecondary @ 55%` | `textSecondary @ 55%` | Split-pane 2pt bottom-edge focus bar |
+
+### Light Palettes (7)
+
+| Token | Conch Pearl (`conchPearl`) | Tomorrow Light (`tomorrowLight`) | Tokyo Night Day (`tokyoNightDay`) | Catppuccin Latte (`catppuccinLatte`) | Alucard (`alucard`) | Light Owl (`lightOwl`) | Gruvbox Light (`gruvboxLight`) | Usage |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| `canvas` / `nsCanvas` | `#FAF8F6` | `#FFFFFF` | `#E1E2E7` | `#EFF1F5` | `#FFFBEB` | `#FBFBFB` | `#FBF1C7` | Terminal surface, tab bar, Settings canvas & titlebar |
+| `sidebar` | `#F1ECE8` | `#F3F3F3` | `#D0D5E3` | `#E6E9EF` | `#ECE9DF` | `#F0F0F0` | `#EBDBB2` | Workspace sidebar & input well backgrounds |
+| `elevated` | `#FFFFFF` | `#EFEFEF` | `#EBECEF` | `#F7F8FB` | `#EFEDDC` | `#FFFFFF` | `#F9F5D7` | Floating popovers, pills, monochrome controls |
+| `hairline` | `#3D3552 @ 11%` | `#4D4D4C @ 11%` | `#3760BF @ 12%` | `#4C4F69 @ 12%` | `#6C664B @ 16%` | `#403F53 @ 11%` | `#3C3836 @ 12%` | 1pt structural dividers & resting borders |
+| `hairlineElevated` | `#3D3552 @ 21%` | `#4D4D4C @ 21%` | `#3760BF @ 22%` | `#4C4F69 @ 22%` | `#6C664B @ 28%` | `#403F53 @ 21%` | `#3C3836 @ 22%` | Active tab pill border, focused inputs, popover borders |
+| `activeRow` | `#3D3552 @ 8%` | `#4D4D4C @ 8%` | `#3760BF @ 9%` | `#4C4F69 @ 9%` | `#6C664B @ 10%` | `#403F53 @ 8%` | `#3C3836 @ 8.5%` | Active workspace row, active tab/scope pill |
+| `hoverRow` | `#3D3552 @ 4.5%` | `#4D4D4C @ 4.5%` | `#3760BF @ 5%` | `#4C4F69 @ 4.5%` | `#6C664B @ 5.5%` | `#403F53 @ 4.5%` | `#3C3836 @ 4.5%` | Hover row and button fill |
+| `textPrimary` / `nsTextPrimary` | `#231F30 @ 95%` | `#4D4D4C @ 96%` | `#3760BF @ 96%` | `#4C4F69 @ 96%` | `#1F1F1F @ 96%` | `#403F53 @ 96%` | `#3C3836 @ 96%` | Active titles, terminal/input text |
+| `textSecondary` | `#544D68 @ 86%` | `#4D4D4C @ 76%` | `#6172B0 @ 88%` | `#5C5F77 @ 78%` | `#1F1F1F @ 74%` | `#403F53 @ 76%` | `#504945 @ 82%` | Inactive tabs, secondary labels |
+| `textMuted` | `#847D99 @ 86%` | `#8E908C @ 92%` | `#6172B0 @ 62%` | `#6C6F85 @ 62%` | `#6C664B @ 88%` | `#989FB1 @ 95%` | `#7C6F64 @ 82%` | Section headers, shortcut hints, placeholders |
+| `errorRose` | `#C43D67` | `#C82829` | `#F52A65` | `#D20F39` | `#CB3A2A` | `#DE3D3B` | `#9D0006` | Error tint on folder/tab icons ONLY |
+| `diffGreen` | `#1F7C5A @ 95%` | `#718C00 @ 95%` | `#587539 @ 95%` | `#40A02B @ 95%` | `#14710A @ 95%` | `#08916A @ 95%` | `#79740E @ 95%` | Git `+N` additions ONLY |
+| `diffRed` | `#C43D67 @ 95%` | `#C82829 @ 95%` | `#F52A65 @ 95%` | `#D20F39 @ 95%` | `#CB3A2A @ 95%` | `#DE3D3B @ 95%` | `#9D0006 @ 95%` | Git `-M` deletions ONLY |
+| `unfocusedPaneScrim` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | Split-pane unfocused dimming scrim |
+| `focusedPaneAccent` | `textSecondary @ 45%` | `textSecondary @ 45%` | `textSecondary @ 45%` | `textSecondary @ 45%` | `textSecondary @ 45%` | `textSecondary @ 45%` | `textSecondary @ 45%` | Split-pane 2pt bottom-edge focus bar |
 
 ## Typography & Density
 
