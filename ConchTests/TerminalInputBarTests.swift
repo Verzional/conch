@@ -261,6 +261,54 @@ struct TerminalInputBarTests {
         )
     }
 
+    @Test func resolvesDisplayFullPathWithTildeAbbreviation() {
+        let home = URL(fileURLWithPath: "/hm/dev", isDirectory: true)
+        let fallback = URL(fileURLWithPath: "/hm/dev/Conch", isDirectory: true)
+
+        #expect(
+            TerminalInputBarPolicy.displayFullPath(
+                liveWorkingDirectory: "/hm/dev",
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "~"
+        )
+        #expect(
+            TerminalInputBarPolicy.displayFullPath(
+                liveWorkingDirectory: "/hm/dev/Conch/src",
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "~/Conch/src"
+        )
+        #expect(
+            TerminalInputBarPolicy.displayFullPath(
+                liveWorkingDirectory: "/opt/tools/bin",
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "/opt/tools/bin"
+        )
+        #expect(
+            TerminalInputBarPolicy.displayFullPath(
+                liveWorkingDirectory: "file:///hm/dev/Projects/Conch",
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "~/Projects/Conch"
+        )
+        #expect(
+            TerminalInputBarPolicy.displayFullPath(
+                liveWorkingDirectory: nil,
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "~/Conch"
+        )
+        #expect(
+            TerminalInputBarPolicy.displayFullPath(
+                liveWorkingDirectory: "/",
+                fallbackWorkingDirectory: fallback,
+                homeDirectory: home
+            ) == "/"
+        )
+    }
+
     @Test func graceStateMachineKeepsBarVisibleForFastCommands() {
         var state = CommandExecutionVisibilityState()
         #expect(CommandExecutionVisibilityState.graceDelayMilliseconds == 150)

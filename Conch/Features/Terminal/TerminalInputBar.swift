@@ -458,24 +458,50 @@ nonisolated enum TerminalInputBarPolicy {
         fallbackWorkingDirectory: URL,
         homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
     ) -> String {
-        let resolvedURL: URL
-        if let raw = liveWorkingDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
-            !raw.isEmpty
-        {
-            if raw.lowercased().hasPrefix("file://"), let url = URL(string: raw), url.isFileURL {
-                resolvedURL = url.standardizedFileURL
-            } else {
-                resolvedURL = URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
-            }
-        } else {
-            resolvedURL = fallbackWorkingDirectory.standardizedFileURL
-        }
-
+        let resolvedURL = resolveWorkingDirectoryURL(
+            liveWorkingDirectory: liveWorkingDirectory,
+            fallbackWorkingDirectory: fallbackWorkingDirectory
+        )
         if resolvedURL.path == homeDirectory.standardizedFileURL.path {
             return "~"
         }
         let component = resolvedURL.lastPathComponent
         return component.isEmpty ? "/" : component
+    }
+
+    static func displayFullPath(
+        liveWorkingDirectory: String?,
+        fallbackWorkingDirectory: URL,
+        homeDirectory: URL = FileManager.default.homeDirectoryForCurrentUser
+    ) -> String {
+        let resolvedPath = resolveWorkingDirectoryURL(
+            liveWorkingDirectory: liveWorkingDirectory,
+            fallbackWorkingDirectory: fallbackWorkingDirectory
+        ).path
+        let homePath = homeDirectory.standardizedFileURL.path
+        if resolvedPath == homePath {
+            return "~"
+        }
+        let homePrefix = homePath.hasSuffix("/") ? homePath : homePath + "/"
+        if resolvedPath.hasPrefix(homePrefix) {
+            return "~/" + resolvedPath.dropFirst(homePrefix.count)
+        }
+        return resolvedPath.isEmpty ? "/" : resolvedPath
+    }
+
+    private static func resolveWorkingDirectoryURL(
+        liveWorkingDirectory: String?,
+        fallbackWorkingDirectory: URL
+    ) -> URL {
+        if let raw = liveWorkingDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !raw.isEmpty
+        {
+            if raw.lowercased().hasPrefix("file://"), let url = URL(string: raw), url.isFileURL {
+                return url.standardizedFileURL
+            }
+            return URL(fileURLWithPath: raw, isDirectory: true).standardizedFileURL
+        }
+        return fallbackWorkingDirectory.standardizedFileURL
     }
 }
 
@@ -523,6 +549,7 @@ final class ActiveTerminalInputBridge {
     var activePaneID: UUID?
     var isVisible: Bool = false
     var folderName: String = ""
+    var folderFullPath: String = ""
     var draft: String = ""
     var isFocused: Bool = false
     var isAutocompleteVisible: Bool = false
@@ -715,6 +742,7 @@ struct TerminalInputBar: View {
                         .foregroundStyle(palette.textSecondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .help(bridge.folderFullPath)
 
                     Text("›")
                         .font(prefixFont)

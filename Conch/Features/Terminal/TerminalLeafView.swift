@@ -160,6 +160,13 @@ struct TerminalLeafView: View {
         )
     }
 
+    private var activeFolderFullPath: String {
+        TerminalInputBarPolicy.displayFullPath(
+            liveWorkingDirectory: state.workingDirectory,
+            fallbackWorkingDirectory: workingDirectory
+        )
+    }
+
     private var effectiveWorkingDirectoryURL: URL {
         if let raw = state.workingDirectory?.trimmingCharacters(in: .whitespacesAndNewlines),
             !raw.isEmpty
@@ -187,10 +194,20 @@ struct TerminalLeafView: View {
                     .transaction { $0.animation = nil }
             }
 
-            if isSplit && isVisibleInTab && !isFocused {
-                palette.canvas.opacity(palette.unfocusedPaneDimOpacity)
+            if isSplit && isVisibleInTab {
+                if !isFocused {
+                    palette.unfocusedPaneScrim
+                        .allowsHitTesting(false)
+                        .transaction { $0.animation = nil }
+                } else {
+                    VStack {
+                        Spacer(minLength: 0)
+                        palette.focusedPaneAccent
+                            .frame(height: 2)
+                    }
                     .allowsHitTesting(false)
                     .transaction { $0.animation = nil }
+                }
             }
 
             if isVisibleInTab {
@@ -292,6 +309,13 @@ struct TerminalLeafView: View {
                 && inputBridge.folderName != newFolder
             {
                 inputBridge.folderName = newFolder
+            }
+        }
+        .onChange(of: activeFolderFullPath) { _, newPath in
+            if isFocused && inputBridge.activePaneID == pane.id
+                && inputBridge.folderFullPath != newPath
+            {
+                inputBridge.folderFullPath = newPath
             }
         }
         .onChange(of: autocompleteState) { _, newState in
@@ -685,6 +709,7 @@ struct TerminalLeafView: View {
         inputBridge.activePaneID = pane.id
         inputBridge.isVisible = shouldShowInputBar
         inputBridge.folderName = activeFolderName
+        inputBridge.folderFullPath = activeFolderFullPath
         if inputBridge.draft != inputDraft {
             inputBridge.draft = inputDraft
         }
