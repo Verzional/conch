@@ -180,6 +180,47 @@ struct ActiveProcessGuardTests {
         #expect(!appState.workspaces.contains(where: { $0.id == workspace.id }))
     }
 
+    @Test func busyWorkspaceRemovePromptsCancelsSafelyAndRemovesOnlyOnConfirm() throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsURL = root.appendingPathComponent("busy-repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsURL, withIntermediateDirectories: true)
+
+        let coordinator = makeCoordinator(root: root)
+        let appState = coordinator.makeWindowState(windowID: UUID())
+        let workspace = appState.addWorkspace(url: wsURL)
+        let tab1 = try #require(workspace.tabs.first)
+        let tab2 = appState.addTab(to: workspace, name: "Server")
+
+        var promptedScopes: [CloseGuardScope] = []
+        var pendingConfirm: (() -> Void)?
+        var pendingCancel: (() -> Void)?
+        coordinator.confirmCloseHandler = { scope, _, onConfirm, onCancel in
+            promptedScopes.append(scope)
+            pendingConfirm = onConfirm
+            pendingCancel = onCancel
+        }
+
+        // Single busy tab prompts with activeTabCount == 1; cancel keeps workspace open.
+        tab1.focusedPane.isCommandRunning = true
+        coordinator.requestRemoveWorkspace(id: workspace.id, in: appState)
+        #expect(promptedScopes == [.workspace(workspaceName: workspace.name, activeTabCount: 1)])
+        #expect(appState.workspaces.contains(where: { $0.id == workspace.id }))
+        pendingCancel?()
+        #expect(appState.workspaces.contains(where: { $0.id == workspace.id }))
+
+        // Multi-tab busy case prompts with activeTabCount == 2 and removes only on confirm.
+        tab2.focusedPane.isCommandRunning = true
+        coordinator.requestRemoveWorkspace(id: workspace.id, in: appState)
+        #expect(
+            promptedScopes.last == .workspace(workspaceName: workspace.name, activeTabCount: 2)
+        )
+        #expect(appState.workspaces.contains(where: { $0.id == workspace.id }))
+        pendingConfirm?()
+        #expect(!appState.workspaces.contains(where: { $0.id == workspace.id }))
+    }
+
     @Test func windowCloseDelegateProxyForwardsUnrelatedMethodsAndRestoresOriginalDelegate() {
         final class RecordingDelegate: NSObject, NSWindowDelegate {
             var didResizeCount = 0

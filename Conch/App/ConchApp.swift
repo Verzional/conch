@@ -269,6 +269,15 @@ private struct ConchCommands: Commands {
             Button("Add Workspace…") { activeAppState?.requestAddWorkspacePicker() }
                 .keyboardShortcut("o", modifiers: .command)
 
+            Button("Remove Workspace") {
+                guard let appState = activeAppState,
+                    let workspace = appState.activeWorkspace
+                else { return }
+                coordinator.requestRemoveWorkspace(id: workspace.id, in: appState)
+            }
+            .keyboardShortcut("w", modifiers: [.control, .shift])
+            .disabled(activeAppState?.activeWorkspace == nil)
+
             Divider()
 
             Button("Quick Switcher...") { activeAppState?.toggleQuickSwitcher() }

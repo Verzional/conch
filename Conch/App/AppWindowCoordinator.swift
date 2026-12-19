@@ -367,6 +367,7 @@ final class AppWindowCoordinator {
             return
         }
         let targetWindow = window(for: appState)
+        guard targetWindow?.attachedSheet == nil else { return }
         confirmCloseHandler(
             .workspace(workspaceName: workspace.name, activeTabCount: activeTabs),
             targetWindow,

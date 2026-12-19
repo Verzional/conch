@@ -78,6 +78,7 @@ Run `conch spawn [preset]` inside any tab—or choose **`Tabs → Spawn Preset`*
 | :--- | :--- |
 | `⌘N` / `⌘⇧W` | New window / Close window |
 | `⌘O` | Add workspace folder |
+| `⌃⇧W` | Remove active workspace |
 | `⌘T` / `⌘W` | New tab / Close active split or tab (or scratch window) |
 | `⌘1` – `⌘9` | Switch to tab 1–9 in active workspace |
 | `⌘⇧[` / `⌘⇧]` | Previous / Next tab (wraps) |

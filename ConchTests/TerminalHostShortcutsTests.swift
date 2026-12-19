@@ -98,6 +98,9 @@ struct TerminalHostShortcutsTests {
         for (symbol, code) in shiftedPairs {
             #expect(isHost(symbol, keyCode: code, [.control, .shift]), "⌃⇧\(symbol)")
         }
+        // ⌃⇧W stays host-owned for Remove Workspace.
+        #expect(isHost("w", [.control, .shift]))
+        #expect(isHost("W", [.control, .shift]))
         // ⌃⇧↓ / ⌃⇧↑ stay host-owned for Workspaces; ⌃⇧← / ⌃⇧→ pass through to terminal.
         for arrowKeyCode: UInt16 in [125, 126] {
             #expect(isHost("", keyCode: arrowKeyCode, [.control, .shift]))
@@ -112,6 +115,7 @@ struct TerminalHostShortcutsTests {
         #expect(isHost("o", [.command, .capsLock]))
         #expect(isHost("D", [.command, .shift, .capsLock]))
         #expect(isHost("", keyCode: 126, [.control, .shift, .capsLock]))
+        #expect(isHost("W", [.control, .shift, .capsLock]))
         #expect(isHost("U", [.command, .shift, .capsLock]))
     }
 
@@ -124,6 +128,7 @@ struct TerminalHostShortcutsTests {
         #expect(!isHost("c", [.control]))
         #expect(!isHost("d", [.control]))
         #expect(!isHost("r", [.control]))
+        #expect(!isHost("w", [.control]))
         #expect(!isHost("d", [.command, .option]))
         #expect(!isHost("t", []))
         #expect(!isHost("", keyCode: 126, []))

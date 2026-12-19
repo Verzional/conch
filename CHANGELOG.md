@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+### Added
+
+- `⌃⇧W` (`Workspaces → Remove Workspace`) to remove the active workspace with active-process confirmation and sheet-stacking guard (while keeping plain `⌃W` PTY-owned).
+
 ## [1.0.0] - 2026-12-19
 
 ### Added

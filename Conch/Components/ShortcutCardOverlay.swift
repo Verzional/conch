@@ -66,6 +66,7 @@ struct ShortcutCardOverlay: View {
             "WORKSPACES",
             entries: [
                 ShortcutEntry("Add Workspace", keycaps: [["⌘", "O"]]),
+                ShortcutEntry("Remove Workspace", keycaps: [["⌃", "⇧", "W"]]),
                 ShortcutEntry("Quick Switcher", keycaps: [["⌘", "K"]]),
                 ShortcutEntry("Toggle Sidebar", keycaps: [["⌘", "B"]]),
                 ShortcutEntry("Unstaged Changes", keycaps: [["⌘", "⇧", "U"]]),
