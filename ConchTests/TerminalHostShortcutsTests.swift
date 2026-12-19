@@ -39,14 +39,27 @@ struct TerminalHostShortcutsTests {
     @Test func diffDrawerBlockCopyAndSearchShortcutsIgnoreCase() {
         #expect(isHost("d", [.command, .shift]))
         #expect(isHost("D", [.command, .shift]))
-        #expect(isHost("e", [.command, .shift]))
-        #expect(isHost("E", [.command, .shift]))
+        #expect(isHost("u", [.command, .shift]))
+        #expect(isHost("U", [.command, .shift]))
         #expect(isHost("c", [.command, .shift]))
         #expect(isHost("C", [.command, .shift]))
         #expect(isHost("g", [.command, .shift]))
         #expect(isHost("G", [.command, .shift]))
         #expect(isHost("w", [.command, .shift]))
         #expect(isHost("W", [.command, .shift]))
+        #expect(!isHost("e", [.command, .shift]))
+        #expect(!isHost("E", [.command, .shift]))
+    }
+
+    @Test func commandShiftBracketTabShortcutsAreHostOwned() {
+        #expect(isHost("[", [.command, .shift]))
+        #expect(isHost("]", [.command, .shift]))
+        #expect(isHost("{", keyCode: 33, [.command, .shift]))
+        #expect(isHost("}", keyCode: 30, [.command, .shift]))
+        #expect(isHost("", keyCode: 33, [.command, .shift]))
+        #expect(isHost("", keyCode: 30, [.command, .shift]))
+        #expect(isHost("{", keyCode: 33, [.command, .shift, .capsLock]))
+        #expect(isHost("}", keyCode: 30, [.command, .shift, .capsLock]))
     }
 
     @Test func splitPaneShortcutsAreHostOwned() {
@@ -85,9 +98,12 @@ struct TerminalHostShortcutsTests {
         for (symbol, code) in shiftedPairs {
             #expect(isHost(symbol, keyCode: code, [.control, .shift]), "⌃⇧\(symbol)")
         }
-        // ⌃⇧← / ⌃⇧→ / ⌃⇧↓ / ⌃⇧↑
-        for arrowKeyCode: UInt16 in [123, 124, 125, 126] {
+        // ⌃⇧↓ / ⌃⇧↑ stay host-owned for Workspaces; ⌃⇧← / ⌃⇧→ pass through to terminal.
+        for arrowKeyCode: UInt16 in [125, 126] {
             #expect(isHost("", keyCode: arrowKeyCode, [.control, .shift]))
+        }
+        for arrowKeyCode: UInt16 in [123, 124] {
+            #expect(!isHost("", keyCode: arrowKeyCode, [.control, .shift]))
         }
     }
 
@@ -95,7 +111,8 @@ struct TerminalHostShortcutsTests {
         #expect(isHost("t", [.command, .capsLock]))
         #expect(isHost("o", [.command, .capsLock]))
         #expect(isHost("D", [.command, .shift, .capsLock]))
-        #expect(isHost("", keyCode: 123, [.control, .shift, .capsLock]))
+        #expect(isHost("", keyCode: 126, [.control, .shift, .capsLock]))
+        #expect(isHost("U", [.command, .shift, .capsLock]))
     }
 
     @Test func terminalOwnedChordsAreNotHostShortcuts() {

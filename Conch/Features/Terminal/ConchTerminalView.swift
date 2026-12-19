@@ -16,6 +16,10 @@ nonisolated enum TerminalHostShortcuts {
     private static let digitKeyCodes: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25]
     /// Hardware key codes for Left, Right, Down, and Up arrows.
     private static let arrowKeyCodes: Set<UInt16> = [123, 124, 125, 126]
+    /// Hardware key codes for Down and Up arrows (⌃⇧↑/↓ workspace switching).
+    private static let verticalArrowKeyCodes: Set<UInt16> = [125, 126]
+    /// Hardware key codes for `[`/`{` (33) and `]`/`}` (30) (⌘⇧[/] tab switching).
+    private static let bracketKeyCodes: Set<UInt16> = [33, 30]
 
     static func isHostShortcut(
         charactersIgnoringModifiers: String?,
@@ -30,7 +34,9 @@ nonisolated enum TerminalHostShortcuts {
         case [.command]:
             return commandCharacters.contains(chars)
         case [.command, .shift]:
-            return chars == "d" || chars == "e" || chars == "c" || chars == "g" || chars == "w"
+            return chars == "d" || chars == "u" || chars == "c" || chars == "g" || chars == "w"
+                || chars == "[" || chars == "]" || chars == "{" || chars == "}"
+                || bracketKeyCodes.contains(keyCode)
         case [.command, .option]:
             return chars == "h" || arrowKeyCodes.contains(keyCode)
         case [.command, .control]:
@@ -38,7 +44,7 @@ nonisolated enum TerminalHostShortcuts {
         case [.control, .shift]:
             return digitCharacters.contains(chars)
                 || digitKeyCodes.contains(keyCode)
-                || arrowKeyCodes.contains(keyCode)
+                || verticalArrowKeyCodes.contains(keyCode)
         default:
             return false
         }

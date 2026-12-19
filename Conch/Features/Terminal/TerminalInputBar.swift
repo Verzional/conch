@@ -1418,7 +1418,7 @@ private final class CommandInputTextView: NSTextView {
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         guard event.type == .keyDown else { return super.performKeyEquivalent(with: event) }
 
-        // Never swallow host menu-bar or system shortcuts (⌘T, ⌘W, ⌘N, ⌘⇧W, ⌘D, ⌘⇧D, ⌘[, ⌘], ⌘⌥←/→/↑/↓, ⌘O, ⌘F, ⌘G, ⌘⇧G, ⌘1–9, ⌃⇧1–9, ⌃⇧↑/↓/←/→, ⌘K, ⌘B, ⌘⇧E, ⌘⇧C, ⌘,, ⌘Q).
+        // Never swallow host menu-bar or system shortcuts (⌘T, ⌘W, ⌘N, ⌘⇧W, ⌘D, ⌘⇧D, ⌘[, ⌘], ⌘⇧[, ⌘⇧], ⌘⌥←/→/↑/↓, ⌘O, ⌘F, ⌘G, ⌘⇧G, ⌘1–9, ⌃⇧1–9, ⌃⇧↑/↓, ⌘K, ⌘B, ⌘⇧U, ⌘⇧C, ⌘,, ⌘Q).
         if TerminalHostShortcuts.isHostShortcut(
             charactersIgnoringModifiers: event.charactersIgnoringModifiers,
             keyCode: event.keyCode,

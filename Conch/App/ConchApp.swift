@@ -275,7 +275,7 @@ private struct ConchCommands: Commands {
                 .keyboardShortcut("k", modifiers: .command)
 
             Button("Unstaged Changes") { activeAppState?.toggleUnstagedPopover() }
-                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .keyboardShortcut("u", modifiers: [.command, .shift])
 
             Divider()
 
@@ -356,12 +356,12 @@ private struct ConchCommands: Commands {
             Button("Previous Tab") {
                 activeAppState?.selectTabInActiveWorkspace(offset: -1)
             }
-            .keyboardShortcut(.leftArrow, modifiers: [.control, .shift])
+            .keyboardShortcut("[", modifiers: [.command, .shift])
 
             Button("Next Tab") {
                 activeAppState?.selectTabInActiveWorkspace(offset: 1)
             }
-            .keyboardShortcut(.rightArrow, modifiers: [.control, .shift])
+            .keyboardShortcut("]", modifiers: [.command, .shift])
 
             Divider()
 

@@ -1103,7 +1103,7 @@ private struct DiffCountPill: View {
                 )
         }
         .buttonStyle(.plain)
-        .help("Unstaged Changes (⌘⇧E)")
+        .help("Unstaged Changes (⌘⇧U)")
         .onHover { isHovered = $0 }
     }
 }

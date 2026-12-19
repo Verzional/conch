@@ -68,7 +68,7 @@ struct ShortcutCardOverlay: View {
                 ShortcutEntry("Add Workspace", keycaps: [["⌘", "O"]]),
                 ShortcutEntry("Quick Switcher", keycaps: [["⌘", "K"]]),
                 ShortcutEntry("Toggle Sidebar", keycaps: [["⌘", "B"]]),
-                ShortcutEntry("Unstaged Changes", keycaps: [["⌘", "⇧", "E"]]),
+                ShortcutEntry("Unstaged Changes", keycaps: [["⌘", "⇧", "U"]]),
                 ShortcutEntry("Prev / Next", keycaps: [["⌃", "⇧", "↑"], ["⌃", "⇧", "↓"]]),
                 ShortcutEntry("Jump 1–9", keycaps: [["⌃", "⇧", "1–9"]]),
             ]
@@ -90,7 +90,7 @@ struct ShortcutCardOverlay: View {
             entries: [
                 ShortcutEntry("New Tab", keycaps: [["⌘", "T"]]),
                 ShortcutEntry("Close Split / Tab", keycaps: [["⌘", "W"]]),
-                ShortcutEntry("Prev / Next", keycaps: [["⌃", "⇧", "←"], ["⌃", "⇧", "→"]]),
+                ShortcutEntry("Prev / Next", keycaps: [["⌘", "⇧", "["], ["⌘", "⇧", "]"]]),
                 ShortcutEntry("Jump 1–9", keycaps: [["⌘", "1–9"]]),
                 ShortcutEntry("Rename Tab", keycaps: [["Double-Click"]]),
             ]
