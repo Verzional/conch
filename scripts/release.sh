@@ -122,7 +122,7 @@ PY
 NOTARY_PROFILE="${NOTARY_PROFILE:-conch-notary}" ./scripts/package.sh --timestamp
 DMG_SHA256=$(shasum -a 256 Conch.dmg | awk '{print $1}')
 DMG_LEN=$(stat -f%z Conch.dmg)
-PUB_DATE=$(date "+%a, %d %b %Y %H:%M:%S %z")
+PUB_DATE=$(LC_ALL=C date "+%a, %d %b %Y %H:%M:%S %z")
 
 # Sign DMG with Sparkle EdDSA (required so Sparkle 2 never receives an unsigned appcast entry)
 find_sign_update() {

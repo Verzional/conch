@@ -738,4 +738,49 @@ struct TerminalConfigAdapterTests {
             #expect(res15.shrinkRow == res17.shrinkRow)
         }
     }
+
+    @Test func zshIntegrationSucceedsUnderNounsetWithUnsetRpromptAndInitialCommand() throws {
+        let stagedZshDir = try #require(
+            ConchShellIntegration.preparedStagingDirectory(defaultShell: "/bin/zsh", bundle: .main)
+        )
+        let scriptURL = stagedZshDir.appendingPathComponent("conch-integration")
+        #expect(FileManager.default.fileExists(atPath: scriptURL.path))
+
+        let command = """
+            setopt nounset
+            unset RPROMPT CONCH_INITIAL_COMMAND CONCH_RESTORE_SCROLLBACK_FILE CONCH_DOCKED_MODE_FILE
+            export CONCH_DOCKED_INPUT=1
+            source "$CONCH_TEST_SCRIPT"
+            _conch_precmd
+            print -r -- "PROMPT_SUPPRESSED=$([[ "${PROMPT-}" == "$_conch_sentinel_prompt" ]] && echo yes || echo no)"
+            CONCH_DOCKED_INPUT=0
+            _conch_precmd
+            print -r -- "CLASSIC_OK=yes"
+            """
+
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/script")
+        process.arguments = ["-q", "/dev/null", "/bin/zsh", "-f", "-i", "-c", command]
+        var env = ProcessInfo.processInfo.environment
+        env["CONCH_TEST_SCRIPT"] = scriptURL.path
+        env.removeValue(forKey: "CONCH_INITIAL_COMMAND")
+        env.removeValue(forKey: "CONCH_RESTORE_SCROLLBACK_FILE")
+        env.removeValue(forKey: "CONCH_DOCKED_MODE_FILE")
+        process.environment = env
+
+        let outputPipe = Pipe()
+        process.standardOutput = outputPipe
+        process.standardError = outputPipe
+        try process.run()
+        try? outputPipe.fileHandleForWriting.close()
+        let data = outputPipe.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+
+        let output = String(decoding: data, as: UTF8.self)
+        #expect(process.terminationStatus == 0, "zsh exited \(process.terminationStatus): \(output)")
+        #expect(!output.contains("parameter not set"), "Unexpected nounset error: \(output)")
+        #expect(output.contains("\u{1B}]7;file://"), "Expected OSC 7 emission in output: \(output)")
+        #expect(output.contains("PROMPT_SUPPRESSED=yes"), "Expected prompt suppression under nounset: \(output)")
+        #expect(output.contains("CLASSIC_OK=yes"), "Expected classic toggle under nounset: \(output)")
+    }
 }

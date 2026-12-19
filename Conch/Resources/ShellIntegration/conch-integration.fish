@@ -11,13 +11,13 @@ if set -q CONCH_FISH_XDG_DIR
     set -e CONCH_FISH_XDG_DIR
     if set -q XDG_DATA_DIRS
         set -l _conch_filtered
-        for _conch_dir in $XDG_DATA_DIRS
+        for _conch_dir in (string split : -- "$XDG_DATA_DIRS")
             if test "$_conch_dir" != "$_conch_xdg_remove"
                 set -a _conch_filtered "$_conch_dir"
             end
         end
         if test (count $_conch_filtered) -gt 0
-            set -gx XDG_DATA_DIRS $_conch_filtered
+            set -gx XDG_DATA_DIRS (string join : -- $_conch_filtered)
         else
             set -e XDG_DATA_DIRS
         end
@@ -43,7 +43,7 @@ set -g _CONCH_RAN_INITIAL_COMMAND 0
 function _conch_is_docked
     set -l _conch_mode ""
     if set -q CONCH_DOCKED_MODE_FILE; and test -r "$CONCH_DOCKED_MODE_FILE"
-        read -l _conch_mode < "$CONCH_DOCKED_MODE_FILE" 2>/dev/null
+        read _conch_mode < "$CONCH_DOCKED_MODE_FILE" 2>/dev/null
     end
     if test -z "$_conch_mode"
         if set -q CONCH_DOCKED_INPUT
@@ -71,6 +71,9 @@ end
 
 function _conch_term_rows
     set -l _sz (command stty size 2>/dev/null)
+    if test -z "$_sz"
+        set _sz (command stty size </dev/tty 2>/dev/null)
+    end
     set -l _r ""
     if test -n "$_sz"
         set _r (string split ' ' -- "$_sz")[1]
@@ -87,6 +90,9 @@ end
 
 function _conch_term_cols
     set -l _sz (command stty size 2>/dev/null)
+    if test -z "$_sz"
+        set _sz (command stty size </dev/tty 2>/dev/null)
+    end
     set -l _c ""
     if test -n "$_sz"
         set _c (string split ' ' -- "$_sz")[2]
@@ -219,7 +225,7 @@ function _conch_precmd --on-event fish_prompt
                     else
                         set -g _conch_anchor_blank_above 0
                     end
-                    set -l _conch_buf (string join \n -- $_conch_lines)
+                    set -l _conch_buf (string join \n -- $_conch_lines | string collect)
                     if _conch_is_docked
                         printf '\e[2J\e[3J\e[999;1H%s\e[0m\n\e[?25l' "$_conch_buf"
                         if test (count $_conch_restored_line_lens) -gt 0
@@ -242,7 +248,7 @@ function _conch_precmd --on-event fish_prompt
             set -g _conch_did_initial_anchor 1
             set -g _CONCH_AT_INITIAL_ANCHOR 0
             printf '\e[?25h\e]133;C\a'
-            eval -- "$_conch_init_cmd"
+            eval "$_conch_init_cmd"
             set -l _conch_init_rc $status
             printf '\e]133;D;%d\a' $_conch_init_rc
         end

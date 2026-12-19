@@ -58,19 +58,20 @@ _conch_term_size() {
   _c="${_sz##* }"
   case "$_r" in
     ''|*[!0-9]*) _r="${LINES:-0}" ;;
+    *) if (( _r < 1 )); then _r="${LINES:-0}"; fi ;;
   esac
   case "$_r" in
     ''|*[!0-9]*) _r=0 ;;
+    *) if (( _r < 1 )); then _r=0; fi ;;
   esac
   case "$_c" in
     ''|*[!0-9]*) _c="${COLUMNS:-80}" ;;
+    *) if (( _c < 1 )); then _c="${COLUMNS:-80}"; fi ;;
   esac
   case "$_c" in
     ''|*[!0-9]*) _c=80 ;;
+    *) if (( _c < 1 )); then _c=80; fi ;;
   esac
-  if (( _c < 1 )); then
-    _c=80
-  fi
   _conch_term_rows_out="$_r"
   _conch_term_cols_out="$_c"
 }
@@ -131,7 +132,7 @@ _conch_measure_line_lens() {
 }
 
 _conch_visual_rows_for_cols() {
-  local _cols="$1" _rows=0 _len
+  local _cols="$1" _rows=0 _len IFS=' '
   if (( _cols < 1 )); then
     _cols=80
   fi

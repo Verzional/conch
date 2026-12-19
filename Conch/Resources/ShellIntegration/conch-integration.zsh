@@ -97,7 +97,7 @@ _conch_measure_line_lens() {
 _conch_visual_rows_for_cols() {
   local _cols="$1" _rows=0 _len
   (( _cols < 1 )) && _cols=80
-  for _len in ${=_conch_restored_line_lens}; do
+  for _len in ${(s: :)_conch_restored_line_lens}; do
     if (( _len > 0 )); then
       (( _rows += ((_len - 1) / _cols) + 1 ))
     else
@@ -173,7 +173,7 @@ _conch_precmd() {
   if (( ! _conch_docked )); then
     # Classic mode: restore the user's real prompt unless a dynamic theme (Starship, p10k)
     # already refreshed `PROMPT` earlier in this precmd, keep the cursor visible, and never wipe.
-    if [[ "$PROMPT" == "$_conch_sentinel_prompt" ]]; then
+    if [[ "${PROMPT-}" == "$_conch_sentinel_prompt" ]]; then
       PROMPT="$_conch_saved_prompt"
       PS1="$PROMPT"
       RPROMPT="$_conch_saved_rprompt"
@@ -190,10 +190,10 @@ _conch_precmd() {
     fi
     builtin printf '\e[?25h'
   else
-    if [[ "$PROMPT" != "$_conch_sentinel_prompt" ]]; then
-      _conch_saved_prompt="$PROMPT"
-      _conch_saved_rprompt="$RPROMPT"
-      _conch_saved_prompt2="$PROMPT2"
+    if [[ "${PROMPT-}" != "$_conch_sentinel_prompt" ]]; then
+      _conch_saved_prompt="${PROMPT-}"
+      _conch_saved_rprompt="${RPROMPT-}"
+      _conch_saved_prompt2="${PROMPT2-}"
     fi
     PROMPT="$_conch_sentinel_prompt"
     PS1="$PROMPT"
@@ -304,7 +304,7 @@ add-zsh-hook preexec _conch_preexec
 # Restore persisted ANSI scrollback BEFORE the first precmd / OSC 133;A fires so Ghostty
 # classifies restored lines as normal output rather than a semantic prompt region that
 # gets erased on launch-time window resize.
-if (( ! ${+CONCH_INITIAL_COMMAND} || ${#CONCH_INITIAL_COMMAND} == 0 )) \
+if [[ -z "${CONCH_INITIAL_COMMAND:-}" ]] \
   && (( ${+CONCH_RESTORE_SCROLLBACK_FILE} )) \
   && [[ -n "$CONCH_RESTORE_SCROLLBACK_FILE" && -f "$CONCH_RESTORE_SCROLLBACK_FILE" && ! -L "$CONCH_RESTORE_SCROLLBACK_FILE" && -r "$CONCH_RESTORE_SCROLLBACK_FILE" && "$CONCH_RESTORE_SCROLLBACK_FILE" == *.ansi ]]; then
   _conch_buf="$(<"$CONCH_RESTORE_SCROLLBACK_FILE")"
