@@ -7,12 +7,11 @@
 
 A minimalistic, native macOS 15+ workspace-based developer terminal powered by `libghostty`. Built for multi-tab project workflows with persistent background PTYs, split panes, and Calm Monochrome chrome.
 
-<!-- TODO before tagging v1.0.0: capture and commit both docs/assets/conch-abyss.png and docs/assets/conch-pearl.png -->
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/conch-abyss.png">
-    <source media="(prefers-color-scheme: light)" srcset="docs/assets/conch-pearl.png">
-    <img alt="Conch terminal showing the workspace sidebar, tab bar, split panes, and live Git deltas" src="docs/assets/conch-abyss.png" width="900">
+    <source media="(prefers-color-scheme: dark)" srcset="assets/conch-abyss.png">
+    <source media="(prefers-color-scheme: light)" srcset="assets/conch-pearl.png">
+    <img alt="Conch terminal showing the workspace sidebar, tab bar, split panes, and live Git deltas" src="assets/conch-abyss.png" width="900">
   </picture>
 </p>
 

@@ -156,7 +156,7 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
 - [x] **Split Panes & Schema v4 Persistence (Phase 2A)**
   - Added `TerminalPane`, `TerminalSplitLayout`, `TerminalSplitContainerView`, pane-keyed `ActiveTerminalInputBridge`, `⌘D` / `⌘⇧D` / `⌘[` / `⌘]` / `⌘⌥←→↑↓` split commands, and SQLite schema v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`).
 - [x] **Light Themes & Palette Appearance Sync (Phase 2B)**
-  - Expanded theme lineup to 7 dark + 7 light presets (`conch-abyss` default, `ghostty-dark`, `tokyo-night`, `catppuccin-mocha`, `dracula`, `night-owl`, `gruvbox-dark`, `conch-pearl`, `tomorrow-light`, `tokyo-night-day`, `catppuccin-latte`, `alucard`, `light-owl`, `gruvbox-light`), grouped 7:7 in Settings, with live `NSWindow` appearance sync and adaptive overlay shadows/dimming (`unfocusedPaneScrim`, `focusedPaneAccent`).
+  - Expanded theme lineup to 7 dark + 7 light presets (`conch-abyss` default, `ghostty-dark`, `tokyo-night`, `catppuccin-mocha`, `dracula`, `night-owl`, `gruvbox-dark`, `conch-pearl`, `tomorrow-light`, `tokyo-night-day`, `catppuccin-latte`, `alucard`, `light-owl`, `gruvbox-light`), grouped 7:7 in Settings, with live `NSWindow` appearance sync and adaptive overlay shadows/dimming (`unfocusedPaneScrim`).
 - [x] **Safety Guards & Diagnostics (Phase 2D)**
   - Added `ActiveProcessGuard` close/quit confirmation sheets, `ConfigWarningBanner`, privacy-safe `DiagnosticsBuilder` (`Help → Copy Diagnostics`), `EnvironmentDetector`, and startup `RLIMIT_NOFILE` elevation.
 - [x] **macOS Integration, Empty Launcher & `⌘/` Shortcut Card (Phase 2C / 2E)**
