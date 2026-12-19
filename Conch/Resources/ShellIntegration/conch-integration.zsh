@@ -223,7 +223,7 @@ add-zsh-hook preexec _conch_preexec
 # gets erased on launch-time window resize.
 if (( ! ${+CONCH_INITIAL_COMMAND} || ${#CONCH_INITIAL_COMMAND} == 0 )) \
   && (( ${+CONCH_RESTORE_SCROLLBACK_FILE} )) \
-  && [[ -r "$CONCH_RESTORE_SCROLLBACK_FILE" ]]; then
+  && [[ -n "$CONCH_RESTORE_SCROLLBACK_FILE" && -f "$CONCH_RESTORE_SCROLLBACK_FILE" && ! -L "$CONCH_RESTORE_SCROLLBACK_FILE" && -r "$CONCH_RESTORE_SCROLLBACK_FILE" && "$CONCH_RESTORE_SCROLLBACK_FILE" == *.ansi ]]; then
   _conch_did_initial_anchor=1
   _CONCH_AT_INITIAL_ANCHOR=0
   builtin printf '\e[2J\e[3J\e[999;1H'
@@ -256,7 +256,7 @@ if (( ${+CONCH_INITIAL_COMMAND} )) && [[ -n "$CONCH_INITIAL_COMMAND" ]]; then
 
   builtin printf '\e[?25h'
   builtin print -n -- $'\e]133;C\a'
-  eval "$_conch_init_cmd"
+  eval -- "$_conch_init_cmd"
   typeset -g _conch_init_rc=$?
   unset _conch_init_cmd
 

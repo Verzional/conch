@@ -423,7 +423,8 @@ struct TerminalInputBarTests {
         #expect(defaultZsh["CONCH_SHELL_INTEGRATION_DIR"] == "/tmp/conch-zsh")
         #expect(defaultZsh["CONCH_GHOSTTY_RESOURCES_DIR"] == "/tmp/ghostty-res")
         #expect(defaultZsh["CONCH_USER_ZDOTDIR"] == nil)
-        #expect(defaultZsh["CONCH_INITIAL_COMMAND"] == nil)
+        #expect(defaultZsh["CONCH_INITIAL_COMMAND"] == "")
+        #expect(defaultZsh["CONCH_RESTORE_SCROLLBACK_FILE"] == "")
 
         let preservedUserZdotdir = ConchShellIntegration.environmentVariables(
             tabKind: .shell,
@@ -434,7 +435,8 @@ struct TerminalInputBarTests {
         )
         #expect(preservedUserZdotdir["ZDOTDIR"] == "/tmp/conch-zsh")
         #expect(preservedUserZdotdir["CONCH_USER_ZDOTDIR"] == "/hm/dev/.config/zsh")
-        #expect(preservedUserZdotdir["CONCH_INITIAL_COMMAND"] == nil)
+        #expect(preservedUserZdotdir["CONCH_INITIAL_COMMAND"] == "")
+        #expect(preservedUserZdotdir["CONCH_RESTORE_SCROLLBACK_FILE"] == "")
 
         // Agent and Server zsh tabs receive full ZDOTDIR integration + optional CONCH_INITIAL_COMMAND.
         let agentWithCommand = ConchShellIntegration.environmentVariables(
@@ -468,7 +470,8 @@ struct TerminalInputBarTests {
             stagedDirectoryURL: staged
         )
         #expect(idleServer["ZDOTDIR"] == "/tmp/conch-zsh")
-        #expect(idleServer["CONCH_INITIAL_COMMAND"] == nil)
+        #expect(idleServer["CONCH_INITIAL_COMMAND"] == "")
+        #expect(idleServer["CONCH_RESTORE_SCROLLBACK_FILE"] == "")
 
         // Unsupported shells are skipped gracefully across all tab kinds.
         #expect(
@@ -842,14 +845,14 @@ struct TerminalInputBarTests {
             ) == "/opt/homebrew/bin/fish -l"
         )
 
-        // Unsupported shells keep `-lic '<cmd>; exec <shell> -l'` for initialCommand and raw shell when idle.
+        // Unsupported shells keep `-lic '<cmd>\nexec <shell> -l'` for initialCommand and raw shell when idle.
         #expect(
             ConchShellIntegration.launchCommand(
                 tabKind: .server,
-                initialCommand: "pnpm dev",
+                initialCommand: "pnpm dev # trailing comment",
                 defaultShell: "/opt/homebrew/bin/nu",
                 userEnvironment: ["SHELL": "/bin/zsh"]
-            ) == "/opt/homebrew/bin/nu -lic 'pnpm dev; exec '\\''/opt/homebrew/bin/nu'\\'' -l'"
+            ) == "/opt/homebrew/bin/nu -lic 'pnpm dev # trailing comment\nexec /opt/homebrew/bin/nu -l'"
         )
         #expect(
             ConchShellIntegration.launchCommand(

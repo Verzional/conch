@@ -62,12 +62,17 @@ struct TerminalConfigAdapterTests {
 
         ConchShellIntegration.syncDockedModeFile(enabled: true, url: modeURL)
         #expect(try String(contentsOf: modeURL, encoding: .utf8) == "1\n")
+        let dirMode = (try fm.attributesOfItem(atPath: modeURL.deletingLastPathComponent().path)[.posixPermissions] as? NSNumber)?.intValue
+        let fileMode = (try fm.attributesOfItem(atPath: modeURL.path)[.posixPermissions] as? NSNumber)?.intValue
+        #expect(dirMode == 0o700)
+        #expect(fileMode == 0o600)
+
         ConchShellIntegration.syncDockedModeFile(enabled: false, url: modeURL)
         #expect(try String(contentsOf: modeURL, encoding: .utf8) == "0\n")
 
         let defaultURL = ConchShellIntegration.defaultDockedModeFileURL()
         #expect(defaultURL.lastPathComponent == "docked-mode")
-        #expect(defaultURL.path.hasSuffix("com.Verzional.Conch/shell-integration/docked-mode"))
+        #expect(defaultURL.path.hasSuffix("Library/Caches/com.Verzional.Conch/shell-integration/docked-mode"))
 
         let staged = URL(fileURLWithPath: "/tmp/conch-zsh", isDirectory: true)
         let classicEnv = ConchShellIntegration.environmentVariables(
@@ -81,6 +86,8 @@ struct TerminalConfigAdapterTests {
         )
         #expect(classicEnv["CONCH_DOCKED_INPUT"] == "0")
         #expect(classicEnv["CONCH_DOCKED_MODE_FILE"] == modeURL.path)
+        #expect(classicEnv["CONCH_INITIAL_COMMAND"] == "")
+        #expect(classicEnv["CONCH_RESTORE_SCROLLBACK_FILE"] == "")
 
         let dockedEnv = ConchShellIntegration.environmentVariables(
             tabKind: .shell,
@@ -170,7 +177,8 @@ struct TerminalConfigAdapterTests {
             isActive: true
         )
         #expect(idleAgent.terminalState.configuration.command == "/bin/zsh -l")
-        #expect(idleAgent.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"] == nil)
+        #expect(idleAgent.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"] == "")
+        #expect(idleAgent.terminalState.configuration.envVars["CONCH_RESTORE_SCROLLBACK_FILE"] == "")
         #expect(idleAgent.terminalState.configuration.envVars["ZDOTDIR"] != nil)
         let dockedAgentView = idleAgent.terminalState.makePlatformView?() as? ConchTerminalView
         #expect(dockedAgentView?.isDockedInputActive == true)
@@ -244,7 +252,7 @@ struct TerminalConfigAdapterTests {
         )
         #expect(
             nuServer.terminalState.configuration.command
-                == "/opt/homebrew/bin/nu -lic 'pnpm dev; exec '\\''/opt/homebrew/bin/nu'\\'' -l'"
+                == "/opt/homebrew/bin/nu -lic 'pnpm dev\nexec /opt/homebrew/bin/nu -l'"
         )
         #expect(nuServer.terminalState.configuration.envVars.isEmpty)
 

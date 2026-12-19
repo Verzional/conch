@@ -234,17 +234,22 @@ _conch_debug_trap() {
 
 # Chain any existing WINCH trap safely so resizes preserve bottom-row anchor.
 _conch_orig_winch_trap=""
+_conch_extract_trap_action() {
+  eval "set -- $1"
+  if [[ "${1:-}" == "trap" && "${2:-}" == "--" && $# -ge 4 ]]; then
+    _conch_orig_winch_trap="$3"
+  fi
+}
 _conch_existing_winch="$(trap -p WINCH 2>/dev/null)"
 if [[ -n "$_conch_existing_winch" ]]; then
-  _conch_orig_winch_trap="${_conch_existing_winch#trap -- \'}"
-  _conch_orig_winch_trap="${_conch_orig_winch_trap%\' SIGWINCH}"
-  _conch_orig_winch_trap="${_conch_orig_winch_trap%\' WINCH}"
+  _conch_extract_trap_action "$_conch_existing_winch"
 fi
+unset -f _conch_extract_trap_action
 unset _conch_existing_winch
 
 _conch_winch_trap() {
   if [[ -n "${_conch_orig_winch_trap:-}" ]]; then
-    eval "$_conch_orig_winch_trap"
+    eval -- "$_conch_orig_winch_trap"
   fi
   if (( _CONCH_AT_INITIAL_ANCHOR )) && _conch_is_docked; then
     builtin printf '\e[999;1H'
@@ -256,7 +261,7 @@ trap '_conch_winch_trap' WINCH
 trap '_conch_debug_trap' DEBUG
 
 # Restore persisted ANSI scrollback BEFORE the first prompt / OSC 133;A fires.
-if [[ -z "${CONCH_INITIAL_COMMAND:-}" && -n "${CONCH_RESTORE_SCROLLBACK_FILE:-}" && -r "$CONCH_RESTORE_SCROLLBACK_FILE" ]]; then
+if [[ -z "${CONCH_INITIAL_COMMAND:-}" && -n "${CONCH_RESTORE_SCROLLBACK_FILE:-}" && -f "$CONCH_RESTORE_SCROLLBACK_FILE" && ! -L "$CONCH_RESTORE_SCROLLBACK_FILE" && -r "$CONCH_RESTORE_SCROLLBACK_FILE" && "$CONCH_RESTORE_SCROLLBACK_FILE" == *.ansi ]]; then
   _conch_did_initial_anchor=1
   _CONCH_AT_INITIAL_ANCHOR=0
   builtin printf '\e[2J\e[3J\e[999;1H'
@@ -281,7 +286,7 @@ if [[ -n "${CONCH_INITIAL_COMMAND:-}" ]]; then
   _conch_command_ran=1
 
   builtin printf '\e[?25h\e]133;C\a'
-  eval "$_conch_init_cmd"
+  eval -- "$_conch_init_cmd"
   _conch_init_rc=$?
   unset _conch_init_cmd
 

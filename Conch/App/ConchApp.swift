@@ -91,6 +91,8 @@ struct ConchApp: App {
 
     init() {
         ProcessLimits.raiseFileDescriptorLimit()
+        TerminalFileStaging.removeAllFiles()
+        ConchShellIntegration.cleanupStagedScrollbacks()
         _coordinator = State(initialValue: AppWindowCoordinator())
     }
 

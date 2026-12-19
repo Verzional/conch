@@ -52,7 +52,7 @@ function _conch_is_docked
     test "$_conch_mode" != "0"
 end
 
-if _conch_is_docked; or set -q CONCH_INITIAL_COMMAND
+if _conch_is_docked; or begin; set -q CONCH_INITIAL_COMMAND; and test -n "$CONCH_INITIAL_COMMAND"; end
     set -g fish_greeting ""
 end
 
@@ -108,7 +108,7 @@ function _conch_precmd --on-event fish_prompt
         set -g _conch_initialized 1
 
         if not set -q CONCH_INITIAL_COMMAND; or test -z "$CONCH_INITIAL_COMMAND"
-            if set -q CONCH_RESTORE_SCROLLBACK_FILE; and test -r "$CONCH_RESTORE_SCROLLBACK_FILE"
+            if set -q CONCH_RESTORE_SCROLLBACK_FILE; and test -n "$CONCH_RESTORE_SCROLLBACK_FILE"; and test -f "$CONCH_RESTORE_SCROLLBACK_FILE"; and not test -L "$CONCH_RESTORE_SCROLLBACK_FILE"; and test -r "$CONCH_RESTORE_SCROLLBACK_FILE"; and string match -q '*.ansi' -- "$CONCH_RESTORE_SCROLLBACK_FILE"
                 set -g _conch_did_initial_anchor 1
                 set -g _CONCH_AT_INITIAL_ANCHOR 0
                 printf '\e[2J\e[3J\e[999;1H'
@@ -128,7 +128,7 @@ function _conch_precmd --on-event fish_prompt
             set -g _conch_did_initial_anchor 1
             set -g _CONCH_AT_INITIAL_ANCHOR 0
             printf '\e[?25h\e]133;C\a'
-            eval $_conch_init_cmd
+            eval -- "$_conch_init_cmd"
             set -l _conch_init_rc $status
             printf '\e]133;D;%d\a' $_conch_init_rc
         end

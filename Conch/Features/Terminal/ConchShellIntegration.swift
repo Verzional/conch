@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 
 /// Shells recognized by Conch for first-class prompt/OSC integration and history parsing.
@@ -225,6 +226,8 @@ enum ConchShellIntegration {
             !rawInitial.isEmpty
         {
             env["CONCH_INITIAL_COMMAND"] = rawInitial
+        } else {
+            env["CONCH_INITIAL_COMMAND"] = ""
         }
 
         if let scrollbackPath = restoredScrollbackFilePath?
@@ -232,6 +235,8 @@ enum ConchShellIntegration {
             !scrollbackPath.isEmpty
         {
             env["CONCH_RESTORE_SCROLLBACK_FILE"] = scrollbackPath
+        } else {
+            env["CONCH_RESTORE_SCROLLBACK_FILE"] = ""
         }
 
         return env
@@ -239,10 +244,17 @@ enum ConchShellIntegration {
 
     // MARK: - Live Docked Mode File
 
+    private nonisolated static func baseCacheDirectory(fileManager: FileManager = .default) -> URL {
+        let cachesRoot =
+            fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
+            ?? fileManager.homeDirectoryForCurrentUser
+                .appendingPathComponent("Library/Caches", isDirectory: true)
+        return cachesRoot.appendingPathComponent("com.Verzional.Conch", isDirectory: true)
+    }
+
     /// Shared live mode file read by every Conch shell hook (`1` = docked input bar, `0` = classic).
     nonisolated static func defaultDockedModeFileURL(fileManager: FileManager = .default) -> URL {
-        fileManager.temporaryDirectory
-            .appendingPathComponent("com.Verzional.Conch", isDirectory: true)
+        baseCacheDirectory(fileManager: fileManager)
             .appendingPathComponent("shell-integration", isDirectory: true)
             .appendingPathComponent("docked-mode", isDirectory: false)
     }
@@ -255,13 +267,19 @@ enum ConchShellIntegration {
     ) {
         let target = url ?? defaultDockedModeFileURL(fileManager: fileManager)
         let payload = Data((enabled ? "1\n" : "0\n").utf8)
-        if let existing = try? Data(contentsOf: target), existing == payload { return }
         do {
-            try fileManager.createDirectory(
-                at: target.deletingLastPathComponent(),
-                withIntermediateDirectories: true
+            try ensurePrivateDirectory(
+                target.deletingLastPathComponent(),
+                fileManager: fileManager
             )
-            try payload.write(to: target, options: .atomic)
+            if !isSymbolicLink(atPath: target.path),
+                let existing = try? Data(contentsOf: target),
+                existing == payload
+            {
+                try? fileManager.setAttributes([.posixPermissions: 0o600], ofItemAtPath: target.path)
+                return
+            }
+            try writePrivateFile(payload, to: target, fileManager: fileManager)
         } catch {
             // Shells fall back to `CONCH_DOCKED_INPUT` when the mode file is unavailable.
         }
@@ -272,8 +290,7 @@ enum ConchShellIntegration {
     nonisolated static func defaultScrollbackRestoreDirectory(
         fileManager: FileManager = .default
     ) -> URL {
-        fileManager.temporaryDirectory
-            .appendingPathComponent("com.Verzional.Conch", isDirectory: true)
+        baseCacheDirectory(fileManager: fileManager)
             .appendingPathComponent("scrollback-restore", isDirectory: true)
     }
 
@@ -289,9 +306,9 @@ enum ConchShellIntegration {
         let directory =
             stagingDirectory ?? defaultScrollbackRestoreDirectory(fileManager: fileManager)
         do {
-            try fileManager.createDirectory(at: directory, withIntermediateDirectories: true)
+            try ensurePrivateDirectory(directory, fileManager: fileManager)
             let fileURL = directory.appendingPathComponent("\(tabID.uuidString).ansi", isDirectory: false)
-            try content.write(to: fileURL, atomically: true, encoding: .utf8)
+            try writePrivateFile(Data(content.utf8), to: fileURL, fileManager: fileManager)
             return fileURL
         } catch {
             return nil
@@ -359,7 +376,7 @@ enum ConchShellIntegration {
             if effectiveShell.contains(where: \.isWhitespace) {
                 return effectiveShell
             }
-            return "\(effectiveShell) -l"
+            return "\(shellToken(effectiveShell)) -l"
 
         case .bash:
             if effectiveShell.contains(where: \.isWhitespace) {
@@ -393,8 +410,8 @@ enum ConchShellIntegration {
             let shellExecutable =
                 effectiveShell.split(whereSeparator: \.isWhitespace).first.map(String.init)
                 ?? "/bin/zsh"
-            let wrappedCommand = "\(rawInitial); exec \(singleQuoted(shellExecutable)) -l"
-            return "\(shellExecutable) -lic \(singleQuoted(wrappedCommand))"
+            let wrappedCommand = "\(rawInitial)\nexec \(shellToken(shellExecutable)) -l"
+            return "\(shellToken(shellExecutable)) -lic \(singleQuoted(wrappedCommand))"
         }
         return defaultShell
     }
@@ -445,8 +462,7 @@ enum ConchShellIntegration {
         for shell: SupportedShell,
         fileManager: FileManager = .default
     ) -> URL {
-        fileManager.temporaryDirectory
-            .appendingPathComponent("com.Verzional.Conch", isDirectory: true)
+        baseCacheDirectory(fileManager: fileManager)
             .appendingPathComponent("shell-integration", isDirectory: true)
             .appendingPathComponent(shell.rawValue, isDirectory: true)
     }
@@ -500,10 +516,7 @@ enum ConchShellIntegration {
         fileManager: FileManager
     ) -> URL? {
         do {
-            try fileManager.createDirectory(
-                at: stagingDirectory,
-                withIntermediateDirectories: true
-            )
+            try ensurePrivateDirectory(stagingDirectory, fileManager: fileManager)
 
             for file in files {
                 guard
@@ -520,21 +533,60 @@ enum ConchShellIntegration {
                     file.stagedRelativePath,
                     isDirectory: false
                 )
-                try fileManager.createDirectory(
-                    at: destinationURL.deletingLastPathComponent(),
-                    withIntermediateDirectories: true
+                try ensurePrivateDirectory(
+                    destinationURL.deletingLastPathComponent(),
+                    fileManager: fileManager
                 )
 
-                if let existingData = try? Data(contentsOf: destinationURL), existingData == data {
+                if !isSymbolicLink(atPath: destinationURL.path),
+                    let existingData = try? Data(contentsOf: destinationURL),
+                    existingData == data
+                {
+                    try? fileManager.setAttributes(
+                        [.posixPermissions: 0o600],
+                        ofItemAtPath: destinationURL.path
+                    )
                     continue
                 }
-                try data.write(to: destinationURL, options: .atomic)
+                try writePrivateFile(data, to: destinationURL, fileManager: fileManager)
             }
 
             return stagingDirectory
         } catch {
             return nil
         }
+    }
+
+    private nonisolated static func ensurePrivateDirectory(
+        _ directory: URL,
+        fileManager: FileManager
+    ) throws {
+        try fileManager.createDirectory(
+            at: directory,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+    }
+
+    private nonisolated static func isSymbolicLink(atPath path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFLNK
+    }
+
+    private nonisolated static func writePrivateFile(
+        _ data: Data,
+        to destinationURL: URL,
+        fileManager: FileManager
+    ) throws {
+        if isSymbolicLink(atPath: destinationURL.path) {
+            try fileManager.removeItem(at: destinationURL)
+        }
+        try data.write(to: destinationURL, options: .atomic)
+        try fileManager.setAttributes(
+            [.posixPermissions: 0o600],
+            ofItemAtPath: destinationURL.path
+        )
     }
 
     private static func defaultPreparedDirectory(

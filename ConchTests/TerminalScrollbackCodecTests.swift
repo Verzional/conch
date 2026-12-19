@@ -6,7 +6,7 @@ import Testing
 struct TerminalScrollbackCodecTests {
     @Test func preservesSGRStylingAndStripsOSCCursorAndPrivateModes() {
         let raw =
-            "\u{1B}]7;file://host/Users/dev/repo\u{07}"
+            "\u{1B}]7;file://host/hm/dev/repo\u{07}"
             + "\u{1B}]133;A\u{07}"
             + "\u{1B}[2J\u{1B}[999;1H\u{1B}[?25l"
             + "\u{1B}[2m❯\u{1B}[0m \u{1B}[1mgit status\u{1B}[0m\r\n"
@@ -64,6 +64,13 @@ struct TerminalScrollbackCodecTests {
             )
         )
         #expect(try String(contentsOf: staged, encoding: .utf8) == content)
+        let dirMode = (try FileManager.default.attributesOfItem(atPath: root.path)[.posixPermissions] as? NSNumber)?.intValue
+        let fileMode = (try FileManager.default.attributesOfItem(atPath: staged.path)[.posixPermissions] as? NSNumber)?.intValue
+        #expect(dirMode == 0o700)
+        #expect(fileMode == 0o600)
+
+        let defaultRestoreDir = ConchShellIntegration.defaultScrollbackRestoreDirectory()
+        #expect(defaultRestoreDir.path.hasSuffix("Library/Caches/com.Verzional.Conch/scrollback-restore"))
 
         let env = ConchShellIntegration.environmentVariables(
             tabKind: .shell,
@@ -74,6 +81,18 @@ struct TerminalScrollbackCodecTests {
             stagedDirectoryURL: root
         )
         #expect(env["CONCH_RESTORE_SCROLLBACK_FILE"] == staged.path)
+        #expect(env["CONCH_INITIAL_COMMAND"] == "")
+
+        let emptyEnv = ConchShellIntegration.environmentVariables(
+            tabKind: .shell,
+            initialCommand: nil,
+            defaultShell: "/bin/zsh",
+            restoredScrollbackFilePath: nil,
+            userEnvironment: ["SHELL": "/bin/zsh"],
+            stagedDirectoryURL: root
+        )
+        #expect(emptyEnv["CONCH_RESTORE_SCROLLBACK_FILE"] == "")
+        #expect(emptyEnv["CONCH_INITIAL_COMMAND"] == "")
     }
 
     @Test func cleanupStagedScrollbacksRemovesOnlyAnsiRestoreFiles() throws {

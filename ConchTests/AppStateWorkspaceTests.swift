@@ -727,11 +727,11 @@ struct AppStateWorkspaceTests {
         )
         #expect(
             restoredWorkspace.tabs[0].terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
-                == nil
+                == ""
         )
         #expect(
             restoredWorkspace.tabs[1].terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
-                == nil
+                == ""
         )
     }
 
