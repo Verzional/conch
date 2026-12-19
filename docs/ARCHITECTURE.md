@@ -72,8 +72,8 @@ Conch/                                  # Outer Git repository root
     │   │   └── LinkResolver.swift      # OSC 8 + Cmd+Click URL & file:line resolution
     │   ├── Workspaces/
     │   │   ├── WorkspaceSidebar.swift  # Sidebar UI, drag-to-reorder, context menu
-    │   │   ├── WorkspaceQuickSwitcher.swift # Centered ⌘K workspace switcher
-    │   │   ├── UnstagedChangesPopover.swift # Floating ⌘⇧E read-only unstaged changes launcher popover
+    │   │   ├── WorkspaceQuickSwitcher.swift # Centered ⌘K open & recent workspace switcher
+    │   │   ├── UnstagedChangesPopover.swift # Floating ⌘⇧U read-only unstaged changes launcher popover
     │   │   └── WorkspaceWatcher.swift  # Off-MainActor FSEvents + background git status/diff actor
     │   ├── Tabs/
     │   │   ├── TabBarView.swift        # Shrinking tabs, drag-to-reorder, inline rename, + button, ± N pill

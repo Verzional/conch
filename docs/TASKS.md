@@ -14,7 +14,7 @@
 | **Phase 2** | `Cmd + Click` Links & OSC 133 Block Copy          | `DONE` | 4 / 4 | `Cmd + Click` URL/file resolution & `⌘⇧C` block copy work               |
 | **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete        | `DONE` | 4 / 4 | Native multi-line bottom input bar + autocomplete auto-suppress on TUIs |
 | **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX       | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
-| **Phase 4** | Git Workspace Watcher & Unstaged Popover          | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧E`) popover update cleanly      |
+| **Phase 4** | Git Workspace Watcher & Unstaged Popover          | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧U`) popover update cleanly      |
 | **v1.0.0**  | Productization (Splits, Multi-Shell, Light, Safety) | `DONE` | 5 / 5 | All shipped Phases 0–4 + Productization Phases 1–2 in `v1.0.0` baseline |
 | **Phase 5** | Post-v1.0.0: Mini Editor Drawer (CodeMirror 6)    | `TODO` | 0 / 5 | Floating `WKWebView` diff drawer opens with zero PTY reflow             |
 
@@ -143,8 +143,8 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
 - [x] **P4-03 — Real Git Actions (`WorkspaceWatcher.swift`)**
   - Implement `revertFile(path:)` (`git checkout -- <file>`) and `stageFile(path:)` (`git add <file>`) with automatic watcher refresh.
 
-- [x] **P4-04 — Unstaged Changes Popover (`⌘⇧E`) (`Conch/Features/Workspaces/UnstagedChangesPopover.swift`, `Conch/Features/Tabs/TabBarView.swift`)**
-  - Wire clicking the `± N` pill (or pressing `⌘⇧E`) to open a compact read-only _Unstaged Changes_ launcher popover listing modified files with per-file `+N -M` stats and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5; underlying `WorkspaceWatcher` Stage/Revert methods remain reserved for Phase 5).
+- [x] **P4-04 — Unstaged Changes Popover (`⌘⇧U`) (`Conch/Features/Workspaces/UnstagedChangesPopover.swift`, `Conch/Features/Tabs/TabBarView.swift`)**
+  - Wire clicking the `± N` pill (or pressing `⌘⇧U`) to open a compact read-only _Unstaged Changes_ launcher popover listing modified files with per-file `+N -M` stats and click-to-open in `config.externalEditor` (ready to swap to `MiniEditorDrawer` in Phase 5; underlying `WorkspaceWatcher` Stage/Revert methods remain reserved for Phase 5).
   - **Verify:** Editing a file in a tracked repo updates sidebar `+N -M` and `± N` pill within ~500ms without spiking CPU or stalling the terminal.
 
 ---

@@ -63,12 +63,12 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
 - **Collapsed Sidebar Clearance:** Shifts cleanly right of the traffic lights + `[|` button (`119pt` windowed, `51pt` full screen).
 - **Shrinking Tabs:**
   - Tabs expand up to `max-width: 144pt` and shrink down to `min-width: 84pt` as space tightens, with icon + title on the left, `⌘1–9` / hover `×` flush on the right, and the `+` button tucked immediately after the last tab.
-  - **Reordering & Renaming:** Drag-to-reorder directly on tab pills (leaving empty header space free for window dragging), switch tabs with `⌃⇧←` / `⌃⇧→` or `⌘1–9`, and rename any tab inline via double-click or the _Rename Tab_ context menu item.
+  - **Reordering & Renaming:** Drag-to-reorder directly on tab pills (leaving empty header space free for window dragging), switch tabs with `⌘⇧[` / `⌘⇧]` or `⌘1–9`, and rename any tab inline via double-click or the _Rename Tab_ context menu item.
   - **Zero visible scrollbar.** When space gets tight, hide `⌘1–9` hint labels first to preserve tab names (shortcuts remain active). Only if tabs overflow `min-width`, allow silent horizontal scrolling with a subtle right-edge fade mask.
   - Monochrome tab icons (`sparkles` for Agent, `server.rack` for Server, `terminal` for Shell); tint muted rose **only** on error.
 - **Far Right Diff Pill:**
   - Single minimal `± N` pill showing **unstaged file count ONLY** (no duplicate `+N -M` line counts; hidden when count is `0`).
-  - Clicking opens a compact read-only _Unstaged Changes_ launcher popover (`⌘⇧E`) listing modified files with per-file `+N -M` stats; clicking a file opens `config.externalEditor` (ready to swap to the Mini Editor Drawer in Phase 5).
+  - Clicking opens a compact read-only _Unstaged Changes_ launcher popover (`⌘⇧U`) listing modified files with per-file `+N -M` stats; clicking a file opens `config.externalEditor` (ready to swap to the Mini Editor Drawer in Phase 5).
 
 ---
 
@@ -152,18 +152,18 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
 | `⌘O`          | Add workspace folder                               |
 | `⌘T` / `⌘W`   | New tab / Close active split or tab (or scratch window) |
 | `⌘1` – `⌘9`   | Switch to tab 1–9 in active workspace              |
-| `⌃⇧←` / `⌃⇧→` | Previous / Next tab (wraps)                        |
+| `⌘⇧[` / `⌘⇧]` | Previous / Next tab (wraps)                        |
 | `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace (wraps)                  |
 | `⌃⇧1` – `⌃⇧9` | Switch to workspace 1–9                            |
 | `⌘F` / `⌘G` / `⌘⇧G` | Search scrollback / Find next / Find previous |
 | `⌃R`          | Reverse fuzzy command history search (input bar)   |
-| `⌘K`          | Workspace Quick Switcher                           |
+| `⌘K`          | Workspace Quick Switcher (open & recent)           |
 | `⌘/`          | Keyboard Shortcuts card (read-only overlay)        |
 | `⌘B`          | Toggle Workspace Sidebar                           |
 | `⌘D` / `⌘⇧D`  | Split right / Split down                           |
 | `⌘[` / `⌘]`   | Previous / Next split                              |
 | `⌘⌥←→↑↓`      | Focus split direction                              |
-| `⌘⇧E`         | Toggle Unstaged Changes popover                    |
+| `⌘⇧U`         | Toggle Unstaged Changes popover                    |
 | `⌘⇧C`         | Copy last command & output (OSC 133)               |
 | `⌘,`          | Open minimal Settings sheet                        |
 | `⌘S`          | Save manual edits in Mini Editor Drawer            |
@@ -175,7 +175,7 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
 
 - **v1.0.0 (Shipped):**
   - **Foundation & Chrome:** Swift 6 + `libghostty-spm` persistent multi-workspace PTY host, animated `WorkspaceSidebar`, hidden-titlebar chrome, shrinking `TabBarView`, drag-to-reorder, double-click inline rename, and 14 theme-synced dark/light palettes (`ConchPalette`).
-  - **Navigation, Search & Git:** `⌘ + Click` link/file resolution, `⌘⇧C` OSC 133 block copy, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `WorkspaceWatcher` (`FSEvents` + Git), sidebar `+N -M` deltas, and read-only `⌘⇧E` Unstaged Changes launcher popover.
+  - **Navigation, Search & Git:** `⌘ + Click` link/file resolution, `⌘⇧C` OSC 133 block copy, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `WorkspaceWatcher` (`FSEvents` + Git), sidebar `+N -M` deltas, and read-only `⌘⇧U` Unstaged Changes launcher popover.
   - **Input, Shells & Autocomplete:** Optional docked multi-line input bar with live Classic toggle and 150ms PTY/TUI handoff, zero-config `zsh` / `bash` / `fish` integration + fallback, multi-shell history parsing, 10 bundled autocomplete specs (`git`, `pnpm`, `npm`, `bun`, `yarn`, `go`, `cargo`, `docker`, `gh`, `antigravity`), and `⌃R` reverse fuzzy history search.
   - **Splits, Persistence & Multi-Window:** Recursive `TerminalPane` / `TerminalSplitNode` split panes (`⌘D` / `⌘⇧D`, `⌘[` / `⌘]`, `⌘⌥←↑↓→`), `SQLiteSessionStore` v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`), global `config.toml` with neutral first-run auto-detection and `conch spawn [preset]` / `Tabs → Spawn Preset`, `option_as_alt`, and `⌘N` / `⌘⇧W` multi-window (`AppWindowCoordinator`).
   - **macOS Integration & Safety:** Dock drop, Finder **Open With / Services → Open in Conch**, zero-workspace empty launcher with recent workspaces, `NotificationCoordinator` background alerts, `ActiveProcessGuard` close/quit guards, `ConfigWarningBanner` line-accurate diagnostics, `Help → Copy Diagnostics`, `⌘/` `ShortcutCardOverlay`, and Sparkle 2 auto-updates.

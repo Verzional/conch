@@ -11,7 +11,7 @@ A minimalistic native macOS terminal built around a workspace sidebar and horizo
 
 ## Features
 
-- **Workspace Sidebar & Live Git:** Project containers with persistent background sessions, drag-to-reorder, live branch and `+N -M` diff deltas, and the read-only `⌘⇧E` Unstaged Changes launcher popover.
+- **Workspace Sidebar & Live Git:** Project containers with persistent background sessions, drag-to-reorder, live branch and `+N -M` diff deltas, and the read-only `⌘⇧U` Unstaged Changes launcher popover.
 - **Split Panes & Tabs:** Horizontal and vertical splits (`⌘D` / `⌘⇧D`, `⌘[` / `⌘]`, `⌘⌥←↑↓→`), shrinking tabs with drag-to-reorder, double-click inline rename, and full-ANSI scrollback restore across restarts.
 - **Docked Multi-Line Input Bar:** Optional bottom-pinned input bar with a live Classic mode toggle and automatic raw PTY/TUI handoff.
 - **Zero-Config Shell Integration:** Built-in `zsh`, `bash`, and `fish` integration with graceful fallback for other shells.
@@ -80,7 +80,7 @@ Run `conch spawn [preset]` inside any tab—or choose **`Tabs → Spawn Preset`*
 | `⌘O` | Add workspace folder |
 | `⌘T` / `⌘W` | New tab / Close active split or tab (or scratch window) |
 | `⌘1` – `⌘9` | Switch to tab 1–9 in active workspace |
-| `⌃⇧←` / `⌃⇧→` | Previous / Next tab (wraps) |
+| `⌘⇧[` / `⌘⇧]` | Previous / Next tab (wraps) |
 | `Double-Click` | Rename tab |
 | `⌘D` / `⌘⇧D` | Split right / Split down |
 | `⌘[` / `⌘]` | Previous / Next split |
@@ -89,10 +89,10 @@ Run `conch spawn [preset]` inside any tab—or choose **`Tabs → Spawn Preset`*
 | `⌃⇧1` – `⌃⇧9` | Switch to workspace 1–9 |
 | `⌘F` / `⌘G` / `⌘⇧G` | Search scrollback / Find next / Find previous |
 | `⌃R` | Reverse fuzzy command history search (docked input bar) |
-| `⌘K` | Workspace Quick Switcher |
+| `⌘K` | Workspace Quick Switcher (open & recent) |
 | `⌘/` | Keyboard Shortcuts card |
 | `⌘B` | Toggle workspace sidebar |
-| `⌘⇧E` | Toggle Unstaged Changes popover |
+| `⌘⇧U` | Toggle Unstaged Changes popover |
 | `⌘⇧C` | Copy last command & output |
 | `⌘,` | Open Settings |
 | `Tab` / `↑` `↓` / `Esc` | Accept, navigate, or dismiss autocomplete |
