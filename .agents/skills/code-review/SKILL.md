@@ -22,7 +22,7 @@ If no issues exist in a category, omit it. End with a one-line **Verdict** (`App
 
 - [ ] `ENABLE_APP_SANDBOX = NO` unchanged; no unintended entitlement or Sparkle/signing regressions.
 - [ ] No secrets, tokens, `DEVELOPMENT_TEAM` IDs, or hardcoded local machine paths (`/Users/<name>`, `file://` local paths) in committed files (synthetic test fixtures must not look like real user paths).
-- [ ] `docs/`, `scripts/`, `.agents/`, and `mini-editor/` (if present) stay outside the `Conch/` app target.
+- [ ] `docs/`, `scripts/`, and `.agents/` stay outside the `Conch/` app target.
 - [ ] Shell scripts (`scripts/*.sh`) use `set -euo pipefail`, preserve upstream exit codes across pipes (`PIPESTATUS[0]`), and clean up temp files via `trap`.
 - [ ] Commit subjects follow Conventional Commits with domain concepts only (no raw filenames or paths).
 
@@ -54,7 +54,6 @@ If no issues exist in a category, omit it. End with a one-line **Verdict** (`App
 
 - [ ] VSA rules hold (`.agents/rules/stack.md`): no sibling-slice imports; only `Features/Terminal/` imports `GhosttyTerminal` or uses `@ObservedObject` for `TerminalViewState`; `TerminalTab.terminalState` is `@ObservationIgnored`.
 - [ ] Every `.keyboardShortcut(...)` in `ConchApp.swift` and every standard macOS app chord (`⌘Q`, `⌘H`, `⌘M`, `⌘⌥H`, `⌘⌃F`, `⌘,`) is mirrored 1:1 in `TerminalHostShortcuts.isHostShortcut(...)` and respected by `CommandInputTextView.performKeyEquivalent`.
-- [ ] If `mini-editor/` exists: `MiniEditorDrawer` remains a floating `ZStack` overlay (zero PTY reflow), no TypeScript `any`, and `WKScriptMessageHandler` payloads are validated.
 
 ## 6. Subprocess, FSEvents & External Input Hygiene
 

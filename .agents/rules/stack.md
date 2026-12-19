@@ -14,7 +14,7 @@ description: >-
 - `Conch/Features/<Slice>/` may import `Core/`, `Components/`, and `Utilities/`. Never cross-import sibling slices; route shared state changes through `AppState` or `Core/`.
 - `Conch/Features/Terminal/` is the **only** slice allowed to import `GhosttyTerminal` or use `@ObservedObject` for `TerminalViewState`.
 - `Conch/Components/` holds pure reusable SwiftUI primitives used by 2+ slices.
-- Keep `docs/`, `scripts/`, `.agents/`, and planned `mini-editor/` outside `Conch/` (the filesystem-synchronized Xcode target).
+- Keep `docs/`, `scripts/`, and `.agents/` outside `Conch/` (the filesystem-synchronized Xcode target).
 
 ## Centralized `@Observable` MV & Multi-Window Ownership
 
@@ -31,7 +31,6 @@ description: >-
 - Raise `RLIMIT_NOFILE` once at launch via `ProcessLimits.raiseFileDescriptorLimit()`.
 - `ConchAppDelegate.applicationWillTerminate` must invoke `AppWindowCoordinator.handleApplicationWillTerminate()` (running `persistSessionAndScrollbacksSync()` on the primary window and `stopWatchingWorkspaces()` across all open windows), plus `ConchShellIntegration.cleanupStagedScrollbacks()` and `TerminalFileStaging.removeAllFiles()`.
 - **App Sandbox MUST remain disabled** (`ENABLE_APP_SANDBOX = NO`) so Conch can spawn local shells/CLIs, run `git`, and monitor arbitrary directories via `FSEvents`.
-- Planned `MiniEditorDrawer` (Phase 5) must mount as a floating `ZStack` overlay (~55% width, never `HSplitView`/`.inspector`) with one warm `WKWebView` and typed `WKScriptMessageHandler`.
 
 ## Concurrency, Null Safety & Defensive Boundaries
 

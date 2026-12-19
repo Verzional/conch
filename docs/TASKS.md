@@ -15,7 +15,7 @@
 | **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete        | `DONE` | 4 / 4 | Native multi-line bottom input bar + autocomplete auto-suppress on TUIs |
 | **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX       | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
 | **Phase 4** | Git Workspace Watcher & Unstaged Popover          | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧U`) popover update cleanly      |
-| **v1.0.0**  | Productization (Splits, Multi-Shell, Light, Safety) | `DONE` | 5 / 5 | All shipped Phases 0–4 + Productization Phases 1–2 in `v1.0.0` baseline |
+| **v1.0.0**  | Productization & Phase 4A–4D Launch Hardening     | `DONE` | 6 / 6 | Splits, multi-shell, 14 themes, security hardening, 2D reflow & `v1.0.0` |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -80,7 +80,7 @@ Goal: Unlock fast navigation from terminal output to browser/editor and one-keys
 - [x] **P2-01 — Link & File Path Resolver (`Conch/Features/Terminal/LinkResolver.swift`)**
   - Hook `TerminalViewState.onOpenURL` for native OSC 8 links.
   - Route `http(s)://...` to `NSWorkspace.shared.open`.
-  - Resolve relative/absolute `path/to/file:line:col` against the tab's live working directory (OSC 7) and route to `MiniEditorDrawer` (with external editor fallback until Phase 5).
+  - Resolve relative/absolute `path/to/file:line:col` against the tab's live working directory (OSC 7) and open in `config.externalEditor` (with safe Finder-reveal fallback for apps, packages, and executables).
 
 - [x] **P2-02 — Calm `Cmd`-Hold Affordance**
   - Ensure URLs and file paths render as plain, un-underlined text by default and only reveal underlines/pointer affordances while `⌘` is held and hovered.
@@ -161,6 +161,8 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Added `ActiveProcessGuard` close/quit confirmation sheets, `ConfigWarningBanner`, privacy-safe `DiagnosticsBuilder` (`Help → Copy Diagnostics`), `EnvironmentDetector`, and startup `RLIMIT_NOFILE` elevation.
 - [x] **macOS Integration, Empty Launcher & `⌘/` Shortcut Card (Phase 2C / 2E)**
   - Added Dock drop, Finder **Open With → Conch**, Finder **Services → Open in Conch** (`Info.plist`, `ExternalFolderResolver`, `ConchAppDelegate`), sidebar/canvas `.fileURL` drag-and-drop (drop outline scoped below `WORKSPACES`), grounded zero-workspace empty launcher with recent workspaces (`conch.recentWorkspacePaths`), and read-only `⌘/` `ShortcutCardOverlay` with shared `ShortcutKeycap`.
+- [x] **Security Hardening, 2D Reflow & `v1.0.0` Public Launch (Phase 4A–4D)**
+  - Enforced `0700`/`0600` permissions on SQLite and `~/Library/Caches/com.Verzional.Conch/` staging with cold-launch + quit cleanup, hardened read-only `/usr/bin/git` probes and link allowlist, pruned Git mutation actions (`P4-03`), standardized split-pane focus on `unfocusedPaneScrim` only, implemented 2D-reflow restored-scrollback bottom anchoring across `zsh`/`bash`/`fish`, and shipped `v1.0.0`.
 
 ---
 

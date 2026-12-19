@@ -1,10 +1,10 @@
 ---
 trigger: model_decision
 description: >-
-  Empirical post-mortems and platform/framework traps (LP-001 through LP-007)
+  Empirical post-mortems and platform/framework traps (LP-001 through LP-008)
   specific to Conch. Consult before modifying Ghostty, AppKit/ViewBridge,
-  ProMotion Full Screen, FSEvents/git, SQLite, scrollback, or multi-window code,
-  and append a new entry after resolving any non-obvious bug.
+  ProMotion Full Screen, FSEvents/git, SQLite, scrollback, shell integration,
+  or multi-window code, and append a new entry after resolving any non-obvious bug.
 ---
 
 # Learned Patterns Ledger (`LP-XXX`)
@@ -20,6 +20,7 @@ description: >-
 | LP-005 | Persistence / SQLite | Unbooted tabs wipe scrollback & early FK drops | Guard quit capture with boot/activity flags, flush atomically, queue `pendingCommands` | 2026-12-13 |
 | LP-006 | Performance / Persistence | Quadratic scrollback sanitizer beach-balls quit & Agent exit | Sanitize linearly over `[UInt8]`, read file tail off `@MainActor`, skip clean tabs on quit | 2026-12-14 |
 | LP-007 | AppKit / Multi-Window | Global window lookups mis-target sheets, alerts & Settings focus | Target the owning session `NSWindow` for sheets/notifications, check `window.isKeyWindow`, reset Settings focus per open | 2026-12-15 |
+| LP-008 | Shell Integration / Reflow | Restored-scrollback 2D reflow & cross-shell footguns | Track `blank_above` + stripped widths + live `stty size`; guard fish/zsh/bash 3.2 parsing quirks | 2026-12-19 |
 
 ## Entry Template
 
@@ -74,3 +75,9 @@ description: >-
 - **Context / Problem:** With multiple windows (`⌘N`) and `Settings` (`⌘,`), `NSApp.keyWindow` attached `⌘O` sheets to `Settings`, `NotificationCoordinator` unconditionally raised Window 1 before `onSelectTab`, active tabs in non-key Conch windows suppressed notifications, and SwiftUI reused the `Settings` `NSWindow` without re-clearing initial focus.
 - **Bad Pattern:** Using `NSApp.keyWindow` / `primaryAppWindow()` instead of session-owned `NSWindow`s, ignoring `window.isKeyWindow` for frontmost tab checks, or gating Settings focus reset on a one-shot boolean.
 - **Rule / Good Pattern:** Resolve sheets and notification focus through `AppWindowCoordinator`'s per-session `NSWindow`, gate alert suppression on `isActive && (window?.isKeyWindow ?? true)`, and reset Settings initial `firstResponder` per `openGeneration` + `NSWindow.willCloseNotification`.
+
+### LP-008: Restored-scrollback 2D reflow & cross-shell footguns
+
+- **Context / Problem:** Restored scrollback wrapped incorrectly on startup `SIGWINCH` and tripped subtle differences across `fish`, `zsh` (`nounset`), and macOS `/bin/bash 3.2`.
+- **Bad Pattern:** Anchoring bottom padding with a static line count or DSR `\e[6n`, using fish `eval --` / unquoted `(string join \n ...)` / block-scoped `read -l` inside `if` / unsplit `XDG_DATA_DIRS`, or leaving unguarded `$PROMPT`/`$RPROMPT` in `zsh` and raw `trap -p WINCH` parsing in bash 3.2.
+- **Rule / Good Pattern:** Track `blank_above` + ANSI-stripped line lengths and query live `stty size` (with `IFS=' '` splitting); pipe fish `string join \n` to `string collect`, split `XDG_DATA_DIRS` on `:`, hoist `read -l` above `if`, avoid `eval --`; use `${PROMPT-}`/`${RPROMPT-}` and `[[ -z "${VAR:-}" ]]` in `zsh`; parse `trap -p WINCH` with `set --` in bash 3.2.

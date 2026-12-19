@@ -11,7 +11,11 @@ Minimalistic native macOS 15+ developer terminal built around a Workspace Sideba
 Conch/
 ├── AGENTS.md
 ├── DESIGN.md              # Calm Monochrome Apple/SwiftUI token spec
+├── CONTRIBUTING.md        # Contributor setup, workflow & PR guidelines
+├── SECURITY.md            # Vulnerability reporting & security model
 ├── CHANGELOG.md
+├── assets/                # README preview screenshots
+├── .github/               # Issue forms & PR template
 ├── docs/                  # PRD, ARCHITECTURE, TASKS, DECISIONS (outside Xcode target)
 ├── scripts/               # verify.sh, install-hooks.sh, changelog.sh, package.sh, release.sh, repomix.sh
 ├── repomix.config.json    # Repomix context bundle config
@@ -29,7 +33,7 @@ Conch/
 
 - **Skip:** Markdown (`*.md`), comments, `.agents/` edits, static assets, or purely cosmetic copy/spacing tweaks with zero logic change.
 - **Targeted First:** Run affected `ConchTests` suite/tests first before broader verification when iterating on a single slice.
-- **Fast (`./scripts/verify.sh`):** Required after behavioral code, types, tests, or build config changes (`xcodebuild ... -only-testing:ConchTests test`; also verifies `mini-editor/` if present).
+- **Fast (`./scripts/verify.sh`):** Required after behavioral code, types, tests, or build config changes (`xcodebuild ... -only-testing:ConchTests test`).
 - **Full (`./scripts/verify.sh --full`):** Required for entitlement, target, dependency, window-chrome/responder changes, or pre-release checks (Release build + `ConchTests` + `ConchUITests`).
 - **Triage:** Keep passing output concise. On failure, read exact `file:line` output, inspect surrounding code before editing, fix natively with zero compiler/concurrency warnings, and re-run until green.
 
@@ -46,6 +50,6 @@ Conch/
 - `docs/TASKS.md` — Active milestone backlog & roadmap
 - `docs/DECISIONS.md` — Append-only architectural decision log (ADRs)
 - `DESIGN.md` — Calm Monochrome palettes, typography, chrome dimensions, motion
-- `.agents/rules/learned-patterns.md` — Empirical post-mortems (`LP-001`–`LP-007`)
+- `.agents/rules/learned-patterns.md` — Empirical post-mortems (`LP-001`–`LP-008`)
 - `.agents/skills/code-review/SKILL.md` — Adversarial diff/PR checklist for Conch
 - `.agents/skills/perf-audit/SKILL.md` — Compositor, ViewBridge, I/O, and FD audit

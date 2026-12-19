@@ -39,6 +39,9 @@ Conch/                                  # Outer Git repository root
 │   │   ├── feature_request.yml
 │   │   └── config.yml
 │   └── PULL_REQUEST_TEMPLATE.md
+├── assets/                             # README preview screenshots
+│   ├── conch-abyss.png
+│   └── conch-pearl.png
 ├── .gitignore                          # Ignores xcuserdata/, DerivedData/
 ├── scripts/                            # verify.sh, install-hooks.sh, changelog.sh, package.sh, release.sh, repomix.sh
 ├── docs/                               # Outside Xcode target (never bundled into Conch.app)
@@ -133,6 +136,7 @@ Conch/                                  # Outer Git repository root
 - Inactive tabs remain mounted with `.opacity(0)` and `.allowsHitTesting(false)`, and `TerminalLeafView` sets `state.isSurfaceVisible = false` so Ghostty pauses Metal rendering while keeping the underlying PTY, scrollback, and running processes alive.
 - `TerminalSurfaceOptions` uses `.backend = .exec`, `workingDirectory = tab.lastWorkingDirectory ?? workspace.rootURL.path`, `waitAfterCommand = nil` (preset commands chain `; exec <shell> -l` so tabs stay alive in an interactive shell on exit/failure), and `resizeThrottleMilliseconds = 40` to prevent `SIGWINCH` storms during the 220ms sidebar slide animation.
 - Shell integration & scrollback staging files live in `~/Library/Caches/com.Verzional.Conch/` (`0700` directory / `0600` file permissions). Both cold launch (`ConchApp.init()`) and `ConchAppDelegate.applicationWillTerminate` sweep temporary staged files via `ConchShellIntegration.cleanupTemporaryFileStaging()` and `ConchShellIntegration.cleanupStagedScrollbacks()`.
+- Restored-scrollback bottom anchoring across `zsh`, `bash`, and `fish` accounts for 2D line wrapping and startup `SIGWINCH` reflow (tracking `blank_above` + ANSI-stripped line lengths and querying live `stty size` rather than a static line count or DSR `\e[6n`).
 
 ### 4.2 `@Observable` vs. `ObservableObject` Boundary
 
@@ -175,4 +179,4 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 |   ✅   | Phase 1A–1C| `feat(shells/config)` | `zsh` / `bash` / `fish` integration + fallback, live `docked_input_bar` toggle, multi-shell history, 10 autocomplete specs, `option_as_alt`, and `ConfigWarningBanner` |
 |   ✅   | Phase 2A–2B| `feat(splits/themes)` | `TerminalPane` / `TerminalSplitLayout` / `TerminalSplitContainerView` (`⌘D` / `⌘⇧D`), SQLite schema v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`), and light theme presets (`tokyo-night-day`, `catppuccin-latte`) |
 |   ✅   | Phase 2C–2E| `feat(macos/safety)`  | Dock drop, Finder **Open With** / **Services → Open in Conch**, empty launcher with recent workspaces, `ActiveProcessGuard`, `DiagnosticsBuilder`, `EnvironmentDetector`, and `⌘/` `ShortcutCardOverlay` |
-|   ✅   | Phase 3–4C | `fix/refactor/docs`   | Security & permission hardening (`0700`/`0600`, read-only Git probes, link allowlist), dead-code/mutation pruning, boundary cleanup, and v1.0.0 public launch docs                                      |
+|   ✅   | Phase 3–4D | `fix/refactor/docs`   | Security & permission hardening (`0700`/`0600`, read-only Git probes, link allowlist), dead-code/mutation pruning, 2D-reflow restored-scrollback anchoring (`zsh`/`bash`/`fish`), boundary cleanup, and `v1.0.0` public launch |

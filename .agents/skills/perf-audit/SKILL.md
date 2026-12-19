@@ -46,7 +46,6 @@ Perform a two-layer audit: **Static Hot-Path Audit** first, followed by **Safety
 
 - [ ] Closing a tab or removing a workspace releases its closures/references (`tab.captureScrollbackForPersistence`, `ActiveTerminalInputBridge` callbacks, `WorkspaceWatcher` entries, `TerminalLeafView` tasks).
 - [ ] Bounded caches/queues: `SQLiteSessionStore.pendingCommands`, `CommandHistoryRing`, and `TerminalBlockExtractor` caches cannot grow unbounded.
-- [ ] If `mini-editor/` exists: single warm `WKWebView` reused across drawer open/close, zero PTY reflow, and `WKScriptMessageHandler` removed on teardown.
 
 ## 6. Build & Test Footprint
 

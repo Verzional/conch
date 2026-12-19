@@ -23,7 +23,7 @@ All views read semantic tokens from `ConchPalette` (switched live via `ConchConf
 | `errorRose` | `#F46A9B` | `#CC6566` | `#F7768E` | `#F38BA8` | `#FF5555` | `#EF5350` | `#FB4934` | Error tint on folder/tab icons ONLY |
 | `diffGreen` | `#7CE0B8 @ 95%` | `#B6BD68 @ 95%` | `#9ECE6A @ 95%` | `#A6E3A1 @ 95%` | `#50FA7B @ 95%` | `#22DA6E @ 95%` | `#B8BB26 @ 95%` | Git `+N` additions ONLY |
 | `diffRed` | `#F46A9B @ 95%` | `#CC6566 @ 95%` | `#F7768E @ 95%` | `#F38BA8 @ 95%` | `#FF5555 @ 95%` | `#EF5350 @ 95%` | `#FB4934 @ 95%` | Git `-M` deletions ONLY |
-| `unfocusedPaneScrim` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | Split-pane unfocused dimming scrim |
+| `unfocusedPaneScrim` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | `black @ 24%` | Sole split-pane focus indicator (unfocused dimming scrim) |
 
 ### Light Palettes (7)
 
@@ -42,7 +42,7 @@ All views read semantic tokens from `ConchPalette` (switched live via `ConchConf
 | `errorRose` | `#C43D67` | `#C82829` | `#F52A65` | `#D20F39` | `#CB3A2A` | `#DE3D3B` | `#9D0006` | Error tint on folder/tab icons ONLY |
 | `diffGreen` | `#1F7C5A @ 95%` | `#718C00 @ 95%` | `#587539 @ 95%` | `#40A02B @ 95%` | `#14710A @ 95%` | `#08916A @ 95%` | `#79740E @ 95%` | Git `+N` additions ONLY |
 | `diffRed` | `#C43D67 @ 95%` | `#C82829 @ 95%` | `#F52A65 @ 95%` | `#D20F39 @ 95%` | `#CB3A2A @ 95%` | `#DE3D3B @ 95%` | `#9D0006 @ 95%` | Git `-M` deletions ONLY |
-| `unfocusedPaneScrim` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | Split-pane unfocused dimming scrim |
+| `unfocusedPaneScrim` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | `black @ 5.5%` | Sole split-pane focus indicator (unfocused dimming scrim) |
 
 ## Typography & Density
 
