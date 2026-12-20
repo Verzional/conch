@@ -60,6 +60,9 @@ final class AppState {
                     isTerminalSearchOpen = false
                 }
                 if !isRestoringSession {
+                    if let activeTabID = activeWorkspace?.activeTab?.id {
+                        notificationCoordinator?.cancelPendingNotification(for: activeTabID)
+                    }
                     schedulePersistSession()
                 }
             }
@@ -109,6 +112,7 @@ final class AppState {
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
     @ObservationIgnored let persistsSession: Bool
+    @ObservationIgnored private let notificationCoordinator: NotificationCoordinator?
     @ObservationIgnored private let workspaceWatcher = WorkspaceWatcher()
     @ObservationIgnored private let startWatchingWorkspaces: Bool
     @ObservationIgnored private let userDefaults: UserDefaults
@@ -153,6 +157,7 @@ final class AppState {
         startWatchingWorkspaces: Bool = true,
         persistsSession: Bool = true,
         sessionStore: SQLiteSessionStore? = nil,
+        notificationCoordinator: NotificationCoordinator? = nil,
         initialConfig: ConchConfig? = nil,
         initialWorkspaceURL: URL? = nil,
         onConfigChange: ((ConchConfig) -> Void)? = nil,
@@ -162,6 +167,7 @@ final class AppState {
         self.configURL = configURL
         self.persistsSession = persistsSession
         self.sessionStore = sessionStore ?? SQLiteSessionStore(databaseURL: databaseURL)
+        self.notificationCoordinator = notificationCoordinator
         self.dockedModeFileURL = dockedModeFileURL
         let resolvedConfig =
             initialConfig
@@ -226,6 +232,7 @@ final class AppState {
         guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
         let removed = workspaces.remove(at: index)
         for tab in removed.tabs {
+            notificationCoordinator?.cancelPendingNotification(for: tab.id, evictCooldown: true)
             for pane in tab.allPanes {
                 pane.captureScrollbackForPersistence = nil
                 pane.needsConfirmClose = nil
@@ -403,6 +410,7 @@ final class AppState {
             return
         }
         dismissAllOverlays()
+        notificationCoordinator?.cancelPendingNotification(for: tabID)
 
         var didChange = false
         if activeWorkspaceID != workspaceID {
@@ -506,6 +514,10 @@ final class AppState {
         if let replacingTabID,
             let replaceIndex = workspace.tabs.firstIndex(where: { $0.id == replacingTabID })
         {
+            notificationCoordinator?.cancelPendingNotification(
+                for: replacingTabID,
+                evictCooldown: true
+            )
             for pane in workspace.tabs[replaceIndex].allPanes {
                 pane.captureScrollbackForPersistence = nil
                 pane.needsConfirmClose = nil
@@ -541,6 +553,9 @@ final class AppState {
 
     func selectTab(id: UUID, in workspace: Workspace) {
         guard workspace.tabs.contains(where: { $0.id == id }) else { return }
+        if workspace.id == activeWorkspace?.id {
+            notificationCoordinator?.cancelPendingNotification(for: id)
+        }
         if workspace.activeTabID != id {
             workspace.activeTabID = id
             if workspace.id == activeWorkspace?.id {
@@ -555,9 +570,13 @@ final class AppState {
         let previousActiveTabID = workspace.activeTabID
         workspace.closeTab(id: id)
         if workspace.id == activeWorkspace?.id && workspace.activeTabID != previousActiveTabID {
+            if let nextActiveTabID = workspace.activeTab?.id {
+                notificationCoordinator?.cancelPendingNotification(for: nextActiveTabID)
+            }
             closeTerminalSearch()
         }
         if workspace.tabs.count != beforeCount {
+            notificationCoordinator?.cancelPendingNotification(for: id, evictCooldown: true)
             schedulePersistSession()
         }
     }
@@ -729,6 +748,9 @@ final class AppState {
         let previousTabID = workspace.activeTabID
         workspace.selectTab(offset: offset)
         if workspace.activeTabID != previousTabID {
+            if let activeTabID = workspace.activeTab?.id {
+                notificationCoordinator?.cancelPendingNotification(for: activeTabID)
+            }
             closeTerminalSearch()
             schedulePersistSession()
         }

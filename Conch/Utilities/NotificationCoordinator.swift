@@ -29,6 +29,11 @@ nonisolated struct BellRateLimiter: Sendable {
     mutating func recordExternalNotification(tabID: UUID, now: TimeInterval) {
         lastSentByTabID[tabID] = now
     }
+
+    /// Removes any tracked cooldown entry for a closed/removed tab so memory stays bounded.
+    mutating func evict(tabID: UUID) {
+        lastSentByTabID.removeValue(forKey: tabID)
+    }
 }
 
 /// Pure notification suppression, duration gating, and payload formatting rules.
@@ -150,20 +155,40 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         case denied
     }
 
+    private struct PendingBellTask {
+        let token: UUID
+        let task: Task<Void, Never>
+    }
+
     var onSelectTab: ((UUID, UUID, UUID?) -> Void)?
+    /// Optional coordinator-level predicate re-checked before delivering any deferred alert.
+    var defaultShouldDeliver: ((UUID, UUID) -> Bool)?
 
     private let isRuntimeAvailable: Bool
+    private let bellCoalesceDelay: Duration
+    private let nowProvider: () -> TimeInterval
+    private let sleepProvider: @Sendable (Duration) async throws -> Void
+    private let authorizationProvider: (() async -> Bool)?
+    private let deliveryHandler: ((TerminalNotificationPayload, UUID, UUID, UUID?) -> Void)?
+
     private var center: UNUserNotificationCenter?
     private var authorizationCache: AuthorizationCache = .unknown
     private var inFlightAuthorizationTask: Task<Bool, Never>?
     private var bellRateLimiter = BellRateLimiter()
-    private var pendingBellTasksByTabID: [UUID: Task<Void, Never>] = [:]
+    private var pendingBellTasksByTabID: [UUID: PendingBellTask] = [:]
 
     override init() {
         let isRunningTests =
             ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
         let hasBundleID = Bundle.main.bundleIdentifier != nil
         self.isRuntimeAvailable = !isRunningTests && hasBundleID
+        self.bellCoalesceDelay = .milliseconds(Self.bellCoalesceDelayMilliseconds)
+        self.nowProvider = { ProcessInfo.processInfo.systemUptime }
+        self.sleepProvider = { duration in
+            try await Task.sleep(for: duration)
+        }
+        self.authorizationProvider = nil
+        self.deliveryHandler = nil
         super.init()
 
         if isRuntimeAvailable {
@@ -173,18 +198,47 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         }
     }
 
+    /// Deterministic dependency-injected initializer for unit tests (bypasses `UNUserNotificationCenter`).
+    init(
+        bellCoalesceDelay: Duration = .milliseconds(bellCoalesceDelayMilliseconds),
+        nowProvider: @escaping () -> TimeInterval,
+        sleepProvider: @escaping @Sendable (Duration) async throws -> Void,
+        authorizationProvider: @escaping () async -> Bool,
+        deliveryHandler: @escaping (TerminalNotificationPayload, UUID, UUID, UUID?) -> Void
+    ) {
+        self.isRuntimeAvailable = true
+        self.bellCoalesceDelay = bellCoalesceDelay
+        self.nowProvider = nowProvider
+        self.sleepProvider = sleepProvider
+        self.authorizationProvider = authorizationProvider
+        self.deliveryHandler = deliveryHandler
+        self.center = nil
+        super.init()
+    }
+
     func requestAuthorizationIfNeeded() {
         guard isRuntimeAvailable else { return }
         Task { [weak self] in
-            _ = await self?.ensureAuthorized()
+            _ = await self?.resolveAuthorization()
         }
     }
 
     func cancelPendingNotifications() {
-        for task in pendingBellTasksByTabID.values {
-            task.cancel()
+        for entry in pendingBellTasksByTabID.values {
+            entry.task.cancel()
         }
         pendingBellTasksByTabID.removeAll()
+    }
+
+    func cancelPendingNotification(for tabID: UUID, evictCooldown: Bool = false) {
+        pendingBellTasksByTabID.removeValue(forKey: tabID)?.task.cancel()
+        if evictCooldown {
+            bellRateLimiter.evict(tabID: tabID)
+        }
+    }
+
+    func hasPendingBell(for tabID: UUID) -> Bool {
+        pendingBellTasksByTabID[tabID] != nil
     }
 
     func postNotification(
@@ -192,51 +246,123 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         workspaceID: UUID,
         tabID: UUID,
         paneID: UUID? = nil,
-        isBell: Bool = false
+        isBell: Bool = false,
+        shouldStillDeliver: (() -> Bool)? = nil
     ) {
         guard isRuntimeAvailable else { return }
-        let now = ProcessInfo.processInfo.systemUptime
+        let now = nowProvider()
 
         if isBell {
             guard bellRateLimiter.shouldAllow(tabID: tabID, now: now) else { return }
-            pendingBellTasksByTabID[tabID]?.cancel()
-            let delayMilliseconds = Self.bellCoalesceDelayMilliseconds
-            pendingBellTasksByTabID[tabID] = Task { [weak self] in
-                try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+            pendingBellTasksByTabID.removeValue(forKey: tabID)?.task.cancel()
+            let delay = bellCoalesceDelay
+            let sleep = sleepProvider
+            let token = UUID()
+            let task = Task { [weak self] in
+                try? await sleep(delay)
                 guard !Task.isCancelled, let self else { return }
-                guard await self.ensureAuthorized() else {
+                guard self.canStillDeliver(
+                    workspaceID: workspaceID,
+                    tabID: tabID,
+                    predicate: shouldStillDeliver
+                ) else {
+                    self.clearPendingBellTask(for: tabID, token: token)
+                    return
+                }
+                guard await self.resolveAuthorization() else {
                     if !Task.isCancelled {
-                        self.pendingBellTasksByTabID[tabID] = nil
+                        self.clearPendingBellTask(for: tabID, token: token)
                     }
                     return
                 }
                 guard !Task.isCancelled else { return }
-                self.pendingBellTasksByTabID[tabID] = nil
-                self.enqueue(
+                guard self.canStillDeliver(
+                    workspaceID: workspaceID,
+                    tabID: tabID,
+                    predicate: shouldStillDeliver
+                ) else {
+                    self.clearPendingBellTask(for: tabID, token: token)
+                    return
+                }
+                self.clearPendingBellTask(for: tabID, token: token)
+                self.deliver(
                     payload: payload,
                     workspaceID: workspaceID,
                     tabID: tabID,
                     paneID: paneID
                 )
             }
+            pendingBellTasksByTabID[tabID] = PendingBellTask(token: token, task: task)
             return
         }
 
         // Non-bell alerts (OSC 9 / OSC 777 / command completion) supersede any deferred bell
         // for the same tab and arm the cooldown against trailing `BEL` bursts.
-        pendingBellTasksByTabID.removeValue(forKey: tabID)?.cancel()
+        pendingBellTasksByTabID.removeValue(forKey: tabID)?.task.cancel()
         bellRateLimiter.recordExternalNotification(tabID: tabID, now: now)
 
         Task { [weak self] in
             guard let self else { return }
-            guard await self.ensureAuthorized() else { return }
-            self.enqueue(
+            guard await self.resolveAuthorization() else { return }
+            guard self.canStillDeliver(
+                workspaceID: workspaceID,
+                tabID: tabID,
+                predicate: shouldStillDeliver
+            ) else {
+                return
+            }
+            self.deliver(
                 payload: payload,
                 workspaceID: workspaceID,
                 tabID: tabID,
                 paneID: paneID
             )
         }
+    }
+
+    private func canStillDeliver(
+        workspaceID: UUID,
+        tabID: UUID,
+        predicate: (() -> Bool)?
+    ) -> Bool {
+        if let predicate, !predicate() {
+            return false
+        }
+        if let defaultShouldDeliver, !defaultShouldDeliver(workspaceID, tabID) {
+            return false
+        }
+        return true
+    }
+
+    private func clearPendingBellTask(for tabID: UUID, token: UUID) {
+        if pendingBellTasksByTabID[tabID]?.token == token {
+            pendingBellTasksByTabID.removeValue(forKey: tabID)
+        }
+    }
+
+    private func resolveAuthorization() async -> Bool {
+        if let authorizationProvider {
+            return await authorizationProvider()
+        }
+        return await ensureAuthorized()
+    }
+
+    private func deliver(
+        payload: TerminalNotificationPayload,
+        workspaceID: UUID,
+        tabID: UUID,
+        paneID: UUID?
+    ) {
+        if let deliveryHandler {
+            deliveryHandler(payload, workspaceID, tabID, paneID)
+            return
+        }
+        enqueue(
+            payload: payload,
+            workspaceID: workspaceID,
+            tabID: tabID,
+            paneID: paneID
+        )
     }
 
     private func ensureAuthorized() async -> Bool {
@@ -356,11 +482,17 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
     }
 
     private static func primaryAppWindow() -> NSWindow? {
-        if let main = NSApp.mainWindow, main.title != "Settings" {
+        if let main = NSApp.mainWindow, !WindowClassifier.isSettingsWindow(main) {
             return main
         }
-        return NSApp.windows.first { window in
-            window.canBecomeMain && window.title != "Settings"
-        } ?? NSApp.keyWindow
+        if let candidate = NSApp.windows.first(where: { window in
+            window.canBecomeMain && !WindowClassifier.isSettingsWindow(window)
+        }) {
+            return candidate
+        }
+        if let key = NSApp.keyWindow, !WindowClassifier.isSettingsWindow(key) {
+            return key
+        }
+        return nil
     }
 }

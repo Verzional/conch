@@ -416,11 +416,7 @@ private struct ConchCommands: Commands {
     }
 
     private func handleCloseShortcut() {
-        if let keyWindow = NSApp.keyWindow,
-            keyWindow.identifier?.rawValue.contains("Settings") == true
-                || keyWindow.title == "Settings"
-                || keyWindow.title == "Conch Settings"
-        {
+        if let keyWindow = NSApp.keyWindow, WindowClassifier.isSettingsWindow(keyWindow) {
             keyWindow.performClose(nil)
             return
         }

@@ -160,6 +160,9 @@ final class AppWindowCoordinator {
                 workspaceID: workspaceID, tabID: tabID, paneID: paneID
             )
         }
+        self.notificationCoordinator.defaultShouldDeliver = { [weak self] workspaceID, tabID in
+            self?.canDeliverNotification(workspaceID: workspaceID, tabID: tabID) ?? false
+        }
     }
 
     /// Creates and registers an `AppState` for a newly opened window.
@@ -190,6 +193,7 @@ final class AppWindowCoordinator {
             startWatchingWorkspaces: startWatchingWorkspaces,
             persistsSession: isPrimary,
             sessionStore: sessionStore,
+            notificationCoordinator: notificationCoordinator,
             initialConfig: config,
             initialWorkspaceURL: seedURL,
             onConfigChange: { [weak self] updated in
@@ -243,8 +247,42 @@ final class AppWindowCoordinator {
     }
 
     func markWindowActive(_ windowID: UUID) {
-        guard sessions[windowID] != nil else { return }
+        guard let session = sessions[windowID] else { return }
         lastActiveWindowID = windowID
+        if let activeTabID = session.appState.activeWorkspace?.activeTab?.id {
+            notificationCoordinator.cancelPendingNotification(for: activeTabID)
+        }
+    }
+
+    /// Re-validates whether a deferred notification for `(workspaceID, tabID)` is still eligible
+    /// for delivery: returns `false` if notifications were disabled, the tab/workspace was closed,
+    /// or the target tab has since become active in the currently key Conch window while Conch is
+    /// frontmost.
+    func canDeliverNotification(
+        workspaceID: UUID,
+        tabID: UUID,
+        isAppActive: Bool = NSApp?.isActive ?? false
+    ) -> Bool {
+        guard config.notificationsEnabled else { return false }
+        for id in sessionOrder {
+            guard let session = sessions[id] else { continue }
+            guard let workspace = session.appState.workspaces.first(where: { $0.id == workspaceID }),
+                workspace.tabs.contains(where: { $0.id == tabID })
+            else {
+                continue
+            }
+            let isActiveInSession =
+                session.appState.activeWorkspace?.id == workspaceID
+                && workspace.activeTab?.id == tabID
+            let isKeyWindow = session.window?.isKeyWindow ?? (lastActiveWindowID == id)
+            let isFrontmostTab = isActiveInSession && isKeyWindow
+            return TerminalNotificationPolicy.shouldDeliver(
+                notificationsEnabled: session.appState.config.notificationsEnabled,
+                isAppActive: isAppActive,
+                isTabActive: isFrontmostTab
+            )
+        }
+        return false
     }
 
     func activeAppState(focused: AppState?, keyWindow: NSWindow? = NSApp?.keyWindow) -> AppState? {
@@ -621,6 +659,15 @@ final class AppWindowCoordinator {
     func handleWindowWillClose(windowID: UUID) {
         guard let session = sessions.removeValue(forKey: windowID) else { return }
         sessionOrder.removeAll { $0 == windowID }
+
+        for workspace in session.appState.workspaces {
+            for tab in workspace.tabs {
+                notificationCoordinator.cancelPendingNotification(
+                    for: tab.id,
+                    evictCooldown: true
+                )
+            }
+        }
 
         if session.isPrimary {
             session.appState.persistSessionAndScrollbacksSync()

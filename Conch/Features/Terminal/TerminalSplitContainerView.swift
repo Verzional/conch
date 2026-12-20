@@ -64,12 +64,27 @@ struct TerminalSplitContainerView: View {
                             )
                         },
                         onNotify: { payload, isBell in
+                            let targetAppState = appState
+                            let targetWorkspaceID = workspace.id
+                            let targetTabID = tab.id
                             notificationCoordinator?.postNotification(
                                 payload: payload,
-                                workspaceID: workspace.id,
-                                tabID: tab.id,
+                                workspaceID: targetWorkspaceID,
+                                tabID: targetTabID,
                                 paneID: pane.id,
-                                isBell: isBell
+                                isBell: isBell,
+                                shouldStillDeliver: { [weak targetAppState] in
+                                    guard let targetAppState,
+                                        targetAppState.config.notificationsEnabled,
+                                        let liveWorkspace = targetAppState.workspaces.first(where: {
+                                            $0.id == targetWorkspaceID
+                                        }),
+                                        liveWorkspace.tabs.contains(where: { $0.id == targetTabID })
+                                    else {
+                                        return false
+                                    }
+                                    return true
+                                }
                             )
                         }
                     )
