@@ -219,12 +219,21 @@ enum TerminalSurfaceBootstrapper {
             terminalView.updateLinkUnderlineColor(linkUnderlineColor)
         } else {
             let hasShellIntegration = ConchShellIntegration.isIntegrationAvailable(
-                defaultShell: config.normalizedDefaultShell
+                defaultShell: config.normalizedDefaultShell,
+                userEnvironment: ProcessInfo.processInfo.environment
             )
-            let initiallyDocked =
-                config.dockedInputBar
-                && hasShellIntegration
-                && TerminalInputBarPolicy.sanitizedSubmission(pane.initialCommand ?? "") == nil
+            let hasInitialCommand =
+                TerminalInputBarPolicy.sanitizedSubmission(pane.initialCommand ?? "") != nil
+            let initiallyDocked = TerminalInputBarPolicy.shouldShowBar(
+                tabKind: pane.kind,
+                isCommandHidden: hasInitialCommand,
+                isMouseCaptured: state.isMouseCaptured,
+                isDockedInputEnabled: config.dockedInputBar,
+                supportsShellIntegration: hasShellIntegration
+            )
+            if pane.wantsDockedInputBar != initiallyDocked {
+                pane.wantsDockedInputBar = initiallyDocked
+            }
             state.makePlatformView = {
                 ConchTerminalView(
                     frame: .zero,

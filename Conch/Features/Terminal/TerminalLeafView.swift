@@ -799,6 +799,7 @@ struct TerminalLeafView: View {
         guard state.isSurfaceVisible,
             tab.focusedPaneID == pane.id,
             inputBridge.activePaneID == pane.id,
+            !inputBridge.isOverlayActive,
             !historySearchState.isOpen,
             pane.wantsDockedInputBar
         else {
@@ -812,6 +813,7 @@ struct TerminalLeafView: View {
         guard state.isSurfaceVisible,
             tab.focusedPaneID == pane.id,
             inputBridge.activePaneID == pane.id,
+            !inputBridge.isOverlayActive,
             !historySearchState.isOpen,
             pane.wantsDockedInputBar
         else {
@@ -819,6 +821,32 @@ struct TerminalLeafView: View {
         }
         inputBridge.isFocused = true
         inputBridge.focusProxy.focusAndHandleKeyEvent(event)
+    }
+
+    private func restoreFocusFromLiveState() {
+        guard tab.focusedPaneID == pane.id,
+            state.isSurfaceVisible,
+            !inputBridge.isOverlayActive,
+            !historySearchState.isOpen
+        else {
+            if tab.focusedPaneID == pane.id && state.isSurfaceVisible {
+                inputBridge.isFocused = false
+            }
+            return
+        }
+
+        if TerminalInputBarPolicy.shouldFocusBar(
+            isActive: true,
+            isOverlayActive: inputBridge.isOverlayActive,
+            isBarVisible: pane.wantsDockedInputBar
+        ) {
+            guard inputBridge.activePaneID == pane.id else { return }
+            inputBridge.isFocused = true
+            inputBridge.focusProxy.focusImmediately()
+        } else {
+            inputBridge.isFocused = false
+            state.requestFocus()
+        }
     }
 
     /// Live docked ↔ classic handoff. `shouldShowInputBar` flips on its own (hiding the persistent
@@ -839,7 +867,9 @@ struct TerminalLeafView: View {
     }
 
     private func syncFocus() {
-        guard isFocused && !isOverlayActive && !historySearchState.isOpen else {
+        guard isFocused && !isOverlayActive && !inputBridge.isOverlayActive
+            && !historySearchState.isOpen
+        else {
             if isFocused {
                 inputBridge.isFocused = false
             }
@@ -848,16 +878,17 @@ struct TerminalLeafView: View {
 
         if TerminalInputBarPolicy.shouldFocusBar(
             isActive: isFocused,
-            isOverlayActive: isOverlayActive,
+            isOverlayActive: isOverlayActive || inputBridge.isOverlayActive,
             isBarVisible: shouldShowInputBar
         ) {
             DispatchQueue.main.async {
                 if !historySearchState.isOpen,
+                    !inputBridge.isOverlayActive,
                     tab.focusedPaneID == pane.id,
                     state.isSurfaceVisible,
                     TerminalInputBarPolicy.shouldFocusBar(
                         isActive: true,
-                        isOverlayActive: isOverlayActive,
+                        isOverlayActive: inputBridge.isOverlayActive,
                         isBarVisible: pane.wantsDockedInputBar
                     )
                 {
@@ -947,7 +978,7 @@ struct TerminalLeafView: View {
                 tab.focusedPaneID == pane.id,
                 state.isSurfaceVisible,
                 pane.wantsDockedInputBar,
-                !isOverlayActive,
+                !inputBridge.isOverlayActive,
                 !state.isMouseCaptured
             else {
                 return
@@ -1095,7 +1126,7 @@ struct TerminalLeafView: View {
                 tab.focusedPaneID == pane.id,
                 state.isSurfaceVisible,
                 pane.wantsDockedInputBar,
-                !isOverlayActive
+                !inputBridge.isOverlayActive
             else {
                 return
             }
@@ -1117,7 +1148,7 @@ struct TerminalLeafView: View {
         }
         DispatchQueue.main.async {
             if tab.focusedPaneID == pane.id && state.isSurfaceVisible && pane.wantsDockedInputBar
-                && !isOverlayActive && !historySearchState.isOpen
+                && !inputBridge.isOverlayActive && !historySearchState.isOpen
             {
                 inputBridge.focusProxy.focusAtEnd()
             }
@@ -1149,7 +1180,7 @@ struct TerminalLeafView: View {
         }
         DispatchQueue.main.async {
             if tab.focusedPaneID == pane.id && state.isSurfaceVisible && pane.wantsDockedInputBar
-                && !isOverlayActive && !historySearchState.isOpen
+                && !inputBridge.isOverlayActive && !historySearchState.isOpen
             {
                 inputBridge.focusProxy.focusAtEnd()
             }
@@ -1287,9 +1318,7 @@ struct TerminalLeafView: View {
             redirectTypingToInputBar(event)
         }
         interactionController.onRestoreFocusAfterCommandClick = {
-            if tab.focusedPaneID == pane.id {
-                syncFocus()
-            }
+            restoreFocusFromLiveState()
         }
         interactionController.onSurfaceNonZeroLayout = {
             handleBootTrigger(bootState.surfaceDidLayoutNonZero())

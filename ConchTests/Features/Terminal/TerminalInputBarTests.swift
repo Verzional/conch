@@ -1,6 +1,7 @@
 import AppKit
 import CoreGraphics
 import Foundation
+import GhosttyTerminal
 import Testing
 
 @testable import Conch
@@ -1070,5 +1071,66 @@ struct TerminalInputBarTests {
         #expect(!TerminalInputDockLayout.shouldReapplyStyling(fontChanged: false, colorChanged: false))
         #expect(TerminalInputDockLayout.shouldReapplyStyling(fontChanged: true, colorChanged: false))
         #expect(TerminalInputDockLayout.shouldReapplyStyling(fontChanged: false, colorChanged: true))
+    }
+
+    @Test @MainActor func activeTerminalInputBridgePreservesWindowOverlayFlagAcrossOwnerClear() {
+        let bridge = ActiveTerminalInputBridge()
+        let paneID = UUID()
+
+        #expect(!bridge.isOverlayActive)
+        bridge.activePaneID = paneID
+        bridge.isVisible = true
+        bridge.isFocused = true
+        bridge.isOverlayActive = true
+
+        bridge.clearActiveOwnerIfNeeded(paneID: paneID)
+        #expect(bridge.activePaneID == nil)
+        #expect(!bridge.isVisible)
+        #expect(!bridge.isFocused)
+        #expect(bridge.isOverlayActive)
+    }
+
+    @Test @MainActor func bootstrapperApplyAppearanceRespectsInitialCommandAndShellIntegrationForUnmountedPanes()
+        throws
+    {
+        var dockedZshConfig = ConchConfig.default
+        dockedZshConfig.defaultShell = "/bin/zsh"
+        dockedZshConfig.dockedInputBar = true
+
+        // Idle shell pane with supported shell -> docked input active.
+        let idlePane = TerminalPane(kind: .shell, initialCommand: nil)
+        TerminalSurfaceBootstrapper.applyAppearance(config: dockedZshConfig, to: idlePane)
+        #expect(idlePane.wantsDockedInputBar)
+        let idleView = try #require(idlePane.terminalState.makePlatformView?() as? ConchTerminalView)
+        #expect(idleView.isDockedInputActive)
+
+        // Pane with an initial command -> docked input suppressed until command finishes.
+        let commandPane = TerminalPane(kind: .agent, initialCommand: "claude")
+        TerminalSurfaceBootstrapper.applyAppearance(config: dockedZshConfig, to: commandPane)
+        #expect(!commandPane.wantsDockedInputBar)
+        let commandView = try #require(
+            commandPane.terminalState.makePlatformView?() as? ConchTerminalView
+        )
+        #expect(!commandView.isDockedInputActive)
+
+        // Unsupported shell -> docked input disabled even when `dockedInputBar` is true.
+        var unsupportedShellConfig = dockedZshConfig
+        unsupportedShellConfig.defaultShell = "/bin/csh"
+        TerminalSurfaceBootstrapper.applyAppearance(config: unsupportedShellConfig, to: idlePane)
+        #expect(!idlePane.wantsDockedInputBar)
+        let unsupportedView = try #require(
+            idlePane.terminalState.makePlatformView?() as? ConchTerminalView
+        )
+        #expect(!unsupportedView.isDockedInputActive)
+
+        // Classic mode (`dockedInputBar == false`) -> docked input disabled.
+        var classicConfig = dockedZshConfig
+        classicConfig.dockedInputBar = false
+        TerminalSurfaceBootstrapper.applyAppearance(config: classicConfig, to: idlePane)
+        #expect(!idlePane.wantsDockedInputBar)
+        let classicView = try #require(
+            idlePane.terminalState.makePlatformView?() as? ConchTerminalView
+        )
+        #expect(!classicView.isDockedInputActive)
     }
 }

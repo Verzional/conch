@@ -73,8 +73,14 @@ struct TerminalHostView: View {
             )
         }
         .onAppear {
+            inputBridge.isOverlayActive = isOverlayActive
             if appState.workspaces.isEmpty {
                 inputBridge.clearActiveOwner()
+            }
+        }
+        .onChange(of: isOverlayActive) { _, overlayActive in
+            if inputBridge.isOverlayActive != overlayActive {
+                inputBridge.isOverlayActive = overlayActive
             }
         }
         .onChange(of: appState.workspaces.isEmpty) { _, isEmpty in

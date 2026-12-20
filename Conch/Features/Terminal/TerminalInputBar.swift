@@ -562,6 +562,7 @@ final class TerminalInputFocusProxy {
 final class ActiveTerminalInputBridge {
     var activePaneID: UUID?
     var isVisible: Bool = false
+    var isOverlayActive: Bool = false
     var folderName: String = ""
     var folderFullPath: String = ""
     var draft: String = ""
