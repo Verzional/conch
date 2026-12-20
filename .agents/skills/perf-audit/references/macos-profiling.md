@@ -12,9 +12,11 @@ ls -lt /Library/Logs/DiagnosticReports ~/Library/Logs/DiagnosticReports 2>/dev/n
   | head -n 20
 ```
 
-## 2. Safety-Capped Launch Wrapper (Mandatory 5-Second Hard Kill)
+## 2. Safety-Capped Launch Wrapper (Mandatory Hard Kill)
 
-Never launch a Debug/Release `Conch.app` without an automatic `kill -9` timer:
+> **Prerequisite:** `vmmap` and `leaks` require a **Debug** build (`com.apple.security.get-task-allow` on SIP-enabled Apple Silicon); Release/notarized binaries fail with `Unable to acquire task port`.
+
+Never launch a Debug/Release `Conch.app` without an automatic `kill -9` timer. Run `sample` (3s) in one 5-second capped launch, and run `lsof` / `vmmap` / `leaks` in a separate short launch (8–10s hard cap max) so `leaks` pausing the process isn't cut off mid-run by a 5s timer.
 
 ```sh
 APP_BIN="$1" # e.g. DerivedData/verify/Build/Products/Debug/Conch.app/Contents/MacOS/Conch
@@ -22,7 +24,7 @@ APP_BIN="$1" # e.g. DerivedData/verify/Build/Products/Debug/Conch.app/Contents/M
 CONCH_PID=$!
 ( sleep 5 && kill -9 "$CONCH_PID" 2>/dev/null || true ) &
 KILLER_PID=$!
-trap 'kill -9 "$CONCH_PID" "$KILLER_PID" 2>/dev/null || true' EXIT
+trap 'pkill -P "$KILLER_PID" 2>/dev/null || true; kill -9 "$CONCH_PID" "$KILLER_PID" 2>/dev/null || true' EXIT
 ```
 
 ## 3. Process Triad CPU & RSS Snapshot

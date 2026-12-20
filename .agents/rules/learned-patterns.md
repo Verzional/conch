@@ -36,7 +36,7 @@ description: >-
 
 ### LP-001: GhosttyTerminal swallows host shortcuts
 
-- **Context / Problem:** `AppTerminalView.performKeyEquivalent(with:)` checks `ghostty_surface_key_is_binding` and consumes Cmd/`⌃⇧` chords (`⌘N`, `⌘⇧W`, `⌘T`, `⌘W`, `⌘O`, `⌘K`, `⌘1–9`, `⌘,`, `⌘F`/`⌘G`/`⌘⇧G`, `⌘⇧D`, `⌘⇧C`, `⌃⇧1–9`, `⌃⇧` arrows, and macOS `⌘Q`/`⌘H`/`⌘M`/`⌘⌥H`/`⌘⌃F`) before AppKit reaches the SwiftUI menu bar.
+- **Context / Problem:** `AppTerminalView.performKeyEquivalent(with:)` checks `ghostty_surface_key_is_binding` and consumes Cmd/`⌃⇧` chords (`⌘N`, `⌘⇧W`, `⌘T`, `⌘W`, `⌘O`, `⌘D`, `⌘[`, `⌘]`, `⌘⌥←↑↓→`, `⌘K`, `⌘B`, `⌘1–9`, `⌘,`, `⌘F`/`⌘G`/`⌘⇧G`, `⌘⇧D`, `⌘⇧U`, `⌘⇧C`, `⌘⇧[`, `⌘⇧]`, `⌘/`, `⌃⇧W`, `⌃⇧1–9`, `⌃⇧↑/↓`, and macOS `⌘Q`/`⌘H`/`⌘M`/`⌘⌥H`/`⌘⌃F`) before AppKit reaches the SwiftUI menu bar.
 - **Bad Pattern:** Adding `.keyboardShortcut` menu commands without mirroring them in `TerminalHostShortcuts`—or adding terminal-owned chords like `⌃R` to `TerminalHostShortcuts` where they break raw PTY/TUI apps (`vim`, `fzf`, `agy`, `ssh`).
 - **Rule / Good Pattern:** `ConchTerminalView` (configured via `TerminalViewState.makePlatformView` in `TerminalSurfaceBootstrapper`) returns `false` from `performKeyEquivalent` for `TerminalHostShortcuts`. Mirror every new menu/system chord 1:1 with tests; keep `⌃R` intercepted strictly in `CommandInputTextView`.
 
@@ -44,7 +44,7 @@ description: >-
 
 - **Context / Problem:** On macOS 14+, `NSTextView` hosts an out-of-process `NSTextInsertionIndicator` (`CursorUIViewService.xpc`, 30 MB Jetsam limit). Dismantling/recreating `CommandInputTextView`, mutating `insertionPointColor` on every keystroke, or wrapping it in root `NSAnimationContext` fences spiked `CursorUIViewService` to ~93% CPU / 1.7 GB RAM and wedged `WindowServer`.
 - **Bad Pattern:** Conditionally mounting `TerminalInputBar` per tab, passing animated bindings (`$isFullScreen.animation(...)`) to root observers, calling `applyStyling` inside `textDidChange`, or racing async `makeFirstResponder(nil)` with focus acquisition.
-- **Rule / Good Pattern:** Keep strictly one persistent `CommandInputTextView` per window in `TerminalHostView`, clear `NSTextInsertionIndicator.automaticModeOptions` on macOS 14+, disable implicit `CATransaction`/`NSAnimationContext` in `setFrameSize`/`setFrameOrigin`, scope chrome animations strictly to chrome overlays, and only restyle when font/color changes.
+- **Rule / Good Pattern:** Keep strictly one persistent `CommandInputTextView` per window in `TerminalHostView`, clear `NSTextInsertionIndicator.automaticModeOptions` on macOS 14+, disable implicit `CATransaction`/`NSAnimationContext` in `setFrameSize`/`setFrameOrigin`, resign `firstResponder` in `TerminalCommandEditor` when `isFocused` becomes `false` even while `isVisible == true`, use `NSTextField` (shared field editor) for text-input overlays instead of SwiftUI `TextField` / extra `NSTextView`s, scope chrome animations strictly to chrome overlays, and only restyle when font/color changes.
 
 ### LP-003: ProMotion native Full Screen triggers Direct Scanout stutter
 
@@ -60,15 +60,15 @@ description: >-
 
 ### LP-005: Unbooted tabs wipe persisted SQLite scrollback and early commands hit FK drops
 
-- **Context / Problem:** Capturing scrollback on quit from an unbooted tab reads an empty screen and overwrites saved `tab_scrollback`; recording commands before `workspaces` commits violates `PRAGMA foreign_keys = ON`.
-- **Bad Pattern:** Capturing scrollback from all tabs unconditionally on quit, splitting metadata and scrollback transactions, or ignoring FK insert failures.
-- **Rule / Good Pattern:** Capture scrollback only when `hasCompletedInitialBoot == true`, clear saved scrollback on empty capture only when `hasUserCommandActivity == true`, commit metadata + scrollbacks + queued `pendingCommands` atomically in `saveSessionAndScrollbacksSync`, and never write from secondary scratch windows (`!persistsSession`).
+- **Context / Problem:** Capturing scrollback on quit from an unbooted `TerminalPane` reads an empty screen and overwrites saved `pane_scrollback` (schema v4); recording commands before `workspaces` commits violates `PRAGMA foreign_keys = ON`.
+- **Bad Pattern:** Capturing scrollback from all panes unconditionally on quit, splitting metadata and scrollback transactions, or ignoring FK insert failures.
+- **Rule / Good Pattern:** Capture scrollback only when `TerminalPane.hasCompletedInitialBoot == true`, clear saved scrollback on empty capture only when `TerminalPane.hasUserCommandActivity == true`, commit metadata + scrollbacks + queued `pendingCommands` atomically in `saveSessionAndScrollbacksSync`, and never write from secondary scratch windows (`!persistsSession`).
 
 ### LP-006: Quadratic scrollback sanitizer beach-balls quit and Agent exit
 
 - **Context / Problem:** `TerminalScrollbackCodec` previously built filtered output via `String.UnicodeScalarView.append(contentsOf:)` (O(N²) `memmove`), freezing `@MainActor` at 97% CPU for 90s on large colorful scrollback after Agent exits and on `⌘Q`.
-- **Bad Pattern:** Appending slices via `String` in a loop, reading multi-MB Ghostty dumps on `@MainActor`, and re-capturing clean tabs on quit.
-- **Rule / Good Pattern:** Sanitize linearly over contiguous `[UInt8]`, read only the dump tail off `@MainActor` (only `performBindingAction` runs on main), track per-tab `scrollbackGeneration` so quit captures only dirty tabs, and keep quit SQLite `busy_timeout` short.
+- **Bad Pattern:** Appending slices via `String` in a loop, reading multi-MB Ghostty dumps on `@MainActor`, and re-capturing clean panes on quit.
+- **Rule / Good Pattern:** Sanitize linearly over contiguous `[UInt8]`, read only the dump tail off `@MainActor` (only `performBindingAction` runs on main), track per-pane `TerminalPane.scrollbackGeneration` so quit captures only dirty panes, and keep quit SQLite `busy_timeout` short.
 
 ### LP-007: Global window lookups mis-target sheets, alerts, and reused Settings windows
 

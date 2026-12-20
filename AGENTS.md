@@ -22,7 +22,7 @@ Conch/
 ├── .agents/
 │   ├── hooks.json         # Fail-closed PreToolUse secret/lockfile/bloat/force-push guard
 │   ├── rules/             # Trigger-gated rules (stack.md, ui.md, learned-patterns.md)
-│   └── skills/            # Conch-specific code-review and perf-audit checklists
+│   └── skills/            # Conch-specific perf-audit checklist (code-review uses global skill)
 ├── Conch.xcodeproj
 ├── Conch/                 # App target (App/, Core/, Features/, Components/, Utilities/, Resources/)
 ├── ConchTests/            # Swift Testing unit tests
@@ -51,5 +51,4 @@ Conch/
 - `docs/DECISIONS.md` — Append-only architectural decision log (ADRs)
 - `DESIGN.md` — Calm Monochrome palettes, typography, chrome dimensions, motion
 - `.agents/rules/learned-patterns.md` — Empirical post-mortems (`LP-001`–`LP-008`)
-- `.agents/skills/code-review/SKILL.md` — Adversarial diff/PR checklist for Conch
 - `.agents/skills/perf-audit/SKILL.md` — Compositor, ViewBridge, I/O, and FD audit
