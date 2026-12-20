@@ -105,14 +105,6 @@ struct SettingsView: View {
                     )
                 }
 
-                row("Docked Input Bar") {
-                    MonochromeToggle(
-                        label: "Docked Input Bar",
-                        isOn: dockedInputBarBinding
-                    )
-                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
-                }
-
                 row("Option as Alt") {
                     let modes = OptionAsAltMode.allCases
                     MonochromePopUpMenu(
@@ -126,6 +118,14 @@ struct SettingsView: View {
                         updated.optionAsAlt = modes[index]
                         coordinator.updateConfig(updated)
                     }
+                }
+
+                row("Docked Input Bar") {
+                    MonochromeToggle(
+                        label: "Docked Input Bar",
+                        isOn: dockedInputBarBinding
+                    )
+                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
                 }
             }
 
