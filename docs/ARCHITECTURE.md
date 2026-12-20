@@ -33,12 +33,14 @@ Conch/                                  # Outer Git repository root
 ├── CHANGELOG.md
 ├── LICENSE
 ├── README.md
-├── .github/                            # Issue forms & PR template
+├── .github/                            # Issue forms, PR template & CI workflow
 │   ├── ISSUE_TEMPLATE/
 │   │   ├── bug_report.yml
 │   │   ├── feature_request.yml
 │   │   └── config.yml
-│   └── PULL_REQUEST_TEMPLATE.md
+│   ├── PULL_REQUEST_TEMPLATE.md
+│   └── workflows/
+│       └── ci.yml
 ├── assets/                             # README preview screenshots
 │   ├── conch-abyss.png
 │   └── conch-pearl.png
@@ -50,7 +52,7 @@ Conch/                                  # Outer Git repository root
 │   ├── TASKS.md
 │   └── DECISIONS.md
 ├── Conch.xcodeproj
-└── Conch/                              # Xcode app target (filesystem-synchronized)
+├── Conch/                              # Xcode app target (filesystem-synchronized)
     ├── App/                            # Entry point, multi-window coordination, root layout, window state
     │   ├── ConchApp.swift              # @main, WindowGroup, ConchAppDelegate, menu bar commands & shortcuts
     │   ├── AppWindowCoordinator.swift  # Shared SQLite/config/notification coordinator & Option A window registry
@@ -67,7 +69,7 @@ Conch/                                  # Outer Git repository root
     │   ├── ShellIntegration/           # Bundled zero-config zsh/bash/fish bootstrap & OSC 133/7 hooks
     │   └── AutocompleteSpecs/          # 10 curated withfig-style JSON specs (git, pnpm, npm, bun, yarn, go, cargo, docker, gh, antigravity)
     ├── Features/                       # Vertical slices (views + slice-local services/helpers)
-    │   ├── Terminal/                   # Sole boundary touching GhosttyTerminal & ObservableObject
+    │   ├── Terminal/                   # Sole UI boundary touching GhosttyTerminal & @ObservedObject (Core/TerminalPane owns TerminalViewState)
     │   │   ├── TerminalHostView.swift  # Persistent ZStack mounting all workspaces & tabs + single TerminalInputBar overlay
     │   │   ├── TerminalSplitContainerView.swift # Recursive split-pane renderer & divider dragging
     │   │   ├── TerminalSplitLayout.swift # Pure split tree geometry, directional focus & serialization
@@ -116,6 +118,12 @@ Conch/                                  # Outer Git repository root
         ├── TitlebarDragRegion.swift    # Custom hidden-titlebar drag & double-click fill/zoom handler
         ├── WindowBackgroundSync.swift  # Synchronizes NSWindow.backgroundColor & appearance with active theme
         └── WindowFullScreenReader.swift # Full-screen observer + ProMotion DirectScanoutGuardWindow
+└── ConchTests/                         # Swift Testing unit tests (mirrored VSA layout)
+    ├── App/
+    ├── Core/
+    ├── Features/
+    ├── Utilities/
+    └── Support/
 ```
 
 ### Dependency Rules (Enforceable)
