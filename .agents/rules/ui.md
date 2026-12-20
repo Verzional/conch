@@ -12,7 +12,7 @@ description: >-
 
 ## Theme & Color Restraint
 
-- Read tokens strictly from `@Environment(\.conchPalette)` across all **14 presets (7 dark + 7 light**, default `conchAbyss` / `conchPearl`, live `NSWindow` appearance sync via `WindowBackgroundSync`). Never scatter inline RGB/hex or import `TerminalConfigAdapter` into non-terminal slices.
+- Read tokens strictly from `@Environment(\.conchPalette)` across all **14 presets (7 dark + 7 light)** (default `conchAbyss` / `conchPearl`, live `NSWindow` appearance sync via `WindowBackgroundSync`). Never scatter inline RGB/hex or import `TerminalConfigAdapter` into non-terminal slices.
 - `errorRose` is strictly for error-state folder/tab icons. `diffGreen`/`diffRed` are strictly for git `+N -M` deltas. Split-pane focus uses `unfocusedPaneScrim` only.
 
 ## Hidden-Titlebar Chrome

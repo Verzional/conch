@@ -11,7 +11,7 @@ description: >-
 ## VSA Boundaries & State Tree
 
 - `App/` composes all; `Features/<Slice>/` may depend on `Core/`, `Components/`, and `Utilities/` only (no sibling-slice imports except the allowed one-way `Features/Terminal/` → `Features/Autocomplete/`).
-- `Features/Terminal/` is the sole boundary importing `GhosttyTerminal` or using `@ObservedObject` on `TerminalViewState` (`TerminalLeafView`). Keep `docs/`, `scripts/`, and `.agents/` outside `Conch/`.
+- `Features/Terminal/` is the sole UI boundary importing `GhosttyTerminal` or using `@ObservedObject` on `TerminalViewState` (`TerminalLeafView`); `Core/` owns `TerminalViewState` on `TerminalPane`. Keep `docs/`, `scripts/`, and `.agents/` outside `Conch/`.
 - `AppWindowCoordinator` owns shared singletons and Option A sessions: `primary` persists `conch.sqlite`; secondary `⌘N` scratch windows never write session rows or `pendingCommands`.
 - Tree: `AppState` → `[Workspace]` → `[TerminalTab]` → `[TerminalPane]`. `TerminalPane` marks `let terminalState = TerminalViewState()` with `@ObservationIgnored`. Guard high-frequency `@Observable` writes with equality checks.
 - One persistent `CommandInputTextView` per window via `ActiveTerminalInputBridge` in `TerminalHostView` (reused and hidden, never dismantled).
@@ -27,9 +27,9 @@ description: >-
 
 - `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` and `SWIFT_APPROACHABLE_CONCURRENCY = YES` (`NonisolatedNonsendingByDefault`: `nonisolated async` inherits the caller's actor, so blocking I/O must use an `actor`, `Task.detached`, or `@concurrent`).
 - Re-validate actor state after `await`; mark C/GCD/Foundation callbacks `nonisolated` / `@Sendable`; capture `[weak self]` in escaping closures/observers; ban `!`, `try!`, and `as!`.
-- SQLite (`conch.sqlite`, `-wal`, `-shm`): enforce `0700`/`0600` + symlink refusal, `WAL`, `foreign_keys = ON`, `busy_timeout`, and checked `BEGIN IMMEDIATE` transactions.
+- SQLite (`conch.sqlite`, `-wal`, `-shm`): enforce `0700`/`0600`, `WAL`, `foreign_keys = ON`, `busy_timeout`, and checked `BEGIN IMMEDIATE` transactions.
 - `/usr/bin/git` is strictly read-only (`core.fsmonitor=false`, `core.pager=cat`, `diff.external=`, `--no-ext-diff`, `--no-textconv`, scrubbed `GIT_*` env, pipe byte caps, `SIGTERM` → `SIGKILL` — zero Git write mutations per ADR-007).
-- Enforce `LinkResolver` allowlist (`http`/`https` + local files, `handleOpenURL` returning `true`), `ExternalEditorLauncher` `--` option-injection guards, and workspace-root traversal/symlink-escape rejection.
+- Enforce `LinkResolver` allowlist (`http`/`https` + local files, `handleOpenURL` returning `true`), `ExternalEditorLauncher` absolute-path, headless-editor, and safe-fallback guards (`isSafeForFallbackWorkspaceOpen` → Finder reveal for apps/packages/executables), and workspace-root traversal/symlink-escape rejection.
 
 ## Testing
 

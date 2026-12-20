@@ -22,7 +22,7 @@ Conch/
 ├── .agents/
 │   ├── hooks.json         # Fail-closed PreToolUse secret/lockfile/bloat/force-push guard
 │   ├── rules/             # Trigger-gated rules (stack.md, ui.md, learned-patterns.md)
-│   └── skills/            # Conch-specific perf-audit checklist (code-review uses global skill)
+│   └── skills/            # Conch-specific perf-audit checklist
 ├── Conch.xcodeproj
 ├── Conch/                 # App target (App/, Core/, Features/, Components/, Utilities/, Resources/)
 ├── ConchTests/            # Swift Testing unit tests
