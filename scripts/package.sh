@@ -47,7 +47,7 @@ if [ -n "$SIGN_ID" ]; then
         codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$APP_STAGE/Contents/Frameworks/Sparkle.framework"
     fi
     echo "   Signing Conch.app..."
-    codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$APP_STAGE"
+    codesign -s "$SIGN_ID" --force --options runtime --preserve-metadata=entitlements "${TIMESTAMP_ARGS[@]}" "$APP_STAGE"
     echo "   Verifying Conch.app signature..."
     codesign --verify --deep --strict --verbose=2 "$APP_STAGE"
 else
@@ -81,6 +81,9 @@ if [ -n "${NOTARY_PROFILE:-}" ]; then
     xcrun notarytool submit Conch.dmg --keychain-profile "$NOTARY_PROFILE" --wait
     echo "📎 Stapling notarization ticket..."
     xcrun stapler staple Conch.dmg
+    echo "🔍 Validating notarization ticket & Gatekeeper assessment..."
+    xcrun stapler validate Conch.dmg
+    spctl --assess --type open --context context:primary-signature -vv Conch.dmg
 fi
 
 PACKAGE_SUCCEEDED=1

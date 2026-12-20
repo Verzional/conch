@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Conch verification gatekeeper.
-#   ./scripts/verify.sh          fast: build app + run ConchTests (+ mini-editor verify if present)
-#   ./scripts/verify.sh --full   Release build + all tests (unit + UI) (+ mini-editor verify/build if present)
+#   ./scripts/verify.sh          fast: build app + run ConchTests
+#   ./scripts/verify.sh --full   Release build + all tests (unit + UI)
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -52,17 +52,6 @@ if [ "$FULL_MODE" -eq 1 ]; then
   run_xcodebuild "${COMMON[@]}" test "${SIGNING_FLAGS[@]}"
 else
   run_xcodebuild "${COMMON[@]}" -only-testing:ConchTests test "${SIGNING_FLAGS[@]}"
-fi
-
-if [ -f mini-editor/package.json ]; then
-  echo "▶ pnpm --dir mini-editor verify"
-  pnpm --dir mini-editor verify
-  if [ "$FULL_MODE" -eq 1 ]; then
-    echo "▶ pnpm --dir mini-editor build"
-    pnpm --dir mini-editor build
-  fi
-else
-  echo "ℹ mini-editor/package.json not found; skipping mini-editor checks."
 fi
 
 echo "✔ Verification passed."

@@ -6,7 +6,7 @@
 #   ./scripts/release.sh <version> [notes] [--build <N>] [--keep-changelog] [--yes] [--dry-run] [--skip-tests]
 #
 # Example:
-#   ./scripts/release.sh 1.1.0 "- Added Mini Editor Drawer" --yes
+#   ./scripts/release.sh 1.1.0 "- Maintenance and stability improvements" --yes
 #   ./scripts/release.sh 1.0.0 --build 1 --keep-changelog --dry-run
 # ==============================================================================
 
@@ -99,6 +99,25 @@ if [ "$DRY_RUN" = true ]; then
     exit 0
 fi
 
+# Pre-flight safety guards (offline-safe dry run already exited above)
+CURRENT_BRANCH=$(git branch --show-current)
+if [ "$CURRENT_BRANCH" != "main" ]; then
+    echo "Error: Releases must be run from 'main' (currently on '${CURRENT_BRANCH:-detached HEAD}')." >&2
+    exit 1
+fi
+if [ -n "$(git status --porcelain)" ]; then
+    echo "Error: Working tree is dirty. Commit or stash changes before releasing." >&2
+    exit 1
+fi
+if ! gh auth status >/dev/null 2>&1; then
+    echo "Error: GitHub CLI is not authenticated. Run 'gh auth login' first." >&2
+    exit 1
+fi
+if git ls-remote --exit-code --tags origin "refs/tags/${TAG_NAME}" >/dev/null 2>&1; then
+    echo "Error: Tag ${TAG_NAME} already exists on origin." >&2
+    exit 1
+fi
+
 if [ "$AUTO_CONFIRM" = false ]; then
     read -q "REPLY?Proceed with releasing ${TAG_NAME} (build ${NEW_BUILD})? [y/N] "
     echo ""
@@ -106,7 +125,7 @@ if [ "$AUTO_CONFIRM" = false ]; then
 fi
 
 if [ "$SKIP_TESTS" = false ]; then
-    ./scripts/verify.sh
+    ./scripts/verify.sh --full
 fi
 
 python3 - "$TARGET_VERSION" "$NEW_BUILD" <<'PY'
@@ -184,6 +203,10 @@ item = f"""    <item>
 """
 marker = "    <language>en</language>\n"
 assert marker in text
+if f"<sparkle:shortVersionString>{ver}</sparkle:shortVersionString>" in text:
+    sys.exit(f"Error: appcast.xml already contains shortVersionString {ver}")
+if f"<sparkle:version>{build}</sparkle:version>" in text:
+    sys.exit(f"Error: appcast.xml already contains sparkle:version {build}")
 p.write_text(text.replace(marker, marker + item, 1))
 PY
 
