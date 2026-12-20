@@ -366,6 +366,10 @@ nonisolated enum TerminalInputBarPolicy {
         "watch", "gdb", "lldb",
     ]
 
+    private static let agentCommands: Set<String> = [
+        "antigravity", "agy", "claude", "codex",
+    ]
+
     private static let wrapperCommands: Set<String> = [
         "sudo", "env", "command", "builtin", "exec", "time", "nohup",
     ]
@@ -429,11 +433,21 @@ nonisolated enum TerminalInputBarPolicy {
     }
 
     static func isInteractiveCommand(_ rawCommand: String) -> Bool {
+        guard let base = resolvedExecutableName(rawCommand) else { return false }
+        return interactiveCommands.contains(base)
+    }
+
+    static func isAgentCommand(_ rawCommand: String) -> Bool {
+        guard let base = resolvedExecutableName(rawCommand) else { return false }
+        return agentCommands.contains(base)
+    }
+
+    private static func resolvedExecutableName(_ rawCommand: String) -> String? {
         let tokens = rawCommand
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)
-        guard !tokens.isEmpty else { return false }
+        guard !tokens.isEmpty else { return nil }
 
         var index = 0
         while index < tokens.count {
@@ -448,9 +462,9 @@ nonisolated enum TerminalInputBarPolicy {
                 index += 1
                 continue
             }
-            return interactiveCommands.contains(base)
+            return base
         }
-        return false
+        return nil
     }
 
     static func displayFolderName(

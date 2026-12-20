@@ -175,6 +175,24 @@ struct NotificationPolicyTests {
             body: nil
         )
         #expect(bareBell == TerminalNotificationPayload(title: "Conch · Shell", body: "Needs attention"))
+
+        let agentBareBell = TerminalNotificationPolicy.makeTerminalMessagePayload(
+            workspaceName: "Conch",
+            tabName: "Agent",
+            title: nil,
+            body: nil,
+            isAgentSession: true
+        )
+        #expect(agentBareBell == TerminalNotificationPayload(title: "Conch · Agent", body: "Ready for input"))
+
+        let agentOSC = TerminalNotificationPolicy.makeTerminalMessagePayload(
+            workspaceName: "Conch",
+            tabName: "Agent",
+            title: "Antigravity",
+            body: "Finished refactoring",
+            isAgentSession: true
+        )
+        #expect(agentOSC == TerminalNotificationPayload(title: "Antigravity", body: "Finished refactoring"))
     }
 
     @Test func bellRateLimiterEnforcesCooldownIndependentlyPerTab() {
@@ -192,6 +210,41 @@ struct NotificationPolicyTests {
         #expect(b1)
         let a4 = limiter.shouldAllow(tabID: tabA, now: 103.0)
         #expect(a4)
+    }
+
+    @Test func bellRateLimiterSuppressesTrailingBellAfterExternalNotification() {
+        var limiter = BellRateLimiter()
+        let tabA = UUID()
+        let tabB = UUID()
+
+        limiter.recordExternalNotification(tabID: tabA, now: 50.0)
+
+        let aImmediate = limiter.shouldAllow(tabID: tabA, now: 50.05)
+        #expect(!aImmediate)
+        let aBeforeCooldown = limiter.shouldAllow(tabID: tabA, now: 52.99)
+        #expect(!aBeforeCooldown)
+        let bImmediate = limiter.shouldAllow(tabID: tabB, now: 50.05)
+        #expect(bImmediate)
+        let aAfterCooldown = limiter.shouldAllow(tabID: tabA, now: 53.0)
+        #expect(aAfterCooldown)
+    }
+
+    @Test func requestIdentifierIsDeterministicPerTab() {
+        let tabA = UUID()
+        let tabB = UUID()
+
+        #expect(
+            TerminalNotificationPolicy.requestIdentifier(for: tabA)
+                == "conch.tab.\(tabA.uuidString)"
+        )
+        #expect(
+            TerminalNotificationPolicy.requestIdentifier(for: tabA)
+                == TerminalNotificationPolicy.requestIdentifier(for: tabA)
+        )
+        #expect(
+            TerminalNotificationPolicy.requestIdentifier(for: tabA)
+                != TerminalNotificationPolicy.requestIdentifier(for: tabB)
+        )
     }
 
     @MainActor

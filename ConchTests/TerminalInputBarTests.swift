@@ -234,6 +234,22 @@ struct TerminalInputBarTests {
         #expect(!TerminalInputBarPolicy.isInteractiveCommand("   "))
     }
 
+    @Test func detectsAgentCommandsIncludingPathsEnvAndWrappers() {
+        #expect(TerminalInputBarPolicy.isAgentCommand("agy"))
+        #expect(TerminalInputBarPolicy.isAgentCommand("antigravity --resume"))
+        #expect(TerminalInputBarPolicy.isAgentCommand("claude"))
+        #expect(TerminalInputBarPolicy.isAgentCommand("codex"))
+        #expect(TerminalInputBarPolicy.isAgentCommand("/usr/local/bin/claude --model sonnet"))
+        #expect(TerminalInputBarPolicy.isAgentCommand("ANTHROPIC_API_KEY=abc /opt/homebrew/bin/agy"))
+        #expect(TerminalInputBarPolicy.isAgentCommand("FOO=1 env sudo codex"))
+        #expect(TerminalInputBarPolicy.isAgentCommand("CLAUDE"))
+        #expect(!TerminalInputBarPolicy.isAgentCommand("vim README.md"))
+        #expect(!TerminalInputBarPolicy.isAgentCommand("git status"))
+        #expect(!TerminalInputBarPolicy.isAgentCommand("pnpm dev"))
+        #expect(!TerminalInputBarPolicy.isAgentCommand("   "))
+        #expect(!TerminalInputBarPolicy.isAgentCommand("FOO=1 BAR=2"))
+    }
+
     @Test func resolvesDisplayFolderNameFromLiveOrFallbackPWD() {
         let home = URL(fileURLWithPath: "/hm/dev", isDirectory: true)
         let fallback = URL(fileURLWithPath: "/hm/dev/Conch", isDirectory: true)

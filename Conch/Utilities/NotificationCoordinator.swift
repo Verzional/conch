@@ -7,7 +7,8 @@ nonisolated struct TerminalNotificationPayload: Equatable, Sendable {
     let body: String
 }
 
-/// Per-tab cooldown gate so rapid raw `BEL` (`\a`) bursts cannot flood Notification Center.
+/// Per-tab cooldown gate so rapid raw `BEL` (`\a`) bursts cannot flood Notification Center
+/// and trailing `BEL` alerts immediately following a descriptive OSC notification are suppressed.
 nonisolated struct BellRateLimiter: Sendable {
     private var lastSentByTabID: [UUID: TimeInterval] = [:]
 
@@ -21,6 +22,12 @@ nonisolated struct BellRateLimiter: Sendable {
         }
         lastSentByTabID[tabID] = now
         return true
+    }
+
+    /// Records a non-bell notification (e.g. OSC 9 / OSC 777) so trailing `BEL` alerts
+    /// within the cooldown window for the same tab are suppressed.
+    mutating func recordExternalNotification(tabID: UUID, now: TimeInterval) {
+        lastSentByTabID[tabID] = now
     }
 }
 
@@ -84,11 +91,16 @@ nonisolated enum TerminalNotificationPolicy {
         return TerminalNotificationPayload(title: title, body: body)
     }
 
+    static func requestIdentifier(for tabID: UUID) -> String {
+        "conch.tab.\(tabID.uuidString)"
+    }
+
     static func makeTerminalMessagePayload(
         workspaceName: String,
         tabName: String,
         title rawTitle: String?,
-        body rawBody: String?
+        body rawBody: String?,
+        isAgentSession: Bool = false
     ) -> TerminalNotificationPayload {
         let defaultTitle = "\(workspaceName) · \(tabName)"
         let cleanTitle = collapsedSingleLine(rawTitle)
@@ -102,7 +114,10 @@ nonisolated enum TerminalNotificationPolicy {
         case (let title?, nil):
             return TerminalNotificationPayload(title: defaultTitle, body: title)
         case (nil, nil):
-            return TerminalNotificationPayload(title: defaultTitle, body: "Needs attention")
+            return TerminalNotificationPayload(
+                title: defaultTitle,
+                body: isAgentSession ? "Ready for input" : "Needs attention"
+            )
         }
     }
 
@@ -127,6 +142,7 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
     nonisolated static let workspaceIDUserInfoKey = "conch.workspaceID"
     nonisolated static let tabIDUserInfoKey = "conch.tabID"
     nonisolated static let paneIDUserInfoKey = "conch.paneID"
+    nonisolated static let bellCoalesceDelayMilliseconds: Int = 180
 
     private enum AuthorizationCache {
         case unknown
@@ -141,6 +157,7 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
     private var authorizationCache: AuthorizationCache = .unknown
     private var inFlightAuthorizationTask: Task<Bool, Never>?
     private var bellRateLimiter = BellRateLimiter()
+    private var pendingBellTasksByTabID: [UUID: Task<Void, Never>] = [:]
 
     override init() {
         let isRunningTests =
@@ -163,6 +180,13 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         }
     }
 
+    func cancelPendingNotifications() {
+        for task in pendingBellTasksByTabID.values {
+            task.cancel()
+        }
+        pendingBellTasksByTabID.removeAll()
+    }
+
     func postNotification(
         payload: TerminalNotificationPayload,
         workspaceID: UUID,
@@ -171,10 +195,37 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         isBell: Bool = false
     ) {
         guard isRuntimeAvailable else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+
         if isBell {
-            let now = ProcessInfo.processInfo.systemUptime
             guard bellRateLimiter.shouldAllow(tabID: tabID, now: now) else { return }
+            pendingBellTasksByTabID[tabID]?.cancel()
+            let delayMilliseconds = Self.bellCoalesceDelayMilliseconds
+            pendingBellTasksByTabID[tabID] = Task { [weak self] in
+                try? await Task.sleep(for: .milliseconds(delayMilliseconds))
+                guard !Task.isCancelled, let self else { return }
+                guard await self.ensureAuthorized() else {
+                    if !Task.isCancelled {
+                        self.pendingBellTasksByTabID[tabID] = nil
+                    }
+                    return
+                }
+                guard !Task.isCancelled else { return }
+                self.pendingBellTasksByTabID[tabID] = nil
+                self.enqueue(
+                    payload: payload,
+                    workspaceID: workspaceID,
+                    tabID: tabID,
+                    paneID: paneID
+                )
+            }
+            return
         }
+
+        // Non-bell alerts (OSC 9 / OSC 777 / command completion) supersede any deferred bell
+        // for the same tab and arm the cooldown against trailing `BEL` bursts.
+        pendingBellTasksByTabID.removeValue(forKey: tabID)?.cancel()
+        bellRateLimiter.recordExternalNotification(tabID: tabID, now: now)
 
         Task { [weak self] in
             guard let self else { return }
@@ -263,7 +314,7 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         }
         content.userInfo = userInfo
         let request = UNNotificationRequest(
-            identifier: UUID().uuidString,
+            identifier: TerminalNotificationPolicy.requestIdentifier(for: tabID),
             content: content,
             trigger: nil
         )

@@ -422,7 +422,8 @@ struct TerminalLeafView: View {
                 workspaceName: workspaceName,
                 tabName: tab.name,
                 title: state.lastDesktopNotificationTitle,
-                body: state.lastDesktopNotificationBody
+                body: state.lastDesktopNotificationBody,
+                isAgentSession: isAgentNotificationSession
             )
             onNotify(payload, false)
         }
@@ -441,7 +442,8 @@ struct TerminalLeafView: View {
                 workspaceName: workspaceName,
                 tabName: tab.name,
                 title: nil,
-                body: nil
+                body: nil,
+                isAgentSession: isAgentNotificationSession
             )
             onNotify(payload, true)
         }
@@ -785,6 +787,12 @@ struct TerminalLeafView: View {
 
     private var isFrontmostTab: Bool {
         isVisibleInTab && (state.attachedPlatformView?.window?.isKeyWindow ?? true)
+    }
+
+    private var isAgentNotificationSession: Bool {
+        tab.kind == .agent
+            || ((lastSubmittedCommand ?? pane.initialCommand)
+                .map(TerminalInputBarPolicy.isAgentCommand) ?? false)
     }
 
     private func focusInputBarImmediately() {

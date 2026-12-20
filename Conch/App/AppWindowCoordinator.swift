@@ -633,6 +633,7 @@ final class AppWindowCoordinator {
     }
 
     func handleApplicationWillTerminate() {
+        notificationCoordinator.cancelPendingNotifications()
         let allSessions = sessionOrder.compactMap { sessions[$0] }
         sessions.removeAll()
         sessionOrder.removeAll()
