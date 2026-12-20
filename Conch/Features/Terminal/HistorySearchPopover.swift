@@ -180,17 +180,39 @@ struct HistorySearchPopoverView: View {
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(palette.textMuted)
 
-            HistorySearchTextField(
+            OverlayTextField(
                 text: $query,
                 placeholder: "Search history…",
-                textColor: NSColor(palette.textPrimary),
+                textColor: palette.nsTextPrimary,
                 placeholderColor: NSColor(palette.textMuted),
-                focusRequest: focusRequest,
+                focusRequestID: focusRequest.id,
+                selectAllOnFocus: focusRequest.selectAll,
+                caretToEndOnFocus: !focusRequest.selectAll,
                 onMoveUp: onMoveUp,
                 onMoveDown: onMoveDown,
-                onStepNext: onStepNext,
-                onAccept: onAcceptSelected,
-                onCancel: onCancel
+                onSubmit: onAcceptSelected,
+                onTab: onAcceptSelected,
+                onDismiss: onCancel,
+                onPerformKeyEquivalent: { event in
+                    let flags = event.modifierFlags.intersection([
+                        .command, .option, .shift, .control,
+                    ])
+                    guard flags == .control,
+                        let chars = event.charactersIgnoringModifiers?.lowercased()
+                    else {
+                        return false
+                    }
+                    switch chars {
+                    case "r":
+                        onStepNext()
+                        return true
+                    case "g", "c":
+                        onCancel()
+                        return true
+                    default:
+                        return false
+                    }
+                }
             )
             .frame(maxWidth: .infinity)
             .frame(height: 18)
@@ -311,224 +333,5 @@ struct HistorySearchPopoverView: View {
         .onTapGesture {
             onAccept(result)
         }
-    }
-}
-
-/// Borderless single-line `NSTextField` using the window's shared field editor (no extra
-/// persistent `NSTextView`, LP-002 safe) with `↑`/`↓`, `⌃R`, `Enter`/`Tab`, and `Esc`/`⌃G`/`⌃C`.
-@MainActor
-private struct HistorySearchTextField: NSViewRepresentable {
-    @Binding var text: String
-    let placeholder: String
-    let textColor: NSColor
-    let placeholderColor: NSColor
-    let focusRequest: HistorySearchFocusRequest
-    let onMoveUp: () -> Void
-    let onMoveDown: () -> Void
-    let onStepNext: () -> Void
-    let onAccept: () -> Void
-    let onCancel: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
-
-    func makeNSView(context: Context) -> HistorySearchNSField {
-        let field = HistorySearchNSField(frame: .zero)
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.lineBreakMode = .byTruncatingHead
-        field.usesSingleLineMode = true
-        field.maximumNumberOfLines = 1
-        field.cell?.isScrollable = true
-        field.cell?.wraps = false
-        field.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        field.delegate = context.coordinator
-        field.onStepNext = { [weak coordinator = context.coordinator] in
-            coordinator?.parent.onStepNext()
-        }
-        field.onCancel = { [weak coordinator = context.coordinator] in
-            coordinator?.parent.onCancel()
-        }
-        applyAppearance(to: field, coordinator: context.coordinator)
-        field.stringValue = text
-        context.coordinator.lastFocusRequestID = focusRequest.id
-        scheduleFocus(field, selectAll: focusRequest.selectAll)
-        return field
-    }
-
-    func updateNSView(_ field: HistorySearchNSField, context: Context) {
-        context.coordinator.parent = self
-        applyAppearance(to: field, coordinator: context.coordinator)
-
-        if field.stringValue != text {
-            field.stringValue = text
-        }
-
-        if context.coordinator.lastFocusRequestID != focusRequest.id {
-            context.coordinator.lastFocusRequestID = focusRequest.id
-            scheduleFocus(field, selectAll: focusRequest.selectAll)
-        }
-    }
-
-    private func applyAppearance(to field: NSTextField, coordinator: Coordinator) {
-        if coordinator.lastTextColor != textColor {
-            coordinator.lastTextColor = textColor
-            field.textColor = textColor
-            if let editor = field.currentEditor() as? NSTextView {
-                editor.insertionPointColor = textColor
-            }
-        }
-        if coordinator.lastPlaceholderColor != placeholderColor
-            || coordinator.lastPlaceholder != placeholder
-        {
-            coordinator.lastPlaceholderColor = placeholderColor
-            coordinator.lastPlaceholder = placeholder
-            let attributes: [NSAttributedString.Key: Any] = [
-                .foregroundColor: placeholderColor,
-                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-            ]
-            field.placeholderAttributedString = NSAttributedString(
-                string: placeholder,
-                attributes: attributes
-            )
-        }
-    }
-
-    private func scheduleFocus(_ field: NSTextField, selectAll: Bool) {
-        DispatchQueue.main.async { [weak field] in
-            guard let field,
-                let window = field.window,
-                window.isVisible,
-                window.isKeyWindow,
-                window.attachedSheet == nil,
-                NSApp.modalWindow == nil
-            else {
-                return
-            }
-            window.makeFirstResponder(field)
-            if selectAll {
-                field.selectText(nil)
-            } else if let editor = field.currentEditor() {
-                let length = (field.stringValue as NSString).length
-                editor.selectedRange = NSRange(location: length, length: 0)
-            }
-            if let editor = field.currentEditor() as? NSTextView {
-                Self.configureFieldEditor(editor, insertionColor: field.textColor)
-            }
-        }
-    }
-
-    fileprivate static func configureFieldEditor(_ editor: NSTextView, insertionColor: NSColor?) {
-        editor.isAutomaticQuoteSubstitutionEnabled = false
-        editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticSpellingCorrectionEnabled = false
-        editor.isContinuousSpellCheckingEnabled = false
-        editor.isGrammarCheckingEnabled = false
-        if let insertionColor {
-            editor.insertionPointColor = insertionColor
-        }
-        if #available(macOS 14.0, *) {
-            for subview in editor.subviews {
-                if let indicator = subview as? NSTextInsertionIndicator,
-                    !indicator.automaticModeOptions.isEmpty
-                {
-                    indicator.automaticModeOptions = []
-                }
-            }
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var parent: HistorySearchTextField
-        var lastFocusRequestID: UUID?
-        var lastTextColor: NSColor?
-        var lastPlaceholderColor: NSColor?
-        var lastPlaceholder: String?
-
-        init(parent: HistorySearchTextField) {
-            self.parent = parent
-        }
-
-        func controlTextDidBeginEditing(_ obj: Notification) {
-            if let field = obj.object as? NSTextField,
-                let editor = field.currentEditor() as? NSTextView
-            {
-                HistorySearchTextField.configureFieldEditor(
-                    editor,
-                    insertionColor: field.textColor
-                )
-            }
-        }
-
-        func controlTextDidChange(_ obj: Notification) {
-            guard let field = obj.object as? NSTextField else { return }
-            let value = field.stringValue
-            if parent.text != value {
-                parent.text = value
-            }
-        }
-
-        func control(
-            _ control: NSControl,
-            textView: NSTextView,
-            doCommandBy commandSelector: Selector
-        ) -> Bool {
-            switch commandSelector {
-            case #selector(NSResponder.moveUp(_:)):
-                parent.onMoveUp()
-                return true
-            case #selector(NSResponder.moveDown(_:)):
-                parent.onMoveDown()
-                return true
-            case #selector(NSResponder.insertNewline(_:)),
-                #selector(NSResponder.insertTab(_:)),
-                #selector(NSResponder.insertTabIgnoringFieldEditor(_:)):
-                parent.onAccept()
-                return true
-            case #selector(NSResponder.cancelOperation(_:)):
-                parent.onCancel()
-                return true
-            default:
-                return false
-            }
-        }
-    }
-}
-
-@MainActor
-private final class HistorySearchNSField: NSTextField {
-    var onStepNext: (() -> Void)?
-    var onCancel: (() -> Void)?
-
-    override func performKeyEquivalent(with event: NSEvent) -> Bool {
-        guard event.type == .keyDown else {
-            return super.performKeyEquivalent(with: event)
-        }
-        guard let window,
-            window.firstResponder === self || window.firstResponder === currentEditor()
-        else {
-            return super.performKeyEquivalent(with: event)
-        }
-
-        let flags = event.modifierFlags.intersection([.command, .option, .shift, .control])
-        if flags == .control, let chars = event.charactersIgnoringModifiers?.lowercased() {
-            switch chars {
-            case "r":
-                onStepNext?()
-                return true
-            case "g", "c":
-                onCancel?()
-                return true
-            default:
-                break
-            }
-        }
-
-        return super.performKeyEquivalent(with: event)
     }
 }

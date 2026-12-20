@@ -208,7 +208,8 @@ private struct ConchCommands: Commands {
         CommandGroup(replacing: .sidebar) {
             Button((activeAppState?.isSidebarVisible ?? true) ? "Hide Sidebar" : "Show Sidebar") {
                 guard let appState = activeAppState else { return }
-                withAnimation(ConchTheme.sidebarAnimation) {
+                let reduceMotion = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+                withAnimation(reduceMotion ? nil : ConchTheme.sidebarAnimation) {
                     appState.isSidebarVisible.toggle()
                 }
             }

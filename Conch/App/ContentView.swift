@@ -141,7 +141,7 @@ struct ContentView: View {
                     symbol: "sidebar.left",
                     help: appState.isSidebarVisible ? "Hide Sidebar (⌘B)" : "Show Sidebar (⌘B)"
                 ) {
-                    withAnimation(ConchTheme.sidebarAnimation) {
+                    withAnimation(reduceMotion ? nil : ConchTheme.sidebarAnimation) {
                         appState.isSidebarVisible.toggle()
                     }
                 }

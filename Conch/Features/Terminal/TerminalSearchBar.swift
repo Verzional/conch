@@ -112,14 +112,15 @@ struct TerminalSearchBar: View {
                 .font(.system(size: 11.5, weight: .regular))
                 .foregroundStyle(palette.textMuted)
 
-            TerminalSearchTextField(
+            OverlayTextField(
                 text: $query,
                 placeholder: "Find…",
-                textColor: NSColor(palette.textPrimary),
+                textColor: palette.nsTextPrimary,
                 placeholderColor: NSColor(palette.textMuted),
                 focusRequestID: focusRequestID,
-                onPrevious: onPrevious,
-                onNext: onNext,
+                selectAllOnFocus: true,
+                onSubmit: onNext,
+                onShiftSubmit: onPrevious,
                 onDismiss: onDismiss
             )
             .frame(maxWidth: .infinity)
@@ -211,177 +212,5 @@ private struct SearchPillButton: View {
         .help(help)
         .accessibilityLabel(label)
         .onHover { isHovered = $0 }
-    }
-}
-
-/// Borderless single-line `NSTextField` using the window's shared field editor (no extra
-/// persistent `NSTextView`, LP-002 safe) with `Return` / `Shift+Return` / `Esc` / select-all
-/// re-focus support and smart quotes/autocorrect disabled.
-@MainActor
-private struct TerminalSearchTextField: NSViewRepresentable {
-    @Binding var text: String
-    let placeholder: String
-    let textColor: NSColor
-    let placeholderColor: NSColor
-    let focusRequestID: UUID
-    let onPrevious: () -> Void
-    let onNext: () -> Void
-    let onDismiss: () -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(parent: self)
-    }
-
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField(frame: .zero)
-        field.isBordered = false
-        field.isBezeled = false
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.lineBreakMode = .byTruncatingHead
-        field.usesSingleLineMode = true
-        field.maximumNumberOfLines = 1
-        field.cell?.isScrollable = true
-        field.cell?.wraps = false
-        field.font = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
-        field.delegate = context.coordinator
-        applyAppearance(to: field, coordinator: context.coordinator)
-        field.stringValue = text
-        context.coordinator.lastFocusRequestID = focusRequestID
-        scheduleFocusAndSelect(field)
-        return field
-    }
-
-    func updateNSView(_ field: NSTextField, context: Context) {
-        context.coordinator.parent = self
-        applyAppearance(to: field, coordinator: context.coordinator)
-
-        if field.stringValue != text {
-            field.stringValue = text
-        }
-
-        if context.coordinator.lastFocusRequestID != focusRequestID {
-            context.coordinator.lastFocusRequestID = focusRequestID
-            scheduleFocusAndSelect(field)
-        }
-    }
-
-    private func applyAppearance(to field: NSTextField, coordinator: Coordinator) {
-        if coordinator.lastTextColor != textColor {
-            coordinator.lastTextColor = textColor
-            field.textColor = textColor
-            if let editor = field.currentEditor() as? NSTextView {
-                editor.insertionPointColor = textColor
-            }
-        }
-        if coordinator.lastPlaceholderColor != placeholderColor
-            || coordinator.lastPlaceholder != placeholder
-        {
-            coordinator.lastPlaceholderColor = placeholderColor
-            coordinator.lastPlaceholder = placeholder
-            let attributes: [NSAttributedString.Key: Any] = [
-                .foregroundColor: placeholderColor,
-                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-            ]
-            field.placeholderAttributedString = NSAttributedString(
-                string: placeholder,
-                attributes: attributes
-            )
-        }
-    }
-
-    private func scheduleFocusAndSelect(_ field: NSTextField) {
-        DispatchQueue.main.async { [weak field] in
-            guard let field,
-                let window = field.window,
-                window.isVisible,
-                window.isKeyWindow,
-                window.attachedSheet == nil,
-                NSApp.modalWindow == nil
-            else {
-                return
-            }
-            window.makeFirstResponder(field)
-            field.selectText(nil)
-            if let editor = field.currentEditor() as? NSTextView {
-                Self.configureFieldEditor(editor, insertionColor: field.textColor)
-            }
-        }
-    }
-
-    fileprivate static func configureFieldEditor(_ editor: NSTextView, insertionColor: NSColor?) {
-        editor.isAutomaticQuoteSubstitutionEnabled = false
-        editor.isAutomaticDashSubstitutionEnabled = false
-        editor.isAutomaticTextReplacementEnabled = false
-        editor.isAutomaticSpellingCorrectionEnabled = false
-        editor.isContinuousSpellCheckingEnabled = false
-        editor.isGrammarCheckingEnabled = false
-        if let insertionColor {
-            editor.insertionPointColor = insertionColor
-        }
-        if #available(macOS 14.0, *) {
-            for subview in editor.subviews {
-                if let indicator = subview as? NSTextInsertionIndicator,
-                    !indicator.automaticModeOptions.isEmpty
-                {
-                    indicator.automaticModeOptions = []
-                }
-            }
-        }
-    }
-
-    @MainActor
-    final class Coordinator: NSObject, NSTextFieldDelegate {
-        var parent: TerminalSearchTextField
-        var lastFocusRequestID: UUID?
-        var lastTextColor: NSColor?
-        var lastPlaceholderColor: NSColor?
-        var lastPlaceholder: String?
-
-        init(parent: TerminalSearchTextField) {
-            self.parent = parent
-        }
-
-        func controlTextDidBeginEditing(_ obj: Notification) {
-            if let field = obj.object as? NSTextField,
-                let editor = field.currentEditor() as? NSTextView
-            {
-                TerminalSearchTextField.configureFieldEditor(
-                    editor,
-                    insertionColor: field.textColor
-                )
-            }
-        }
-
-        func controlTextDidChange(_ obj: Notification) {
-            guard let field = obj.object as? NSTextField else { return }
-            let value = field.stringValue
-            if parent.text != value {
-                parent.text = value
-            }
-        }
-
-        func control(
-            _ control: NSControl,
-            textView: NSTextView,
-            doCommandBy commandSelector: Selector
-        ) -> Bool {
-            if commandSelector == #selector(NSResponder.insertNewline(_:)) {
-                let isShiftHeld =
-                    NSApp.currentEvent?.modifierFlags.contains(.shift) == true
-                    || NSEvent.modifierFlags.contains(.shift)
-                if isShiftHeld {
-                    parent.onPrevious()
-                } else {
-                    parent.onNext()
-                }
-                return true
-            }
-            if commandSelector == #selector(NSResponder.cancelOperation(_:)) {
-                parent.onDismiss()
-                return true
-            }
-            return false
-        }
     }
 }

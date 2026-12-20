@@ -814,10 +814,22 @@ struct AppStateWorkspaceTests {
             ]
         )
 
-        // Remove ws-4, then delete ws-2 on disk: available excludes open + deleted.
+        // Remove ws-4, then delete ws-2 on disk: `availableRecentWorkspaceURLs` stays cached
+        // (pure in-memory filter, no filesystem probe per keystroke) until Quick Switcher opens
+        // and re-validates once.
         state.removeWorkspace(id: added[3].id)
         try FileManager.default.removeItem(at: dirs[1])
+        #expect(
+            state.availableRecentWorkspaceURLs == [
+                dirs[3].standardizedFileURL,
+                dirs[1].standardizedFileURL,
+            ]
+        )
+
+        state.isQuickSwitcherOpen = true
         #expect(state.availableRecentWorkspaceURLs == [dirs[3].standardizedFileURL])
+        #expect(!state.recentWorkspaceURLs.contains(dirs[1].standardizedFileURL))
+        state.isQuickSwitcherOpen = false
 
         // Secondary scratch window reads persisted recent paths without overwriting UserDefaults.
         let scratch = AppState(

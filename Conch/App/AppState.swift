@@ -81,6 +81,9 @@ final class AppState {
     var isQuickSwitcherOpen: Bool = false {
         didSet {
             if isQuickSwitcherOpen {
+                if !oldValue {
+                    revalidateRecentWorkspaces()
+                }
                 if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
                 if isTerminalSearchOpen { isTerminalSearchOpen = false }
                 if isShortcutCardOpen { isShortcutCardOpen = false }
@@ -134,8 +137,8 @@ final class AppState {
 
     var availableRecentWorkspaceURLs: [URL] {
         let openPaths = Set(workspaces.map { $0.rootURL.standardizedFileURL.path })
-        return ExternalFolderResolver.filterDirectories(recentWorkspaceURLs).filter {
-            !openPaths.contains($0.path)
+        return recentWorkspaceURLs.filter {
+            !openPaths.contains($0.standardizedFileURL.path)
         }
     }
 
@@ -248,18 +251,33 @@ final class AppState {
         syncWorkspaceWatchers()
     }
 
+    func revalidateRecentWorkspaces() {
+        let validated = Array(
+            ExternalFolderResolver.filterDirectories(recentWorkspaceURLs).prefix(
+                Self.maxRecentWorkspaces
+            )
+        )
+        guard validated != recentWorkspaceURLs else { return }
+        recentWorkspaceURLs = validated
+        if persistsSession {
+            userDefaults.set(validated.map(\.path), forKey: Self.recentWorkspacePathsKey)
+        }
+    }
+
     private func recordRecentWorkspace(_ url: URL) {
         let standardized = url.standardizedFileURL
-        var updated = recentWorkspaceURLs.filter {
+        var candidates = recentWorkspaceURLs.filter {
             $0.standardizedFileURL.path != standardized.path
         }
-        updated.insert(standardized, at: 0)
-        if updated.count > Self.maxRecentWorkspaces {
-            updated = Array(updated.prefix(Self.maxRecentWorkspaces))
+        candidates.insert(standardized, at: 0)
+        let validated = Array(
+            ExternalFolderResolver.filterDirectories(candidates).prefix(Self.maxRecentWorkspaces)
+        )
+        if recentWorkspaceURLs != validated {
+            recentWorkspaceURLs = validated
         }
-        recentWorkspaceURLs = updated
         if persistsSession {
-            userDefaults.set(updated.map(\.path), forKey: Self.recentWorkspacePathsKey)
+            userDefaults.set(validated.map(\.path), forKey: Self.recentWorkspacePathsKey)
         }
     }
 
