@@ -30,10 +30,10 @@ Goal: Establish the native macOS Swift 6 + `libghostty-spm` (`2.2.20`) baseline,
   - Create macOS 15+ Swift 6 Xcode project, disable App Sandbox, add `.gitignore`, link `Lakr233/libghostty-spm` (`2.2.20` `GhosttyTerminal`), and verify live `.exec` zsh PTY.
 
 - [x] **P0-02 — Centralized `@Observable` Core Models (`Conch/Core/`, `Conch/App/AppState.swift`)**
-  - Implement `Workspace`, `TerminalTab` (with `@ObservationIgnored let terminalState = TerminalViewState()`), and `AppState` with `UserDefaults` workspace path persistence.
+  - Implement `Workspace`, `TerminalTab` (originally owning `@ObservationIgnored let terminalState = TerminalViewState()`—*superseded in Phase 2A / ADR-008 by `TerminalPane`*), and `AppState` with `UserDefaults` workspace path persistence (*migrated to SQLite in v0.2.0*).
 
 - [x] **P0-03 — Persistent Multi-Workspace Terminal Host (`Conch/Features/Terminal/`)**
-  - Isolate `@ObservedObject` inside `TerminalLeafView`, mount all workspaces/tabs in `TerminalHostView` with `isSurfaceVisible` toggling, configure 40ms resize throttle, and clean up `TerminalFileStaging.removeAllFiles()` on quit.
+  - Isolate `@ObservedObject` inside `TerminalLeafView`, mount all workspaces/tabs in `TerminalHostView` with `isSurfaceVisible` toggling, configure 40ms resize throttle, and clean up temporary staged files on quit (originally `TerminalFileStaging.removeAllFiles()`—*superseded in Phase 4A by `ConchShellIntegration.cleanupTemporaryFileStaging()` and `cleanupStagedScrollbacks()`*).
 
 - [x] **P0-04 — Hidden-Titlebar Chrome & Animated Sidebar (`Conch/Features/Workspaces/`, `Conch/Utilities/`)**
   - Build footerless `WorkspaceSidebar` (`NSOpenPanel` + context menu), `WindowFullScreenReader`, GPU-offset `[|` toggle synced with `ConchTheme.sidebarAnimation`, and `⌘B` shortcut.
@@ -48,8 +48,7 @@ Goal: Establish the native macOS Swift 6 + `libghostty-spm` (`2.2.20`) baseline,
 Goal: Complete the daily-driver multi-tab workspace shell with content-hugging shrinking tabs, full keyboard navigation, `.conch.toml` auto-spawning, and minimal `⌘,` Settings.
 
 - [x] **P1-01 — Shrinking Tab Bar (`Conch/Features/Tabs/TabBarView.swift`)**
-  - Build content-hugging shrinkable tabs (`min-width: 84pt`, `max-width: 170pt`) with `+` tucked immediately after the last tab.
-  - Shift leading padding cleanly when sidebar is collapsed (`108pt` windowed, `42pt` full screen).
+  - Build content-hugging shrinkable tabs (initially `min-width: 84pt`, `max-width: 170pt`, and collapsed leading padding `108pt` windowed / `42pt` full screen—*later refined to `max-width: 144pt` and `119pt` / `51pt` in `ConchTheme`*) with `+` tucked immediately after the last tab.
   - Hide `⌘1–9` hint labels first when crowded; fall back to invisible horizontal scroll + right-edge fade mask only on `min-width` overflow (zero visible scrollbar).
   - Use monochrome tab icons (`sparkles`, `server.rack`, `terminal`); tint `ConchTheme.errorRose` only when `tab.hasError == true`.
   - Anchor far-right `± N` diff pill (hidden when `workspace.unstagedFileCount == 0`).
@@ -125,7 +124,7 @@ Goal: Upgrade session persistence from `UserDefaults` to SQLite, retire per-repo
   - Retire per-repo `.conch.toml` auto-spawning; auto-materialize `[[presets.default.tabs]]` in `~/.config/conch/config.toml`, live-reload presets on `conch spawn [preset]`, and chain `; exec <shell> -l` so preset tabs drop into a live shell on exit/failure.
 
 - [x] **V2-03 — Workspace & Tab Reordering + Inline Tab Renaming (`WorkspaceSidebar.swift`, `TabBarView.swift`, `ConchApp.swift`)**
-  - Add drag-to-reorder on sidebar workspace rows and tab pills (preserving `TitlebarDragRegion` on empty header space), `⌘⇧←` / `⌘⇧→` active tab nudging, and inline tab renaming via double-click or context menu, persisted to SQLite.
+  - Add drag-to-reorder on sidebar workspace rows and tab pills (preserving `TitlebarDragRegion` on empty header space), inline tab renaming via double-click or context menu, persisted to SQLite (originally also included `⌘⇧←` / `⌘⇧→` active tab nudging—*later removed so `⌘⇧←` / `⌘⇧→` stay free for standard text selection*).
 
 ---
 
@@ -160,7 +159,7 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
 - [x] **Safety Guards & Diagnostics (Phase 2D)**
   - Added `ActiveProcessGuard` close/quit confirmation sheets, `ConfigWarningBanner`, privacy-safe `DiagnosticsBuilder` (`Help → Copy Diagnostics`), `EnvironmentDetector`, and startup `RLIMIT_NOFILE` elevation.
 - [x] **macOS Integration, Empty Launcher & `⌘/` Shortcut Card (Phase 2C / 2E)**
-  - Added Dock drop, Finder **Open With → Conch**, Finder **Services → Open in Conch** (`Info.plist`, `ExternalFolderResolver`, `ConchAppDelegate`), sidebar/canvas `.fileURL` drag-and-drop (drop outline scoped below `WORKSPACES`), grounded zero-workspace empty launcher with recent workspaces (`conch.recentWorkspacePaths`), and read-only `⌘/` `ShortcutCardOverlay` with shared `ShortcutKeycap`.
+  - Added Dock drops, `open -a Conch`, **Finder → Services → Open in Conch** (`Info.plist`, `ExternalFolderResolver`, `ConchAppDelegate`), sidebar/canvas `.fileURL` drag-and-drop (drop outline scoped below `WORKSPACES`), grounded zero-workspace empty launcher with recent workspaces (`conch.recentWorkspacePaths`), and read-only `⌘/` `ShortcutCardOverlay` with shared `ShortcutKeycap`.
 - [x] **Security Hardening, 2D Reflow & `v1.0.0` Public Launch (Phase 4A–4D)**
   - Enforced `0700`/`0600` permissions on SQLite and `~/Library/Caches/com.Verzional.Conch/` staging with cold-launch + quit cleanup, hardened read-only `/usr/bin/git` probes and link allowlist, pruned Git mutation actions (`P4-03`), standardized split-pane focus on `unfocusedPaneScrim` only, implemented 2D-reflow restored-scrollback bottom anchoring across `zsh`/`bash`/`fish`, and shipped `v1.0.0`.
 

@@ -2,9 +2,9 @@
 
 ## 1. Tech Stack & Build Environment
 
-- **Language & Concurrency:** Swift 6 (strict concurrency checking enabled), `@MainActor` UI/state isolation.
+- **Language & Concurrency:** Swift 6 (strict concurrency checking enabled); `SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor` applies to the `Conch` app target (not test targets), with `SWIFT_APPROACHABLE_CONCURRENCY = YES` across targets.
 - **UI Framework:** SwiftUI (macOS 15+) with targeted AppKit bridges.
-- **Terminal Core:** `Lakr233/libghostty-spm` (`2.2.20+`, linking `GhosttyTerminal`).
+- **Terminal Core:** `Lakr233/libghostty-spm` (`2.2.2026113001+`, linking `GhosttyTerminal` only).
 - **Entitlements:** **App Sandbox MUST remain disabled** so Conch can spawn local shells/CLIs (`zsh`, `antigravity`, `pnpm`, `go`), run `/usr/bin/git`, and monitor arbitrary project directories via `FSEvents`.
 - **IDE:** Xcode 27+ (filesystem-synchronized project groups).
 
@@ -45,6 +45,7 @@ Conch/                                  # Outer Git repository root
 │   ├── conch-abyss.png
 │   └── conch-pearl.png
 ├── .gitignore                          # Ignores xcuserdata/, DerivedData/
+├── .swift-format                       # Swift 6 formatting & lint rules (4-space indent, 115-col line limit)
 ├── scripts/                            # verify.sh, install-hooks.sh, changelog.sh, package.sh, release.sh, repomix.sh
 ├── docs/                               # Outside Xcode target (never bundled into Conch.app)
 │   ├── PRD.md
@@ -53,83 +54,111 @@ Conch/                                  # Outer Git repository root
 │   └── DECISIONS.md
 ├── Conch.xcodeproj
 ├── Conch/                              # Xcode app target (filesystem-synchronized)
-    ├── App/                            # Entry point, multi-window coordination, root layout, window state
-    │   ├── ConchApp.swift              # @main, WindowGroup, ConchAppDelegate, menu bar commands & shortcuts
-    │   ├── AppWindowCoordinator.swift  # Shared SQLite/config/notification coordinator & Option A window registry
-    │   ├── AppState.swift              # @Observable per-window state & session persistence
-    │   └── ContentView.swift           # Root HStack (sidebar drawer + header + TerminalHostView + overlays)
-    ├── Core/                           # Shared @Observable domain models & persistence
-    │   ├── Workspace.swift             # Folder URL, tabs, reorder helpers, git branch/diff stats
-    │   ├── TerminalPane.swift          # Per-pane model owning TerminalViewState & scrollback state
-    │   ├── TerminalTab.swift           # Tab metadata, recursive split layout & active pane tracking
-    │   ├── SupportedShell.swift        # Shell identification & integration capability model
-    │   ├── ConchConfig.swift           # ~/.config/conch/config.toml, diagnostics & global [presets.<name>] schemas
-    │   └── SQLiteSessionStore.swift    # Off-MainActor SQLite (WAL, schema v4) store for workspaces, tabs, splits, scrollback & history
-    ├── Resources/
-    │   ├── ShellIntegration/           # Bundled zero-config zsh/bash/fish bootstrap & OSC 133/7 hooks
-    │   └── AutocompleteSpecs/          # 10 curated withfig-style JSON specs (git, pnpm, npm, bun, yarn, go, cargo, docker, gh, antigravity)
-    ├── Features/                       # Vertical slices (views + slice-local services/helpers)
-    │   ├── Terminal/                   # Sole UI boundary touching GhosttyTerminal & @ObservedObject (Core/TerminalPane owns TerminalViewState)
-    │   │   ├── TerminalHostView.swift  # Persistent ZStack mounting all workspaces & tabs + single TerminalInputBar overlay
-    │   │   ├── TerminalSplitContainerView.swift # Recursive split-pane renderer & divider dragging
-    │   │   ├── TerminalSplitLayout.swift # Pure split tree geometry, directional focus & serialization
-    │   │   ├── TerminalLeafView.swift  # @ObservedObject wrapper + boot veil + resize throttle
-    │   │   ├── TerminalSurfaceBootstrapper.swift # Pre-mount config + boot-veil state machine
-    │   │   ├── ConchTerminalView.swift # NSView subclass for background, shortcuts, hover, clicks
-    │   │   ├── ConchShellIntegration.swift # zsh/bash/fish staging, scrollback restore/cleanup & login-shell launch policy
-    │   │   ├── TerminalInputBar.swift  # Window-scoped ActiveTerminalInputBridge + persistent CommandInputTextView + 150ms handoff
-    │   │   ├── TerminalSearchBar.swift # Floating top-right ⌘F/⌘G/⌘⇧G Ghostty scrollback search pill (zero reflow)
-    │   │   ├── HistorySearchPopover.swift # Upward-anchored ⌃R reverse fuzzy command history search popover
-    │   │   ├── TerminalBlockExtractor.swift # Multi-block OSC/prompt parser & viewport alignment
-    │   │   ├── TerminalScrollbackCodec.swift # Pure ANSI scrollback sanitizer (SGR-preserving, line/byte capped)
-    │   │   ├── TerminalInteractionController.swift # Hover, Cmd+Click, scrollback capture, and block copy coordinator
-    │   │   ├── TerminalConfigAdapter.swift # Theme/font/option_as_alt mapping to Ghostty & AppKit/SwiftUI
-    │   │   └── LinkResolver.swift      # OSC 8 + Cmd+Click URL & file:line resolution
-    │   ├── Workspaces/
-    │   │   ├── WorkspaceSidebar.swift  # Sidebar UI, drag-to-reorder, context menu
-    │   │   ├── WorkspaceQuickSwitcher.swift # Centered ⌘K open & recent workspace switcher
-    │   │   ├── UnstagedChangesPopover.swift # Floating ⌘⇧U read-only unstaged changes launcher popover
-    │   │   └── WorkspaceWatcher.swift  # Off-MainActor read-only FSEvents + hardened git status/diff actor
-    │   ├── Tabs/
-    │   │   ├── TabBarView.swift        # Shrinking tabs, drag-to-reorder, inline rename, + button, ± N pill
-    │   │   └── TabBarLayout.swift      # Pure tab-width & overflow layout calculator
-    │   ├── Settings/
-    │   │   └── SettingsView.swift      # Minimal ⌘, settings window
-    │   └── Autocomplete/
-    │       ├── AutocompletePopover.swift # Upward-anchored SwiftUI autocomplete popover
-    │       ├── CompletionModels.swift  # Shell-aware CommandTokenizer & completion item types
-    │       └── CompletionEngine.swift  # Off-MainActor multi-shell history + live pwd + bundled JSON specs actor
-    ├── Components/                     # Shared UI primitives used by 2+ slices
-    │   ├── ConchTheme.swift            # Theme-synced ConchPalette (7 dark + 7 light — 14 presets), dimensions, sidebarAnimation curve
-    │   ├── ConfigWarningBanner.swift   # Non-blocking line-accurate TOML config diagnostics banner
-    │   ├── GitBranchGlyph.swift        # Crisp vector git-branch mark
-    │   ├── IconButton.swift            # Shared 24x24 hoverable SF Symbol button
-    │   └── ShortcutCardOverlay.swift   # Read-only ⌘/ keyboard shortcuts overlay + shared ShortcutKeycap
-    └── Utilities/                      # Cross-cutting SwiftUI/AppKit helpers
-        ├── ActiveProcessGuard.swift    # Foreground process detection & close/quit confirmation guards
-        ├── DiagnosticsBuilder.swift    # Privacy-safe Help → Copy Diagnostics report generator
-        ├── EnvironmentDetector.swift   # One-time first-run editor & AI CLI auto-detection
-        ├── ExternalEditorLauncher.swift # Shared FileLocation + external editor CLI/NSWorkspace launcher
-        ├── ExternalFolderResolver.swift # Pure folder/package validation, pasteboard reader & FolderDropHandler
-        ├── NotificationCoordinator.swift # Native macOS UNUserNotificationCenter alerts & cross-window click-to-focus
-        ├── PathDisplayFormatter.swift  # Compact home-relative & truncated path display formatter
-        ├── ProcessLimits.swift         # Startup RLIMIT_NOFILE elevation above macOS GUI 256 default
-        ├── ReorderCalculator.swift     # Pure 1D direct-manipulation reorder math
-        ├── TitlebarDragRegion.swift    # Custom hidden-titlebar drag & double-click fill/zoom handler
-        ├── WindowBackgroundSync.swift  # Synchronizes NSWindow.backgroundColor & appearance with active theme
-        └── WindowFullScreenReader.swift # Full-screen observer + ProMotion DirectScanoutGuardWindow
-└── ConchTests/                         # Swift Testing unit tests (mirrored VSA layout)
-    ├── App/
-    ├── Core/
-    ├── Features/
-    ├── Utilities/
-    └── Support/
+│   ├── App/                            # Entry point, multi-window coordination, root layout, window state
+│   │   ├── ConchApp.swift              # @main, WindowGroup, ConchAppDelegate, menu bar commands & shortcuts
+│   │   ├── AppWindowCoordinator.swift  # Shared SQLite/config/notification coordinator & Option A window registry
+│   │   ├── WindowLifecycleObserver.swift # NSWindow close/key/delegate observer & active-process close proxy
+│   │   ├── AppState.swift              # @Observable per-window state, overlays & config sync
+│   │   ├── AppState+TabsAndSplits.swift # Tab lifecycle, preset spawning & split-tree actions
+│   │   ├── AppState+Persistence.swift  # SQLite session snapshot/restore & WorkspaceWatcher wiring
+│   │   └── ContentView.swift           # Root HStack (sidebar drawer + header + TerminalHostView + overlays)
+│   ├── Core/                           # Shared @Observable domain models & persistence
+│   │   ├── Workspace.swift             # Folder URL, tabs, reorder helpers, git branch/diff stats
+│   │   ├── TerminalPane.swift          # Sole Core/ model importing GhosttyTerminal; owns TerminalViewState & scrollback state
+│   │   ├── TerminalTab.swift           # Tab metadata, recursive split layout & focused pane tracking
+│   │   ├── SupportedShell.swift        # Shell identification & integration capability model
+│   │   ├── ConchConfig.swift           # ~/.config/conch/config.toml, diagnostics & global [presets.<name>] schemas
+│   │   ├── SessionSnapshots.swift      # Sendable SQLite session & command-frequency snapshot value types
+│   │   ├── SQLiteSessionStore.swift    # Off-MainActor SQLite (WAL, schema v4) session & command history actor
+│   │   ├── SQLiteSessionStore+Schema.swift # Schema creation, v1→v4 migrations & SQLite C-API binding helpers
+│   │   └── SQLiteSessionStore+Scrollback.swift # Per-pane scrollback writes & atomic quit-time session+scrollback flush
+│   ├── Resources/
+│   │   ├── ShellIntegration/           # Bundled zero-config zsh/bash/fish bootstrap & OSC 133/7 hooks
+│   │   └── AutocompleteSpecs/          # 10 curated withfig-style JSON specs (git, pnpm, npm, bun, yarn, go, cargo, docker, gh, antigravity)
+│   ├── Features/                       # Vertical slices (views + slice-local services/helpers)
+│   │   ├── Terminal/                   # Sole UI boundary touching GhosttyTerminal & @ObservedObject (Core/TerminalPane owns TerminalViewState)
+│   │   │   ├── Layout/
+│   │   │   │   ├── TerminalHostView.swift # Persistent ZStack mounting all workspaces & tabs + single TerminalInputBar overlay
+│   │   │   │   ├── EmptyTerminalLauncherView.swift # Zero-workspace launcher with uniform GET STARTED rows & recent workspaces
+│   │   │   │   ├── TerminalSplitContainerView.swift # Flat ForEach(tab.allPanes) split-pane renderer & divider dragging
+│   │   │   │   └── TerminalSplitLayout.swift # Pure split tree geometry, directional focus & serialization
+│   │   │   ├── Surface/
+│   │   │   │   ├── TerminalLeafView.swift # @ObservedObject wrapper + boot veil + resize throttle
+│   │   │   │   ├── TerminalLeafView+InputAndSearch.swift # Input bridge submission, history & search wiring
+│   │   │   │   ├── TerminalLeafView+Interaction.swift # Hover, Cmd+Click, scrollback debounce & notification hooks
+│   │   │   │   ├── BlockCopyPill.swift # Hover pill for Copy Command / Output / Command & Output
+│   │   │   │   ├── TerminalSurfaceBootstrapper.swift # Pre-mount config + boot-veil state machine
+│   │   │   │   ├── ConchTerminalView.swift # NSView subclass for background, shortcuts, hover, clicks
+│   │   │   │   ├── TerminalInteractionController.swift # Hover, Cmd+Click, scrollback capture, and block copy coordinator
+│   │   │   │   └── TerminalConfigAdapter.swift # Theme/font/option_as_alt mapping to Ghostty & AppKit/SwiftUI
+│   │   │   ├── Input/
+│   │   │   │   ├── TerminalInputBar.swift # Window-scoped ActiveTerminalInputBridge + docked input bar host
+│   │   │   │   ├── TerminalCommandEditor.swift # Persistent NSTextView command editor & 150ms handoff
+│   │   │   │   ├── TerminalInputPolicy.swift # TUI detection, prompt sanitization & paste policy
+│   │   │   │   └── HistorySearchPopover.swift # Upward-anchored ⌃R reverse fuzzy command history search popover
+│   │   │   └── Shell/
+│   │   │       ├── ConchShellIntegration.swift # zsh/bash/fish staging, scrollback restore/cleanup & login-shell launch policy
+│   │   │       ├── TerminalSearchBar.swift # Floating top-right ⌘F/⌘G/⌘⇧G Ghostty scrollback search pill (zero reflow)
+│   │   │       ├── TerminalBlockExtractor.swift # Multi-block OSC/prompt parser & viewport alignment
+│   │   │       ├── TerminalScrollbackCodec.swift # Pure ANSI scrollback sanitizer (SGR-preserving, line/byte capped)
+│   │   │       └── LinkResolver.swift  # OSC 8 + Cmd+Click URL & file:line resolution
+│   │   ├── Workspaces/
+│   │   │   ├── WorkspaceSidebar.swift  # Sidebar UI, drag-to-reorder, context menu
+│   │   │   ├── WorkspaceQuickSwitcher.swift # Centered ⌘K open & recent workspace switcher
+│   │   │   ├── UnstagedChangesPopover.swift # Floating ⌘⇧U read-only unstaged changes launcher popover
+│   │   │   ├── WorkspaceWatcher.swift  # Off-MainActor read-only FSEvents watcher actor
+│   │   │   ├── GitStatusParsing.swift  # Pure git porcelain/numstat parsing & untracked line counter
+│   │   │   └── GitSubprocessRunner.swift # Hardened read-only /usr/bin/git subprocess runner
+│   │   ├── Tabs/
+│   │   │   ├── TabBarView.swift        # Shrinking tabs, drag-to-reorder, inline rename, + button, ± N pill
+│   │   │   ├── TabPillInteractionView.swift # Pointer & drag-reorder gesture host for individual tab pills
+│   │   │   └── TabBarLayout.swift      # Pure tab-width & overflow layout calculator
+│   │   ├── Settings/
+│   │   │   ├── SettingsView.swift      # Standalone ⌘, "Conch Settings" window
+│   │   │   └── SettingsControls.swift  # Calm Monochrome dropdown, toggle & stepper primitives
+│   │   └── Autocomplete/
+│   │       ├── AutocompletePopover.swift # Upward-anchored SwiftUI autocomplete popover
+│   │       ├── CompletionModels.swift  # Shell-aware CommandTokenizer & completion item types
+│   │       ├── CompletionTextMatcher.swift # Fuzzy scoring, prefix matching & argument filtering
+│   │       ├── CompletionEngine.swift  # Off-MainActor completion coordinator & ranking actor
+│   │       └── CompletionEngine+Sources.swift # Multi-shell history, live pwd & bundled JSON spec loaders
+│   ├── Components/                     # Shared UI primitives used by 2+ slices
+│   │   ├── ConchTheme.swift            # Theme-synced ConchPalette (7 dark + 7 light — 14 presets), dimensions, sidebarAnimation curve
+│   │   ├── ConfigWarningBanner.swift   # Non-blocking line-accurate TOML config diagnostics banner
+│   │   ├── GitBranchGlyph.swift        # Crisp vector git-branch mark
+│   │   ├── IconButton.swift            # Shared 24x24 hoverable SF Symbol button
+│   │   ├── OverlayTextField.swift      # Shared monochrome AppKit-backed single-line overlay search field
+│   │   └── ShortcutCardOverlay.swift   # Read-only ⌘/ keyboard shortcuts overlay + shared ShortcutKeycap
+│   └── Utilities/                      # Cross-cutting SwiftUI/AppKit helpers
+│       ├── ActiveProcessGuard.swift    # Foreground process detection & close/quit confirmation guards
+│       ├── DiagnosticsBuilder.swift    # Privacy-safe Help → Copy Diagnostics report generator
+│       ├── EnvironmentDetector.swift   # One-time first-run editor & AI CLI auto-detection
+│       ├── ExternalEditorLauncher.swift # Shared FileLocation + external editor CLI/NSWorkspace launcher
+│       ├── ExternalFolderResolver.swift # Pure folder/package validation, pasteboard reader & FolderDropHandler
+│       ├── NotificationCoordinator.swift # Native macOS UNUserNotificationCenter alerts & cross-window click-to-focus
+│       ├── PathDisplayFormatter.swift  # Compact home-relative & truncated path display formatter
+│       ├── ProcessLimits.swift         # Startup RLIMIT_NOFILE elevation above macOS GUI 256 default
+│       ├── ReorderCalculator.swift     # Pure 1D direct-manipulation reorder math
+│       ├── TitlebarDragRegion.swift    # Custom hidden-titlebar drag & double-click fill/zoom handler
+│       ├── WindowBackgroundSync.swift  # Synchronizes NSWindow.backgroundColor & appearance with active theme
+│       ├── WindowClassifier.swift      # Distinguishes terminal windows from standalone Settings windows
+│       └── WindowFullScreenReader.swift # Full-screen observer + ProMotion DirectScanoutGuardWindow
+├── ConchTests/                         # Swift Testing unit tests (mirrored VSA layout)
+│   ├── App/
+│   ├── Components/
+│   ├── Core/
+│   ├── Features/
+│   ├── Utilities/
+│   └── Support/
+│       ├── FirstRunTestSupport.swift   # First-run detection test helpers
+│       └── TestFixtures.swift          # Shared temp-dir, isolated UserDefaults & waitUntil polling helpers
+└── ConchUITests/                       # XCUITest launch & shortcut-card smoke tests
 ```
 
 ### Dependency Rules (Enforceable)
 
 1. **`App/`** composes `Features/`, `Core/`, `Components/`, and `Utilities/`.
-2. **`Core/`** owns shared domain models (`Workspace`, `TerminalTab`, `TerminalPane`, `SupportedShell`, `ConchConfig`) and `SQLiteSessionStore`; `TerminalPane` owns `TerminalViewState`.
+2. **`Core/`** owns shared domain models (`Workspace`, `TerminalTab`, `TerminalPane`, `SupportedShell`, `ConchConfig`) and `SQLiteSessionStore`; `Core/TerminalPane.swift` is the sole `Core/` model importing `GhosttyTerminal` (owning `TerminalViewState`).
 3. **`Features/Terminal/`** is the **sole UI boundary** allowed to import `GhosttyTerminal` or use `@ObservedObject` for `TerminalViewState`, and depends one-way on `Features/Autocomplete/`. Other sibling feature slices do not cross-import each other; route shared state changes through `AppState` or `Core/`.
 4. **`Components/`** and **`Utilities/`** contain shared, pure primitives and helpers with **zero imports** from `App/` or `Features/`. Only promote a view into `Components/` when 2+ slices use it.
 5. **Background I/O** (`FSEvents`, `Process` calls for `git`, TOML file parsing, completion indexing) runs off `@MainActor` (in Swift `actor`s or detached `Task`s) and publishes plain value snapshots back to `@MainActor` models.
@@ -142,7 +171,7 @@ Conch/                                  # Outer Git repository root
 
 - `TerminalHostView` iterates over **all** `appState.workspaces` and **all** `workspace.tabs` inside a single `ZStack`—never `ForEach(activeWorkspace.tabs)`.
 - Inactive tabs remain mounted with `.opacity(0)` and `.allowsHitTesting(false)`, and `TerminalLeafView` sets `state.isSurfaceVisible = false` so Ghostty pauses Metal rendering while keeping the underlying PTY, scrollback, and running processes alive.
-- `TerminalSurfaceOptions` uses `.backend = .exec`, `workingDirectory = tab.lastWorkingDirectory ?? workspace.rootURL.path`, `waitAfterCommand = nil` (preset commands chain `; exec <shell> -l` so tabs stay alive in an interactive shell on exit/failure), and `resizeThrottleMilliseconds = 40` to prevent `SIGWINCH` storms during the 220ms sidebar slide animation.
+- `TerminalSurfaceOptions` uses `.backend = .exec`, `workingDirectory = pane.lastWorkingDirectory ?? workspace.rootURL.path`, `waitAfterCommand = nil` (preset commands chain `; exec <shell> -l` so tabs stay alive in an interactive shell on exit/failure), and `resizeThrottleMilliseconds = 40` to prevent `SIGWINCH` storms during the 220ms sidebar slide animation.
 - Shell integration & scrollback staging files live in `~/Library/Caches/com.Verzional.Conch/` (`0700` directory / `0600` file permissions). Both cold launch (`ConchApp.init()`) and `ConchAppDelegate.applicationWillTerminate` sweep temporary staged files via `ConchShellIntegration.cleanupTemporaryFileStaging()` and `ConchShellIntegration.cleanupStagedScrollbacks()`.
 - Restored-scrollback bottom anchoring across `zsh`, `bash`, and `fish` accounts for 2D line wrapping and startup `SIGWINCH` reflow (tracking `blank_above` + ANSI-stripped line lengths and querying live `stty size` rather than a static line count or DSR `\e[6n`).
 
@@ -185,6 +214,6 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 |   ✅   | Phase 4  | `feat(git)`           | `WorkspaceWatcher` (`FSEvents` + `git`), `± N` unstaged changes popover, full-ANSI scrollback persistence  |
 |   ✅   |  v1.1–1.2| `feat(terminal/app)`  | Native `⌘F` scrollback search, `NotificationCoordinator` background alerts, `⌃R` fuzzy history search, `⌘N` multi-window (`AppWindowCoordinator`) |
 |   ✅   | Phase 1A–1C| `feat(shells/config)` | `zsh` / `bash` / `fish` integration + fallback, live `docked_input_bar` toggle, multi-shell history, 10 autocomplete specs, `option_as_alt`, and `ConfigWarningBanner` |
-|   ✅   | Phase 2A–2B| `feat(splits/themes)` | `TerminalPane` / `TerminalSplitLayout` / `TerminalSplitContainerView` (`⌘D` / `⌘⇧D`), SQLite schema v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`), and light theme presets (`tokyo-night-day`, `catppuccin-latte`) |
-|   ✅   | Phase 2C–2E| `feat(macos/safety)`  | Dock drop, Finder **Open With** / **Services → Open in Conch**, empty launcher with recent workspaces, `ActiveProcessGuard`, `DiagnosticsBuilder`, `EnvironmentDetector`, and `⌘/` `ShortcutCardOverlay` |
+|   ✅   | Phase 2A–2B| `feat(splits/themes)` | `TerminalPane` / `TerminalSplitLayout` / `TerminalSplitContainerView` (`⌘D` / `⌘⇧D`), SQLite schema v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`), and 7 light theme presets (`conch-pearl`, `tomorrow-light`, `tokyo-night-day`, `catppuccin-latte`, `alucard`, `light-owl`, `gruvbox-light`) |
+|   ✅   | Phase 2C–2E| `feat(macos/safety)`  | Dock drops, `open -a Conch <dir>`, **Finder → Services → Open in Conch**, empty launcher with recent workspaces, `ActiveProcessGuard`, `DiagnosticsBuilder`, `EnvironmentDetector`, and `⌘/` `ShortcutCardOverlay` |
 |   ✅   | Phase 3–4D | `fix/refactor/docs`   | Security & permission hardening (`0700`/`0600`, read-only Git probes, link allowlist), dead-code/mutation pruning, 2D-reflow restored-scrollback anchoring (`zsh`/`bash`/`fish`), boundary cleanup, and `v1.0.0` public launch |

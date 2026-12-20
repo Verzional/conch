@@ -5,7 +5,7 @@ Append-only record of non-trivial technical choices. Keep entries compact; split
 ## ADR-001: Vertical Slice Architecture + Centralized `@Observable` MV (No ViewModels)
 - **Date:** 2026-12-06 · **Status:** Accepted
 - **Context:** Live terminal PTYs cannot follow SwiftUI view lifetimes, and mutating per-workspace git stats must not trigger terminal surface redraws.
-- **Decision:** Organize code into vertical slices (`App/`, `Core/`, `Features/`, `Components/`, `Utilities/`) backed by a single `@Observable` state tree (`AppState` → `[Workspace]` → `[TerminalTab]`) without per-view ViewModels. Isolate `GhosttyTerminal`'s `ObservableObject` (`TerminalViewState`) behind `@ObservationIgnored` on `TerminalTab` and `@ObservedObject` solely inside `TerminalLeafView`.
+- **Decision:** Organize code into vertical slices (`App/`, `Core/`, `Features/`, `Components/`, `Utilities/`) backed by a single `@Observable` state tree (`AppState` → `[Workspace]` → `[TerminalTab]`) without per-view ViewModels. Isolate `GhosttyTerminal`'s `ObservableObject` (`TerminalViewState`) behind `@ObservationIgnored` on `TerminalTab` and `@ObservedObject` solely inside `TerminalLeafView`. *(Updated by ADR-008: `TerminalPane` now owns `TerminalViewState` as the sole `Core/` model importing `GhosttyTerminal`, and `Features/Terminal/` depends one-way on `Features/Autocomplete/`.)*
 - **Consequences:** Fine-grained property-level SwiftUI invalidation and zero PTY tear-down across workspace switches; sibling feature slices must never cross-import each other.
 
 ## ADR-002: `Lakr233/libghostty-spm` Core with App Sandbox Disabled
@@ -17,7 +17,7 @@ Append-only record of non-trivial technical choices. Keep entries compact; split
 ## ADR-003: Single Window-Scoped Persistent Input Bar (`ActiveTerminalInputBridge`)
 - **Date:** 2026-12-13 · **Status:** Accepted
 - **Context:** Mounting a separate `CommandInputTextView` (`NSTextView`) per tab or dismantling it during command handoffs caused macOS ViewBridge (`CursorUIViewService`) bootstrap and animation-fence storms (`LP-002`).
-- **Decision:** Hoist strictly one persistent `CommandInputTextView` per window in `TerminalHostView` controlled by `ActiveTerminalInputBridge`, swapping per-tab draft/history state and hiding without tearing down the `NSView`.
+- **Decision:** Hoist strictly one persistent `CommandInputTextView` per window in `TerminalHostView` controlled by `ActiveTerminalInputBridge`, swapping per-tab draft/history state and hiding without tearing down the `NSView`. *(Updated by ADR-008: bridge state is now keyed by `activePaneID` so split panes share the single window-scoped input view cleanly.)*
 - **Consequences:** Flat 0% `CursorUIViewService` CPU/RSS and 0ms tab switching with zero PTY `SIGWINCH`; requires clearing bridge closures on tab deactivation/close.
 
 ## ADR-004: Off-MainActor `SQLite3` (WAL) Session, History & Scrollback Store
@@ -30,7 +30,7 @@ Append-only record of non-trivial technical choices. Keep entries compact; split
 - **Date:** 2026-12-15 · **Status:** Accepted
 - **Context:** Users want `⌘N` scratch windows without clobbering their curated primary workspace layout in `conch.sqlite`, while still sharing live `ConchConfig` settings and read-only command history.
 - **Decision:** Introduce `AppWindowCoordinator` managing one primary session (`persistsSession = true`) and zero or more isolated secondary sessions (`persistsSession = false`) seeded from the focused window's active workspace.
-- **Consequences:** Secondary windows never mutate `workspaces`/`tabs`/`tab_scrollback` or `pendingCommands`; sheets and notification clicks must target the owning session's `NSWindow` (`LP-007`).
+- **Consequences:** Secondary windows never mutate `workspaces`/`tabs`/`tab_scrollback` or `pendingCommands`; sheets and notification clicks must target the owning session's `NSWindow` (`LP-007`). *(Updated by ADR-008: schema v4 replaced `tab_scrollback` with per-pane `pane_scrollback`.)*
 
 ## ADR-006: Floating `ZStack` Overlays for Search, History, Diffs & Planned Mini Editor
 - **Date:** 2026-12-06 · **Status:** Accepted
@@ -43,3 +43,21 @@ Append-only record of non-trivial technical choices. Keep entries compact; split
 - **Context:** The originally planned Phase 5 `MiniEditorDrawer` required bundling a separate Node/Vite/CodeMirror 6 web app inside a persistent `WKWebView`, adding build complexity, memory overhead, and JS-to-Swift responder friction—plus destructive Git mutation paths (`git checkout --`, `git add`, `trashItem`) inside the terminal host.
 - **Decision:** Drop the embedded `MiniEditorDrawer` and prune Git mutation methods from `WorkspaceWatcher`. Keep `⌘⇧U` as a lightweight, read-only Unstaged Changes launcher that opens files directly in the user's configured `external_editor` (with safe Finder-reveal fallback for apps, packages, and executables).
 - **Consequences:** Conch remains a pure native Swift 6 / `libghostty` terminal with a smaller attack surface, zero `WKWebView` memory footprint, strictly read-only `/usr/bin/git` probes, and no duplicate editor maintenance burden.
+
+## ADR-008: Split-Pane Tree, Flat `ForEach(tab.allPanes)` Identity & SQLite Schema v4
+- **Date:** 2026-12-17 · **Status:** Accepted
+- **Context:** Adding arbitrary recursive horizontal/vertical splits (`⌘D` / `⌘⇧D`) inside a tab risked destroying live PTYs whenever a split wrapper re-parented SwiftUI views, and legacy single-pane `tab_scrollback` could not store per-pane scrollback or split ratios.
+- **Decision:** Model each tab's layout as an immutable binary tree (`TerminalSplitNode`) of `TerminalPane` leaves—with `Core/TerminalPane.swift` as the sole `Core/` file importing `GhosttyTerminal`—compute pure frames in `TerminalSplitLayout`, and mount all leaves in a flat `ForEach(tab.allPanes)` inside `TerminalSplitContainerView` keyed by `pane.id` (with `ActiveTerminalInputBridge` keyed by `activePaneID` and unfocused panes dimmed solely by `unfocusedPaneScrim`). Upgrade `SQLiteSessionStore` to schema v4 (`tabs.split_layout`, `tabs.focused_pane_id`, `pane_scrollback`, `has_saved_session`), and permit a one-way `Features/Terminal/` → `Features/Autocomplete/` dependency.
+- **Consequences:** Splitting, resizing, or collapsing sibling panes never tears down surviving `NSView`/PTY instances; every pane persists its own CWD and ANSI scrollback independently across relaunches.
+
+## ADR-009: Multi-Shell Integration (`zsh` / `bash` / `fish`) & 2D-Reflow Restored-Scrollback Anchoring
+- **Date:** 2026-12-19 · **Status:** Accepted
+- **Context:** Users run `zsh`, `bash`, `fish`, and custom shells; restoring ANSI scrollback in docked mode caused bottom-anchor drift when long lines soft-wrapped and unwrapped across startup `SIGWINCH` resizes, and querying cursor position via DSR (`\e[6n`) raced with PTY input.
+- **Decision:** Bundle zero-config integration scripts for `zsh` (`ZDOTDIR`), `bash` (`--rcfile ... -i`), and `fish` (`XDG_DATA_DIRS` vendor conf) staged in `0700`/`0600` files under `~/Library/Caches/com.Verzional.Conch/` (swept on launch and quit), with raw-PTY fallback for unsupported shells. Bottom-anchor restored scrollback using tracked `blank_above` padding, ANSI-stripped line lengths, and live `stty size` reflow without DSR `\e[6n`.
+- **Consequences:** Consistent OSC 7/133 block copy, docked input, and bottom-anchored scrollback restore across `zsh`, `bash`, and `fish`, immune to narrow-to-wide 2D startup resize reflows.
+
+## ADR-010: Deterministic Per-Tab Agent OSC + Deferred `BEL` Notification Coalescing
+- **Date:** 2026-12-18 · **Status:** Accepted
+- **Context:** Coding agents and CLI tools often emit both an OSC 9 / OSC 777 desktop notification and a terminal `BEL` (`\x07`) within milliseconds, causing duplicate system banners or stale alerts after the user already focused the tab.
+- **Decision:** Route background alerts through `NotificationCoordinator` using deterministic per-tab `UNNotificationRequest` identifiers, a deferred `BEL` coalescing window cancelled immediately when an OSC notification arrives or the tab becomes active/closed, per-tab rate limiting, and pre-delivery re-validation across `AppWindowCoordinator` window sessions.
+- **Consequences:** Single clean notification per background event with reliable cross-window click-to-focus routing and zero spurious banners on the frontmost key tab.

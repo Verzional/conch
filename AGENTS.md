@@ -18,6 +18,7 @@ Conch/
 ├── .github/               # Issue forms, PR template & CI workflow
 ├── docs/                  # PRD, ARCHITECTURE, TASKS, DECISIONS (outside Xcode target)
 ├── scripts/               # verify.sh, install-hooks.sh, changelog.sh, package.sh, release.sh, repomix.sh
+├── .swift-format          # Swift 6 formatter & lint config (4-space indent, 115-col limit)
 ├── repomix.config.json    # Repomix context bundle config
 ├── .agents/
 │   ├── hooks.json         # Fail-closed PreToolUse secret/lockfile/bloat/force-push guard

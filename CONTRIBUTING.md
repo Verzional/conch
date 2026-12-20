@@ -31,7 +31,7 @@ Thank you for contributing to Conch! Conch is a minimalistic, native macOS 15+ d
      ```sh
      ./scripts/verify.sh --full
      ```
-   Keep builds clean with zero Swift 6 compiler or concurrency warnings. Docs-only changes (`*.md`, issue/PR templates) do not require running `xcodebuild`.
+   Keep builds clean with zero Swift 6 compiler or concurrency warnings. Formatting is enforced via the root `.swift-format` config (`swift format lint --strict` runs automatically inside `./scripts/verify.sh` when available). Docs-only changes (`*.md`, issue/PR templates) do not require running `xcodebuild`.
 
 ## Architecture Overview
 
@@ -39,7 +39,7 @@ Conch follows a **Vertical Slice Architecture (VSA)** with a single `@Observable
 
 - `Conch/App/` composes windows, root layout, and app-wide coordination (`AppWindowCoordinator`, `AppState`).
 - `Conch/Core/` holds shared domain models (`Workspace`, `TerminalTab`, `TerminalPane`, `SupportedShell`, `ConchConfig`) and off-`@MainActor` `SQLiteSessionStore`.
-- `Conch/Features/` contains isolated vertical slices (`Terminal/`, `Workspaces/`, `Tabs/`, `Settings/`, `Autocomplete/`). Only `Features/Terminal/` (plus `Core/TerminalPane` and `Core/TerminalTab` for state ownership) imports `GhosttyTerminal`, and only `TerminalLeafView` uses `@ObservedObject`.
+- `Conch/Features/` contains isolated vertical slices (`Terminal/`, `Workspaces/`, `Tabs/`, `Settings/`, `Autocomplete/`). Only `Features/Terminal/` (plus `Core/TerminalPane` for state ownership) imports `GhosttyTerminal`, and only `TerminalLeafView` uses `@ObservedObject`.
 - `Conch/Components/` and `Conch/Utilities/` hold shared primitives and cross-cutting helpers with zero imports from `App/` or `Features/`.
 
 Read [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for full invariants and dependency rules, and [DESIGN.md](DESIGN.md) for the **Calm Monochrome** palette, typography, and zero-chrome-bloat guidelines.

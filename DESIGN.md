@@ -59,7 +59,7 @@ All views read semantic tokens from `ConchPalette` (switched live via `ConchConf
   - `collapsedTabLeadingPadding`: `119pt` (windowed) / `51pt` (full screen)
   - Tab pill width: `84pt` min – `144pt` max (hide `⌘1–9` hints below `112pt`)
   - Icon buttons: `24×24pt` hit target with `.contentShape(Rectangle())`
-- **Corner Radii:** `.continuous` rounded rectangles — `8pt` floating popovers/cards, `6pt` inputs/dropdowns/steppers, `5pt` tab pills/scope pills/action buttons.
+- **Corner Radii:** `.continuous` rounded rectangles — `10pt` floating modal/list cards (`WorkspaceQuickSwitcher`, `ShortcutCardOverlay`, `UnstagedChangesPopover`), `8pt` compact terminal bars/popovers (`TerminalSearchBar`, `HistorySearchPopover`, `BlockCopyPill`), `6pt` inputs/dropdowns/steppers, `5pt` tab pills/scope pills/action buttons.
 - **Motion (honor `accessibilityReduceMotion`):**
   - `sidebarAnimation`: `.snappy(duration: 0.22, extraBounce: 0)` (explicit `withAnimation` on `isSidebarVisible`, GPU `.offset(x:)` on sidebar toggle)
   - `tabAnimation`: `.snappy(duration: 0.16, extraBounce: 0)`
