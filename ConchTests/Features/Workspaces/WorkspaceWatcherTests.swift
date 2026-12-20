@@ -562,4 +562,80 @@ struct WorkspaceWatcherTests {
         #expect(secondRefresh.linesAdded == 2)
         watcher.stopAllSync()
     }
+
+    // MARK: - UntrackedFileLineCounter Tests
+
+    @Test func untrackedFileLineCounterHandlesEmptyTrailingNewlinesBinariesSizeCapsAndSafety()
+        throws
+    {
+        let root = try makeTempDirectory(prefix: "conch-line-counter")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        // 1. Empty file -> 0 lines, non-binary.
+        let emptyFile = root.appendingPathComponent("empty.txt")
+        try Data().write(to: emptyFile)
+        let emptyResult = UntrackedFileLineCounter.countLines(at: emptyFile)
+        #expect(emptyResult.lines == 0)
+        #expect(!emptyResult.isBinary)
+
+        // 2. LF-terminated multi-line text -> exact line count.
+        let lfFile = root.appendingPathComponent("lf.txt")
+        try "alpha\nbeta\ngamma\n".write(to: lfFile, atomically: true, encoding: .utf8)
+        let lfResult = UntrackedFileLineCounter.countLines(at: lfFile)
+        #expect(lfResult.lines == 3)
+        #expect(!lfResult.isBinary)
+
+        // 3. Non-LF trailing line -> counts final partial line.
+        let noTrailingLF = root.appendingPathComponent("no-lf.txt")
+        try "alpha\nbeta".write(to: noTrailingLF, atomically: true, encoding: .utf8)
+        let noTrailingResult = UntrackedFileLineCounter.countLines(at: noTrailingLF)
+        #expect(noTrailingResult.lines == 2)
+        #expect(!noTrailingResult.isBinary)
+
+        // Single line without trailing newline.
+        let singleLine = root.appendingPathComponent("single.txt")
+        try "only-one".write(to: singleLine, atomically: true, encoding: .utf8)
+        let singleResult = UntrackedFileLineCounter.countLines(at: singleLine)
+        #expect(singleResult.lines == 1)
+        #expect(!singleResult.isBinary)
+
+        // 4. Small binary file with NUL byte -> 0 lines, binary.
+        let smallBinary = root.appendingPathComponent("small.bin")
+        try Data([0x41, 0x42, 0x00, 0x43, 0x0A]).write(to: smallBinary)
+        let smallBinaryResult = UntrackedFileLineCounter.countLines(at: smallBinary)
+        #expect(smallBinaryResult.lines == 0)
+        #expect(smallBinaryResult.isBinary)
+
+        // 5. >512 KB text file -> capped to 0 lines, non-binary.
+        let largeText = root.appendingPathComponent("large.txt")
+        let largeTextData = Data(repeating: UInt8(ascii: "a"), count: UntrackedFileLineCounter.maxTextFileBytes + 64)
+        try largeTextData.write(to: largeText)
+        let largeTextResult = UntrackedFileLineCounter.countLines(at: largeText)
+        #expect(largeTextResult.lines == 0)
+        #expect(!largeTextResult.isBinary)
+
+        // 6. >512 KB binary file with NUL byte in prefix -> 0 lines, binary.
+        let largeBinary = root.appendingPathComponent("large.bin")
+        var largeBinaryData = Data(
+            repeating: UInt8(ascii: "b"),
+            count: UntrackedFileLineCounter.maxTextFileBytes + 64
+        )
+        largeBinaryData[128] = 0x00
+        try largeBinaryData.write(to: largeBinary)
+        let largeBinaryResult = UntrackedFileLineCounter.countLines(at: largeBinary)
+        #expect(largeBinaryResult.lines == 0)
+        #expect(largeBinaryResult.isBinary)
+
+        // 7. Directory and missing-file safety -> 0 lines, non-binary.
+        let subDir = root.appendingPathComponent("subdir", isDirectory: true)
+        try FileManager.default.createDirectory(at: subDir, withIntermediateDirectories: true)
+        let dirResult = UntrackedFileLineCounter.countLines(at: subDir)
+        #expect(dirResult.lines == 0)
+        #expect(!dirResult.isBinary)
+
+        let missingFile = root.appendingPathComponent("does-not-exist.txt")
+        let missingResult = UntrackedFileLineCounter.countLines(at: missingFile)
+        #expect(missingResult.lines == 0)
+        #expect(!missingResult.isBinary)
+    }
 }

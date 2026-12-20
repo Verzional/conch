@@ -988,12 +988,14 @@ actor WorkspaceWatcher {
     /// Computes a complete `WorkspaceGitSnapshot` off `@MainActor` for `rootURL`.
     /// Transient subprocess failures are reported as `.nonGit` here; use `probeGitSnapshot` to
     /// distinguish a genuine non-Git folder from a failed / timed-out probe.
+    @concurrent
     static func computeGitSnapshot(for rootURL: URL) async -> WorkspaceGitSnapshot {
         await probeGitSnapshot(for: rootURL) ?? .nonGit
     }
 
     /// Returns `nil` when the probe failed transiently (spawn failure such as `EMFILE`, or a
     /// timeout) so callers never mistake a Git repository for a non-Git folder.
+    @concurrent
     static func probeGitSnapshot(for rootURL: URL) async -> WorkspaceGitSnapshot? {
         let workTreeCheck = await GitSubprocessRunner.run(
             arguments: ["rev-parse", "--is-inside-work-tree"],
