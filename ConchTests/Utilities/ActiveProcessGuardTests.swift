@@ -10,13 +10,9 @@ struct ActiveProcessGuardTests {
         try TestFixtures.makeTempDirectory(prefix: "conch-guard-tests")
     }
 
-    private func makeIsolatedDefaults() -> UserDefaults {
-        TestFixtures.makeIsolatedUserDefaults(prefix: "com.conch.tests.guard").defaults
-    }
-
-    private func makeCoordinator(root: URL) -> AppWindowCoordinator {
+    private func makeCoordinator(root: URL, defaults: UserDefaults) -> AppWindowCoordinator {
         AppWindowCoordinator(
-            userDefaults: makeIsolatedDefaults(),
+            userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
             detectFirstRun: { .none },
             dockedModeFileURL: nil,
@@ -87,11 +83,15 @@ struct ActiveProcessGuardTests {
     @Test func coordinatorCountsActiveProcessesAcrossSingleSplitAndMultiWindowSessions() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "com.conch.tests.guard"
+        )
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let wsURL = root.appendingPathComponent("repo", isDirectory: true)
         try FileManager.default.createDirectory(at: wsURL, withIntermediateDirectories: true)
 
-        let coordinator = makeCoordinator(root: root)
+        let coordinator = makeCoordinator(root: root, defaults: defaults)
         let primary = coordinator.makeWindowState(windowID: UUID())
         let secondary = coordinator.makeWindowState(windowID: UUID())
 
@@ -130,11 +130,15 @@ struct ActiveProcessGuardTests {
     @Test func guardedCloseHelpersSkipPromptWhenIdleAndDeferUntilConfirmedWhenBusy() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "com.conch.tests.guard"
+        )
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let wsURL = root.appendingPathComponent("proj", isDirectory: true)
         try FileManager.default.createDirectory(at: wsURL, withIntermediateDirectories: true)
 
-        let coordinator = makeCoordinator(root: root)
+        let coordinator = makeCoordinator(root: root, defaults: defaults)
         let appState = coordinator.makeWindowState(windowID: UUID())
         let workspace = appState.addWorkspace(url: wsURL)
         let tab2 = appState.addTab(to: workspace, name: "Server")
@@ -174,11 +178,15 @@ struct ActiveProcessGuardTests {
     @Test func busyWorkspaceRemovePromptsCancelsSafelyAndRemovesOnlyOnConfirm() throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "com.conch.tests.guard"
+        )
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let wsURL = root.appendingPathComponent("busy-repo", isDirectory: true)
         try FileManager.default.createDirectory(at: wsURL, withIntermediateDirectories: true)
 
-        let coordinator = makeCoordinator(root: root)
+        let coordinator = makeCoordinator(root: root, defaults: defaults)
         let appState = coordinator.makeWindowState(windowID: UUID())
         let workspace = appState.addWorkspace(url: wsURL)
         let tab1 = try #require(workspace.tabs.first)

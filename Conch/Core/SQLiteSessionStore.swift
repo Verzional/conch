@@ -29,7 +29,7 @@ actor SQLiteSessionStore {
     static let maxPendingCommands = 200
 
     let databaseURL: URL
-    nonisolated(unsafe) var db: OpaquePointer?
+    private nonisolated(unsafe) var db: OpaquePointer?
     let pendingCommandsLock = OSAllocatedUnfairLock<[PendingCommand]>(initialState: [])
 
     nonisolated var pendingCommandCount: Int {
@@ -44,6 +44,13 @@ actor SQLiteSessionStore {
         if let db {
             sqlite3_close_v2(db)
         }
+    }
+
+    func ensureOpen() -> OpaquePointer? {
+        if let db { return db }
+        let opened = Self.openDatabase(at: databaseURL)
+        self.db = opened
+        return opened
     }
 
     // MARK: Session Snapshots

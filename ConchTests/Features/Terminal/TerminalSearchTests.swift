@@ -79,9 +79,13 @@ struct TerminalSearchTests {
     // MARK: - AppState Search Overlay Coordination
 
     @MainActor
-    private func makeIsolatedAppState() throws -> (AppState, URL) {
+    private func makeIsolatedAppState() throws -> (
+        appState: AppState, root: URL, defaults: UserDefaults, suiteName: String
+    ) {
         let root = try TestFixtures.makeTempDirectory(prefix: "conch-search-tests")
-        let (defaults, _) = TestFixtures.makeIsolatedUserDefaults(prefix: "com.conch.tests.search")
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "com.conch.tests.search"
+        )
 
         let appState = AppState(
             userDefaults: defaults,
@@ -92,13 +96,16 @@ struct TerminalSearchTests {
             loadPersistedWorkspaces: false,
             startWatchingWorkspaces: false
         )
-        return (appState, root)
+        return (appState, root, defaults, suiteName)
     }
 
     @MainActor
     @Test func searchOverlayIsMutuallyExclusiveWithOtherOverlays() throws {
-        let (appState, root) = try makeIsolatedAppState()
-        defer { try? FileManager.default.removeItem(at: root) }
+        let (appState, root, defaults, suiteName) = try makeIsolatedAppState()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            defaults.removePersistentDomain(forName: suiteName)
+        }
 
         let wsDir = root.appendingPathComponent("repo", isDirectory: true)
         try FileManager.default.createDirectory(at: wsDir, withIntermediateDirectories: true)
@@ -128,8 +135,11 @@ struct TerminalSearchTests {
 
     @MainActor
     @Test func searchNavigationCommandsOnlyFireWhileOpen() throws {
-        let (appState, root) = try makeIsolatedAppState()
-        defer { try? FileManager.default.removeItem(at: root) }
+        let (appState, root, defaults, suiteName) = try makeIsolatedAppState()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            defaults.removePersistentDomain(forName: suiteName)
+        }
 
         let wsDir = root.appendingPathComponent("repo", isDirectory: true)
         try FileManager.default.createDirectory(at: wsDir, withIntermediateDirectories: true)
@@ -164,8 +174,11 @@ struct TerminalSearchTests {
 
     @MainActor
     @Test func searchDismissesOnWorkspaceAndTabSwitch() throws {
-        let (appState, root) = try makeIsolatedAppState()
-        defer { try? FileManager.default.removeItem(at: root) }
+        let (appState, root, defaults, suiteName) = try makeIsolatedAppState()
+        defer {
+            try? FileManager.default.removeItem(at: root)
+            defaults.removePersistentDomain(forName: suiteName)
+        }
 
         let ws1Dir = root.appendingPathComponent("repo-a", isDirectory: true)
         let ws2Dir = root.appendingPathComponent("repo-b", isDirectory: true)

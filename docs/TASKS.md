@@ -76,7 +76,7 @@ Goal: Complete the daily-driver multi-tab workspace shell with content-hugging s
 
 Goal: Unlock fast navigation from terminal output to browser/editor and one-keystroke command output copying via Ghostty's bundled shell integration.
 
-- [x] **P2-01 — Link & File Path Resolver (`Conch/Features/Terminal/LinkResolver.swift`)**
+- [x] **P2-01 — Link & File Path Resolver (`Conch/Features/Terminal/Shell/LinkResolver.swift`)**
   - Hook `TerminalViewState.onOpenURL` for native OSC 8 links.
   - Route `http(s)://...` to `NSWorkspace.shared.open`.
   - Resolve relative/absolute `path/to/file:line:col` against the tab's live working directory (OSC 7) and open in `config.externalEditor` (with safe Finder-reveal fallback for apps, packages, and executables).
@@ -97,7 +97,7 @@ Goal: Unlock fast navigation from terminal output to browser/editor and one-keys
 
 Goal: Layer on a dedicated native bottom input bar docked beneath `TerminalSurfaceView` and an upward-anchored autocomplete popover that auto-suppresses on interactive TUIs and `Agent` / `Server` tabs.
 
-- [x] **P3-01 — Native Bottom Input Bar (`Conch/Features/Terminal/TerminalInputBar.swift`, `Conch/Resources/ShellIntegration/`)**
+- [x] **P3-01 — Native Bottom Input Bar (`Conch/Features/Terminal/Input/TerminalInputBar.swift`, `Conch/Resources/ShellIntegration/`)**
   - Dock a native AppKit-backed input bar beneath `TerminalSurfaceView` separated by a 1pt `ConchTheme.hairline`, showing the active folder/cwd + `›` chevron and monospaced command input in `ConchTheme` calm monochrome styling.
   - Submit commands to the live PTY via `GhosttyTerminal` 2.2's `paste(text:)` + `sendKey(_:)`, backed by bundled zero-config zsh integration (`ZDOTDIR` staging, bottom-up anchor, per-tab boot veil, and `<zsh> -l` launch).
 

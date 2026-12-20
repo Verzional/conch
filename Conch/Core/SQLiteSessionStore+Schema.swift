@@ -8,13 +8,6 @@ extension SQLiteSessionStore {
 
     // MARK: - Connection & WAL Setup
 
-    func ensureOpen() -> OpaquePointer? {
-        if let db { return db }
-        let opened = Self.openDatabase(at: databaseURL)
-        self.db = opened
-        return opened
-    }
-
     nonisolated static func openDatabase(
         at url: URL,
         busyTimeoutMilliseconds: Int = 5000
