@@ -47,7 +47,11 @@ if [ -n "$SIGN_ID" ]; then
         codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$APP_STAGE/Contents/Frameworks/Sparkle.framework"
     fi
     echo "   Signing Conch.app..."
-    codesign -s "$SIGN_ID" --force --options runtime --preserve-metadata=entitlements "${TIMESTAMP_ARGS[@]}" "$APP_STAGE"
+    codesign -s "$SIGN_ID" --force --options runtime "${TIMESTAMP_ARGS[@]}" "$APP_STAGE"
+    if codesign -d --entitlements - "$APP_STAGE" 2>/dev/null | grep -q "get-task-allow"; then
+        echo "Error: Conch.app still contains com.apple.security.get-task-allow." >&2
+        exit 1
+    fi
     echo "   Verifying Conch.app signature..."
     codesign --verify --deep --strict --verbose=2 "$APP_STAGE"
 else
@@ -78,10 +82,19 @@ fi
 # Optional Notarization step if NOTARY_PROFILE is configured
 if [ -n "${NOTARY_PROFILE:-}" ]; then
     echo "🚀 Submitting to Apple Notary Service ($NOTARY_PROFILE)..."
-    xcrun notarytool submit Conch.dmg --keychain-profile "$NOTARY_PROFILE" --wait
+    NOTARY_LOG=".release-build/notary.log"
+    xcrun notarytool submit Conch.dmg --keychain-profile "$NOTARY_PROFILE" --wait | tee "$NOTARY_LOG"
+    NOTARY_STATUS=$(awk '/^[[:space:]]*status:/ {s=$2} END {print s}' "$NOTARY_LOG")
+    NOTARY_ID=$(awk '/^[[:space:]]*id:/ {print $2; exit}' "$NOTARY_LOG")
+    if [ "$NOTARY_STATUS" != "Accepted" ]; then
+        echo "Error: Notarization failed (status: ${NOTARY_STATUS:-unknown})." >&2
+        if [ -n "${NOTARY_ID:-}" ]; then
+            xcrun notarytool log "$NOTARY_ID" --keychain-profile "$NOTARY_PROFILE" >&2 || true
+        fi
+        exit 1
+    fi
     echo "📎 Stapling notarization ticket..."
     xcrun stapler staple Conch.dmg
-    echo "🔍 Validating notarization ticket & Gatekeeper assessment..."
     xcrun stapler validate Conch.dmg
     spctl --assess --type open --context context:primary-signature -vv Conch.dmg
 fi
