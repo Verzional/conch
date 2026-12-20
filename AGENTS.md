@@ -15,7 +15,7 @@ Conch/
 ├── SECURITY.md            # Vulnerability reporting & security model
 ├── CHANGELOG.md
 ├── assets/                # README preview screenshots
-├── .github/               # Issue forms & PR template
+├── .github/               # Issue forms, PR template & CI workflow
 ├── docs/                  # PRD, ARCHITECTURE, TASKS, DECISIONS (outside Xcode target)
 ├── scripts/               # verify.sh, install-hooks.sh, changelog.sh, package.sh, release.sh, repomix.sh
 ├── repomix.config.json    # Repomix context bundle config

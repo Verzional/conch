@@ -23,6 +23,6 @@ body:
     id: design_alignment
     attributes:
       label: Alignment with Calm Monochrome / Minimal Chrome
-      description: How does this fit Conch's Calm Monochrome, zero-chrome-bloat design philosophy (see DESIGN.md)?
+      description: How does this fit Conch's Calm Monochrome, zero-chrome-bloat design philosophy (see [DESIGN.md](https://github.com/Verzional/conch/blob/main/DESIGN.md))?
     validations:
-      required: true
+      required: false

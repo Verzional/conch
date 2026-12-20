@@ -51,6 +51,7 @@ body:
       description: |
         In Conch, choose **Help → Copy Diagnostics** and paste the output below.
         Diagnostics are privacy-safe: they contain **zero** file paths, workspace names, command history, environment variables, or secrets.
+        If Conch fails to launch, include your macOS version, chip (Apple Silicon / Intel), and crash summary instead.
       render: text
     validations:
-      required: true
+      required: false
