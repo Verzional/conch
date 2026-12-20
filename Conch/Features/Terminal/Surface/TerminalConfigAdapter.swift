@@ -120,8 +120,7 @@ enum TerminalConfigAdapter {
         }
     }
 
-    private static func paletteConfiguration(for preset: ConchThemePreset) -> TerminalConfiguration
-    {
+    private static func paletteConfiguration(for preset: ConchThemePreset) -> TerminalConfiguration {
         let spec = spec(for: preset)
         return TerminalConfiguration { builder in
             builder.withBackground(spec.background)

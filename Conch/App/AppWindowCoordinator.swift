@@ -357,19 +357,17 @@ final class AppWindowCoordinator {
         allWindowSessions.reduce(0) { $0 + $1.appState.activeProcessCount }
     }
 
-    func hasAnyActiveProcess() -> Bool {
-        activeProcessCount() > 0
-    }
-
     func requestCloseFocusedPane(in appState: AppState) {
         guard let workspace = appState.activeWorkspace, let tab = workspace.activeTab else { return }
         if tab.isSplit {
             if tab.focusedPane.hasActiveProcess {
                 let targetWindow = window(for: appState)
                 guard targetWindow?.attachedSheet == nil else { return }
-                confirmCloseHandler(.pane(tabName: tab.name), targetWindow, {
-                    appState.closeFocusedPane()
-                }, nil)
+                confirmCloseHandler(
+                    .pane(tabName: tab.name), targetWindow,
+                    {
+                        appState.closeFocusedPane()
+                    }, nil)
             } else {
                 appState.closeFocusedPane()
             }

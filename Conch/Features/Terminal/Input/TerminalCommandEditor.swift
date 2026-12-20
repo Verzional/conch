@@ -774,10 +774,11 @@ private final class CommandInputTextView: NSTextView {
         if layoutManager.extraLineFragmentRect.height > 0 {
             lastLineMinY = layoutManager.extraLineFragmentRect.minY
         } else {
-            lastLineMinY = layoutManager.lineFragmentRect(
-                forGlyphAt: totalGlyphs - 1,
-                effectiveRange: nil
-            ).minY
+            lastLineMinY =
+                layoutManager.lineFragmentRect(
+                    forGlyphAt: totalGlyphs - 1,
+                    effectiveRange: nil
+                ).minY
         }
 
         let glyphIndex = layoutManager.glyphIndexForCharacter(at: caret)

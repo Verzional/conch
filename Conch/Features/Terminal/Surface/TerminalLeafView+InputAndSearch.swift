@@ -260,8 +260,9 @@ extension TerminalLeafView {
     }
 
     func syncFocus() {
-        guard isFocused && !isOverlayActive && !inputBridge.isOverlayActive
-            && !historySearchState.isOpen
+        guard
+            isFocused && !isOverlayActive && !inputBridge.isOverlayActive
+                && !historySearchState.isOpen
         else {
             if isFocused {
                 inputBridge.isFocused = false

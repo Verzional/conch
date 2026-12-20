@@ -283,11 +283,13 @@ extension CompletionEngine {
             {
                 baseDataDir = URL(fileURLWithPath: rawXDG, isDirectory: true)
             } else {
-                baseDataDir = homeDirectoryURL
+                baseDataDir =
+                    homeDirectoryURL
                     .appendingPathComponent(".local", isDirectory: true)
                     .appendingPathComponent("share", isDirectory: true)
             }
-            return baseDataDir
+            return
+                baseDataDir
                 .appendingPathComponent("fish", isDirectory: true)
                 .appendingPathComponent("fish_history", isDirectory: false)
         case .unsupported:
@@ -389,7 +391,8 @@ extension CompletionEngine {
             return []
         }
 
-        let parsed = scriptsDict
+        let parsed =
+            scriptsDict
             .map { (name: $0.key, command: $0.value) }
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
 

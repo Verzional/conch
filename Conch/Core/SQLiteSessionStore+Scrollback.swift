@@ -1,6 +1,6 @@
 import Foundation
-import os
 import SQLite3
+import os
 
 extension SQLiteSessionStore {
 
@@ -33,24 +33,6 @@ extension SQLiteSessionStore {
         updatedAt: TimeInterval = Date().timeIntervalSince1970
     ) -> Bool {
         savePaneScrollback(content, paneID: tabID, tabID: tabID, updatedAt: updatedAt)
-    }
-
-    /// Synchronous batch scrollback flush used once during `applicationWillTerminate`
-    /// so every live pane's latest output is committed before the process exits.
-    nonisolated static func saveScrollbacksSync(
-        _ scrollbacks: [UUID: String?],
-        to databaseURL: URL,
-        updatedAt: TimeInterval = Date().timeIntervalSince1970
-    ) {
-        guard !scrollbacks.isEmpty else { return }
-        guard let handle = openDatabase(at: databaseURL) else { return }
-        defer { sqlite3_close_v2(handle) }
-        let mapped = Dictionary(
-            uniqueKeysWithValues: scrollbacks.map { tabID, content in
-                (tabID, (tabID: tabID, content: content))
-            }
-        )
-        writeScrollbacks(mapped, updatedAt: updatedAt, on: handle)
     }
 
     // MARK: - Atomic Quit Flush (Session + Scrollbacks)

@@ -451,7 +451,8 @@ nonisolated enum TerminalInputBarPolicy {
     }
 
     private static func resolvedExecutableName(_ rawCommand: String) -> String? {
-        let tokens = rawCommand
+        let tokens =
+            rawCommand
             .trimmingCharacters(in: .whitespacesAndNewlines)
             .split(whereSeparator: \.isWhitespace)
             .map(String.init)

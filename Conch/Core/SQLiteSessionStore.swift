@@ -1,6 +1,6 @@
 import Foundation
-import os
 import SQLite3
+import os
 
 // MARK: - SQLite Session Store
 
@@ -11,8 +11,9 @@ actor SQLiteSessionStore {
         let appSupport =
             FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support", isDirectory: true)
-        return appSupport
+            .appendingPathComponent("Library/Application Support", isDirectory: true)
+        return
+            appSupport
             .appendingPathComponent("Conch", isDirectory: true)
             .appendingPathComponent("conch.sqlite", isDirectory: false)
     }

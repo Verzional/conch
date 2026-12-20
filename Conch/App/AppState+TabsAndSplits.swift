@@ -126,10 +126,6 @@ extension AppState {
         }
     }
 
-    func updateTabWorkingDirectory(_ directory: URL, for tab: TerminalTab, in workspace: Workspace) {
-        updatePaneWorkingDirectory(directory, for: tab.focusedPane, in: workspace)
-    }
-
     func updatePaneWorkingDirectory(
         _ directory: URL,
         for pane: TerminalPane,

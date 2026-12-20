@@ -1,5 +1,4 @@
 import Foundation
-import GhosttyTerminal
 import Observation
 
 /// Named terminal tab inside a workspace owning a binary split-pane tree and focused pane ID.
@@ -53,63 +52,6 @@ final class TerminalTab: Identifiable {
 
     var activeProcessCount: Int {
         allPanes.filter(\.hasActiveProcess).count
-    }
-
-    // MARK: - Single-pane compatibility forwarders to `focusedPane`
-
-    var initialCommand: String? {
-        get { focusedPane.initialCommand }
-        set { focusedPane.initialCommand = newValue }
-    }
-
-    var terminalState: TerminalViewState {
-        focusedPane.terminalState
-    }
-
-    var hasConfiguredSurface: Bool {
-        get { focusedPane.hasConfiguredSurface }
-        set { focusedPane.hasConfiguredSurface = newValue }
-    }
-
-    var hasCompletedInitialBoot: Bool {
-        get { focusedPane.hasCompletedInitialBoot }
-        set { focusedPane.hasCompletedInitialBoot = newValue }
-    }
-
-    var lastWorkingDirectory: URL? {
-        get { focusedPane.lastWorkingDirectory }
-        set { focusedPane.lastWorkingDirectory = newValue }
-    }
-
-    var restoredScrollback: String? {
-        get { focusedPane.restoredScrollback }
-        set { focusedPane.restoredScrollback = newValue }
-    }
-
-    var hasUserCommandActivity: Bool {
-        get { focusedPane.hasUserCommandActivity }
-        set { focusedPane.hasUserCommandActivity = newValue }
-    }
-
-    var captureScrollbackForPersistence: (() -> ScrollbackCaptureResult)? {
-        get { focusedPane.captureScrollbackForPersistence }
-        set { focusedPane.captureScrollbackForPersistence = newValue }
-    }
-
-    var scrollbackGeneration: Int {
-        focusedPane.scrollbackGeneration
-    }
-
-    var needsScrollbackPersistence: Bool {
-        focusedPane.needsScrollbackPersistence
-    }
-
-    func markScrollbackDirty() {
-        focusedPane.markScrollbackDirty()
-    }
-
-    func markScrollbackPersisted(generation: Int) {
-        focusedPane.markScrollbackPersisted(generation: generation)
     }
 
     init(

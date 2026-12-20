@@ -334,14 +334,15 @@ actor CompletionEngine {
                 let workspaceLift = stats.isCurrentWorkspace ? 180 : 0
                 let frequencyBonus = min(40, stats.totalFrequency * 5)
                 let score = recencyScore + workspaceLift + frequencyBonus
-                ranked.append((
-                    HistorySearchResult(
-                        command: command,
-                        isCurrentWorkspace: stats.isCurrentWorkspace,
-                        score: score
-                    ),
-                    stats.recencyOrder
-                ))
+                ranked.append(
+                    (
+                        HistorySearchResult(
+                            command: command,
+                            isCurrentWorkspace: stats.isCurrentWorkspace,
+                            score: score
+                        ),
+                        stats.recencyOrder
+                    ))
             }
         } else {
             for (command, stats) in merged {
@@ -360,14 +361,15 @@ actor CompletionEngine {
                     ? (120 + min(60, stats.workspaceFrequency * 15))
                     : 0
                 let score = fuzzyScore + recencyBonus + frequencyBonus + workspaceBonus
-                ranked.append((
-                    HistorySearchResult(
-                        command: command,
-                        isCurrentWorkspace: stats.isCurrentWorkspace,
-                        score: score
-                    ),
-                    stats.recencyOrder
-                ))
+                ranked.append(
+                    (
+                        HistorySearchResult(
+                            command: command,
+                            isCurrentWorkspace: stats.isCurrentWorkspace,
+                            score: score
+                        ),
+                        stats.recencyOrder
+                    ))
             }
         }
 

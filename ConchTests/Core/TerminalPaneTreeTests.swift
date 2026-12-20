@@ -63,7 +63,8 @@ struct TerminalPaneTreeTests {
         #expect(leafOnly.removing(paneID: paneA.id) == nil)
         #expect(leafOnly.removing(paneID: UUID())?.allPanes.map(\.id) == [paneA.id])
 
-        let tree = leafOnly
+        let tree =
+            leafOnly
             .splitting(paneID: paneA.id, axis: .horizontal, newPane: paneB)
             .splitting(paneID: paneB.id, axis: .vertical, newPane: paneC)
 

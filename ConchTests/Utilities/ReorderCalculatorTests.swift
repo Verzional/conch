@@ -41,9 +41,11 @@ struct ReorderCalculatorTests {
         )
         #expect(afterSwap.targetIndex == 1)
         #expect(afterSwap.visualOffset == -49)
-        let visualBefore = ReorderCalculator.slotOrigin(at: 0, sizes: sizes, spacing: spacing)
+        let visualBefore =
+            ReorderCalculator.slotOrigin(at: 0, sizes: sizes, spacing: spacing)
             + atSwap.visualOffset
-        let visualAfter = ReorderCalculator.slotOrigin(at: 1, sizes: sizes, spacing: spacing)
+        let visualAfter =
+            ReorderCalculator.slotOrigin(at: 1, sizes: sizes, spacing: spacing)
             + afterSwap.visualOffset
         #expect(abs(visualBefore - visualAfter) < 0.001)
     }
@@ -150,7 +152,7 @@ struct ReorderCalculatorTests {
     @Test func tabReorderLayoutComputesUniformOffsetsClampingAndExactResidual() {
         let tabWidth: CGFloat = 100
         let spacing: CGFloat = 4
-        let stride = tabWidth + spacing // 104
+        let stride = tabWidth + spacing  // 104
 
         // 1. Left-to-right drag of tab 0 past midpoint of tab 1 (`rawDeltaX = 70` -> `70 / 104 = 0.67` -> targetIndex 1).
         let stepRight = TabReorderLayout.compute(

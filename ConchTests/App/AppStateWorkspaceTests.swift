@@ -73,15 +73,15 @@ struct AppStateWorkspaceTests {
         let project = root.appendingPathComponent("repo", isDirectory: true)
         try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
         try """
-            [[presets.default.tabs]]
-            name = "Agent"
-            kind = "agent"
-            cmd = "claude"
+        [[presets.default.tabs]]
+        name = "Agent"
+        kind = "agent"
+        cmd = "claude"
 
-            [[presets.default.tabs]]
-            name = "Shell"
-            kind = "shell"
-            """.write(to: root.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
+        [[presets.default.tabs]]
+        name = "Shell"
+        kind = "shell"
+        """.write(to: root.appendingPathComponent("config.toml"), atomically: true, encoding: .utf8)
 
         let (state, defaults, suite) = makeAppState(root: root)
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -96,14 +96,14 @@ struct AppStateWorkspaceTests {
 
         // 2. Active Agent tab with a running initial command is preserved; preset is appended.
         let agent = try #require(workspace.activeTab)
-        #expect(agent.initialCommand == "claude")
+        #expect(agent.focusedPane.initialCommand == "claude")
         state.spawnPresetFromMenu(named: nil)
         #expect(workspace.tabs.map(\.name) == ["Agent", "Shell", "Agent", "Shell"])
         #expect(workspace.tabs.first?.id == agent.id)
 
         // 3. Shell with user command activity is preserved; preset is appended.
         let busyShell = state.addTab(to: workspace, name: "Shell", kind: .shell)
-        busyShell.hasUserCommandActivity = true
+        busyShell.focusedPane.hasUserCommandActivity = true
         workspace.activeTabID = busyShell.id
         let countBefore = workspace.tabs.count
         state.spawnPresetFromMenu(named: "default")
@@ -220,7 +220,7 @@ struct AppStateWorkspaceTests {
         let workspace = state.addWorkspace(url: project)
         #expect(workspace.tabs.count == 1)
         #expect(workspace.tabs[0].kind == .shell)
-        #expect(workspace.tabs[0].initialCommand == nil)
+        #expect(workspace.tabs[0].focusedPane.initialCommand == nil)
         #expect(state.activeWorkspaceID == workspace.id)
 
         // Built-in default preset via `conch spawn`
@@ -231,13 +231,13 @@ struct AppStateWorkspaceTests {
         let defaultSpawned = state.spawnPreset(named: nil, in: workspace)
         #expect(defaultSpawned.map(\.name) == ["Shell"])
         #expect(defaultSpawned.map(\.kind) == [.shell])
-        #expect(defaultSpawned.map(\.initialCommand) == [nil])
+        #expect(defaultSpawned.map(\.focusedPane.initialCommand) == [nil])
         #expect(workspace.activeTab?.id == defaultSpawned.first?.id)
 
         // Named global preset `web`
         let webSpawned = state.spawnPreset(named: "web", in: workspace)
         #expect(webSpawned.map(\.name) == ["API", "Frontend"])
-        #expect(webSpawned.map(\.initialCommand) == ["go run .", "pnpm dev"])
+        #expect(webSpawned.map(\.focusedPane.initialCommand) == ["go run .", "pnpm dev"])
         #expect(workspace.activeTab?.id == webSpawned.first?.id)
     }
 
@@ -277,7 +277,7 @@ struct AppStateWorkspaceTests {
 
         let spawned = state.spawnPreset(named: nil, in: workspace)
         #expect(spawned.map(\.name) == ["Agent", "Server", "Shell"])
-        #expect(spawned.map(\.initialCommand) == ["agcyolo", "pnpm dev", nil])
+        #expect(spawned.map(\.focusedPane.initialCommand) == ["agcyolo", "pnpm dev", nil])
         #expect(state.config.resolvedPreset(named: nil)?.first?.cmd == "agcyolo")
     }
 
@@ -291,7 +291,7 @@ struct AppStateWorkspaceTests {
         let workspace = state.addWorkspace(url: root)
         #expect(workspace.tabs.count == 1)
         #expect(workspace.tabs[0].kind == .shell)
-        #expect(workspace.tabs[0].initialCommand == nil)
+        #expect(workspace.tabs[0].focusedPane.initialCommand == nil)
     }
 
     @Test func tabCommandsActOnActiveWorkspace() throws {
@@ -646,10 +646,10 @@ struct AppStateWorkspaceTests {
             in: workspace,
             replacingTabID: workspace.tabs[0].id
         )
-        #expect(spawned.map(\.initialCommand) == ["agcyolo", "pnpm dev", nil])
+        #expect(spawned.map(\.focusedPane.initialCommand) == ["agcyolo", "pnpm dev", nil])
 
-        state.updateTabWorkingDirectory(agentSubdir, for: spawned[0], in: workspace)
-        state.updateTabWorkingDirectory(serverSubdir, for: spawned[1], in: workspace)
+        state.updatePaneWorkingDirectory(agentSubdir, for: spawned[0].focusedPane, in: workspace)
+        state.updatePaneWorkingDirectory(serverSubdir, for: spawned[1].focusedPane, in: workspace)
 
         // Session snapshots always strip one-shot `initialCommand` before persisting.
         let snapshot = state.makeSessionSnapshot()
@@ -703,22 +703,24 @@ struct AppStateWorkspaceTests {
         let restoredWorkspace = try #require(reloaded.workspaces.first)
         #expect(restoredWorkspace.tabs.map(\.name) == ["Agent", "Server"])
         #expect(restoredWorkspace.tabs.map(\.kind) == [.agent, .server])
-        #expect(restoredWorkspace.tabs.map(\.initialCommand) == [nil, nil])
+        #expect(restoredWorkspace.tabs.map(\.focusedPane.initialCommand) == [nil, nil])
         #expect(restoredWorkspace.tabs[0].iconSymbol == "wand.and.stars")
         #expect(
-            restoredWorkspace.tabs[0].lastWorkingDirectory?.standardizedFileURL
+            restoredWorkspace.tabs[0].focusedPane.lastWorkingDirectory?.standardizedFileURL
                 == agentSubdir.standardizedFileURL
         )
         #expect(
-            restoredWorkspace.tabs[1].lastWorkingDirectory?.standardizedFileURL
+            restoredWorkspace.tabs[1].focusedPane.lastWorkingDirectory?.standardizedFileURL
                 == serverSubdir.standardizedFileURL
         )
         #expect(
-            restoredWorkspace.tabs[0].terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
+            restoredWorkspace.tabs[0].focusedPane.terminalState.configuration.envVars[
+                "CONCH_INITIAL_COMMAND"]
                 == ""
         )
         #expect(
-            restoredWorkspace.tabs[1].terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
+            restoredWorkspace.tabs[1].focusedPane.terminalState.configuration.envVars[
+                "CONCH_INITIAL_COMMAND"]
                 == ""
         )
     }

@@ -64,8 +64,11 @@ struct TerminalScrollbackCodecTests {
             )
         )
         #expect(try String(contentsOf: staged, encoding: .utf8) == content)
-        let dirMode = (try FileManager.default.attributesOfItem(atPath: root.path)[.posixPermissions] as? NSNumber)?.intValue
-        let fileMode = (try FileManager.default.attributesOfItem(atPath: staged.path)[.posixPermissions] as? NSNumber)?.intValue
+        let dirMode =
+            (try FileManager.default.attributesOfItem(atPath: root.path)[.posixPermissions] as? NSNumber)?.intValue
+        let fileMode =
+            (try FileManager.default.attributesOfItem(atPath: staged.path)[.posixPermissions] as? NSNumber)?
+            .intValue
         #expect(dirMode == 0o700)
         #expect(fileMode == 0o600)
 

@@ -20,12 +20,14 @@ enum ConchShellIntegration {
         StagedFile(resourceName: "conch-zshenv", resourceExtension: "zsh", stagedRelativePath: ".zshenv"),
         StagedFile(resourceName: "conch-zprofile", resourceExtension: "zsh", stagedRelativePath: ".zprofile"),
         StagedFile(resourceName: "conch-zshrc", resourceExtension: "zsh", stagedRelativePath: ".zshrc"),
-        StagedFile(resourceName: "conch-integration", resourceExtension: "zsh", stagedRelativePath: "conch-integration"),
+        StagedFile(
+            resourceName: "conch-integration", resourceExtension: "zsh", stagedRelativePath: "conch-integration"),
     ]
 
     private nonisolated static let bashStagedFiles: [StagedFile] = [
         StagedFile(resourceName: "conch-bashrc", resourceExtension: "bash", stagedRelativePath: ".bashrc"),
-        StagedFile(resourceName: "conch-integration", resourceExtension: "bash", stagedRelativePath: "conch-integration"),
+        StagedFile(
+            resourceName: "conch-integration", resourceExtension: "bash", stagedRelativePath: "conch-integration"),
     ]
 
     private nonisolated static let fishStagedFiles: [StagedFile] = [
@@ -227,7 +229,7 @@ enum ConchShellIntegration {
         let cachesRoot =
             fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Caches", isDirectory: true)
+            .appendingPathComponent("Library/Caches", isDirectory: true)
         return cachesRoot.appendingPathComponent("com.Verzional.Conch", isDirectory: true)
     }
 
@@ -611,7 +613,8 @@ enum ConchShellIntegration {
             if isMainBundle,
                 let cached = cachedStagedFishDirectory,
                 FileManager.default.fileExists(
-                    atPath: cached
+                    atPath:
+                        cached
                         .appendingPathComponent("fish/vendor_conf.d/conch-integration.fish").path
                 )
             {

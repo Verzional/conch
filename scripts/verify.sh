@@ -47,6 +47,11 @@ run_xcodebuild() {
 
 COMMON=(-project Conch.xcodeproj -scheme Conch -destination 'platform=macOS' -derivedDataPath "$PROJECT_DIR/DerivedData/verify")
 
+if command -v swift >/dev/null 2>&1 && swift format --version >/dev/null 2>&1; then
+  echo "▶ swift format lint --strict -r Conch ConchTests ConchUITests"
+  swift format lint --strict -r Conch ConchTests ConchUITests
+fi
+
 if [ "$FULL_MODE" -eq 1 ]; then
   run_xcodebuild "${COMMON[@]}" -configuration Release build "${SIGNING_FLAGS[@]}"
   run_xcodebuild "${COMMON[@]}" test "${SIGNING_FLAGS[@]}"

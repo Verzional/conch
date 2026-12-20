@@ -33,7 +33,8 @@ nonisolated struct HistorySearchState: Equatable, Sendable {
     }
 
     mutating func updateQuery(_ rawQuery: String) {
-        let sanitized = rawQuery
+        let sanitized =
+            rawQuery
             .replacingOccurrences(of: "\r\n", with: "")
             .replacingOccurrences(of: "\r", with: "")
             .replacingOccurrences(of: "\n", with: "")

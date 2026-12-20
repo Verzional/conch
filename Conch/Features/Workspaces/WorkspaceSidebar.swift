@@ -171,8 +171,7 @@ struct WorkspaceSidebar: View {
 
                 dragTranslationY = value.translation.height
 
-                if let currentIndex = appState.workspaces.firstIndex(where: { $0.id == workspace.id })
-                {
+                if let currentIndex = appState.workspaces.firstIndex(where: { $0.id == workspace.id }) {
                     let result = ReorderCalculator.compute(
                         sizes: orderedRowHeights(),
                         spacing: rowSpacing,

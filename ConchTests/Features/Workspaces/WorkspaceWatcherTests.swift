@@ -1,6 +1,6 @@
 import Foundation
-import os
 import Testing
+import os
 
 @testable import Conch
 
@@ -71,51 +71,109 @@ struct WorkspaceWatcherTests {
         let root = "/tmp/my-repo"
 
         // Ignored build/dependency trees & metadata.
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/node_modules/pkg/index.js", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/packages/web/node_modules/a.js", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/DerivedData/Conch/Build/a.o", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/target/debug/app", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/dist/bundle.js", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.build/debug/main", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.next/cache/chunk.js", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.turbo/runs.json", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.venv/lib/site.py", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/src/__pycache__/mod.pyc", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/node_modules/pkg/index.js", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/packages/web/node_modules/a.js", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/DerivedData/Conch/Build/a.o", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/target/debug/app", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/dist/bundle.js", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.build/debug/main", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.next/cache/chunk.js", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.turbo/runs.json", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.venv/lib/site.py", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/src/__pycache__/mod.pyc", workspaceRoot: root))
         #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.DS_Store", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/src/.DS_Store", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/src/.DS_Store", workspaceRoot: root))
 
         // Ignored home-directory system/cache trees.
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Library/Application Support/Conch/conch.sqlite-wal", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.Trash/deleted.txt", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.cache/pip/http", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.local/share/state.db", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Applications/Conch.app", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Movies/clip.mov", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Music/track.mp3", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Pictures/shot.png", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/Library/Application Support/Conch/conch.sqlite-wal", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.Trash/deleted.txt", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.cache/pip/http", workspaceRoot: root)
+        )
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.local/share/state.db", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/Applications/Conch.app", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Movies/clip.mov", workspaceRoot: root)
+        )
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Music/track.mp3", workspaceRoot: root)
+        )
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/Pictures/shot.png", workspaceRoot: root))
 
         // Ignored .git internals and lockfiles.
         #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/objects/ab/1234", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/logs/HEAD", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/hooks/pre-commit", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/info/exclude", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/index.lock", workspaceRoot: root))
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/refs/heads/main.lock", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.git/objects/ab/1234", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/logs/HEAD", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.git/hooks/pre-commit", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.git/info/exclude", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/index.lock", workspaceRoot: root)
+        )
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.git/refs/heads/main.lock", workspaceRoot: root))
 
         // Paths outside workspace root are rejected.
-        #expect(!WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "/tmp/other-repo/file.swift", workspaceRoot: root))
+        #expect(
+            !WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "/tmp/other-repo/file.swift", workspaceRoot: root))
 
         // Allowed source files and key .git state pointers.
         #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: root, workspaceRoot: root))
-        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/Sources/App.swift", workspaceRoot: root))
+        #expect(
+            WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/Sources/App.swift", workspaceRoot: root))
         #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/README.md", workspaceRoot: root))
         #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/HEAD", workspaceRoot: root))
         #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/index", workspaceRoot: root))
-        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/MERGE_HEAD", workspaceRoot: root))
-        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/REBASE_HEAD", workspaceRoot: root))
-        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/refs/heads/main", workspaceRoot: root))
-        #expect(WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/refs/heads/feat/watcher", workspaceRoot: root))
+        #expect(
+            WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/MERGE_HEAD", workspaceRoot: root))
+        #expect(
+            WorkspaceWatcherFilter.shouldTriggerRefresh(eventPath: "\(root)/.git/REBASE_HEAD", workspaceRoot: root)
+        )
+        #expect(
+            WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.git/refs/heads/main", workspaceRoot: root))
+        #expect(
+            WorkspaceWatcherFilter.shouldTriggerRefresh(
+                eventPath: "\(root)/.git/refs/heads/feat/watcher", workspaceRoot: root))
     }
 
     @Test func filterRejectsPathTraversalAndAbsolutePaths() throws {
@@ -222,15 +280,16 @@ struct WorkspaceWatcherTests {
         )
 
         #expect(snapshot.branch == "feat/watcher")
-        #expect(snapshot.linesAdded == 20) // 12 + 3 + 0 + 5 + 0
-        #expect(snapshot.linesRemoved == 25) // 4 + 1 + 20 + 0 + 0
-        #expect(snapshot.unstagedFiles.map(\.path) == [
-            "Assets/icon.png",
-            "Notes/new file.md",
-            "Removed.swift",
-            "RenamedAndEdited.swift",
-            "Sources/App State.swift",
-        ])
+        #expect(snapshot.linesAdded == 20)  // 12 + 3 + 0 + 5 + 0
+        #expect(snapshot.linesRemoved == 25)  // 4 + 1 + 20 + 0 + 0
+        #expect(
+            snapshot.unstagedFiles.map(\.path) == [
+                "Assets/icon.png",
+                "Notes/new file.md",
+                "Removed.swift",
+                "RenamedAndEdited.swift",
+                "Sources/App State.swift",
+            ])
         #expect(snapshot.unstagedFiles[0].isBinary)
         #expect(snapshot.unstagedFiles[1].linesAdded == 5)
     }
@@ -280,7 +339,7 @@ struct WorkspaceWatcherTests {
 
         let dirty = await watcher.refreshWorkspace(id: workspaceID, fallbackRootURL: repo)
         #expect(dirty.branch == "main")
-        #expect(dirty.linesAdded == 5) // 2 from README.md + 3 from notes with spaces.txt
+        #expect(dirty.linesAdded == 5)  // 2 from README.md + 3 from notes with spaces.txt
         #expect(dirty.linesRemoved == 1)
         #expect(dirty.unstagedFiles.count == 3)
 
@@ -608,7 +667,8 @@ struct WorkspaceWatcherTests {
 
         // 5. >512 KB text file -> capped to 0 lines, non-binary.
         let largeText = root.appendingPathComponent("large.txt")
-        let largeTextData = Data(repeating: UInt8(ascii: "a"), count: UntrackedFileLineCounter.maxTextFileBytes + 64)
+        let largeTextData = Data(
+            repeating: UInt8(ascii: "a"), count: UntrackedFileLineCounter.maxTextFileBytes + 64)
         try largeTextData.write(to: largeText)
         let largeTextResult = UntrackedFileLineCounter.countLines(at: largeText)
         #expect(largeTextResult.lines == 0)

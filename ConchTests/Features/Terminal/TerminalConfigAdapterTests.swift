@@ -62,7 +62,9 @@ struct TerminalConfigAdapterTests {
 
         ConchShellIntegration.syncDockedModeFile(enabled: true, url: modeURL)
         #expect(try String(contentsOf: modeURL, encoding: .utf8) == "1\n")
-        let dirMode = (try fm.attributesOfItem(atPath: modeURL.deletingLastPathComponent().path)[.posixPermissions] as? NSNumber)?.intValue
+        let dirMode =
+            (try fm.attributesOfItem(atPath: modeURL.deletingLastPathComponent().path)[.posixPermissions]
+            as? NSNumber)?.intValue
         let fileMode = (try fm.attributesOfItem(atPath: modeURL.path)[.posixPermissions] as? NSNumber)?.intValue
         #expect(dirMode == 0o700)
         #expect(fileMode == 0o600)
@@ -112,10 +114,10 @@ struct TerminalConfigAdapterTests {
             config: config,
             isActive: true
         )
-        let view = tab.terminalState.makePlatformView?() as? ConchTerminalView
+        let view = tab.focusedPane.terminalState.makePlatformView?() as? ConchTerminalView
         #expect(view?.isDockedInputActive == false)
-        #expect(tab.terminalState.configuration.envVars["CONCH_DOCKED_INPUT"] == "0")
-        #expect(tab.terminalState.configuration.envVars["CONCH_DOCKED_MODE_FILE"] != nil)
+        #expect(tab.focusedPane.terminalState.configuration.envVars["CONCH_DOCKED_INPUT"] == "0")
+        #expect(tab.focusedPane.terminalState.configuration.envVars["CONCH_DOCKED_MODE_FILE"] != nil)
     }
 
     @Test func bootstrapperConfiguresBeforeMountAndIsIdempotent() throws {
@@ -127,7 +129,7 @@ struct TerminalConfigAdapterTests {
         config.theme = .tokyoNight
         config.defaultShell = "/bin/zsh"
 
-        #expect(!tab.hasConfiguredSurface)
+        #expect(!tab.focusedPane.hasConfiguredSurface)
         TerminalSurfaceBootstrapper.configureIfNeeded(
             tab: tab,
             workingDirectory: firstDir,
@@ -135,26 +137,29 @@ struct TerminalConfigAdapterTests {
             isActive: true
         )
 
-        #expect(tab.hasConfiguredSurface)
-        #expect(tab.terminalState.makePlatformView != nil)
-        #expect(tab.terminalState.isSurfaceVisible == true)
-        #expect(tab.terminalState.configuration.workingDirectory == firstDir.path)
+        #expect(tab.focusedPane.hasConfiguredSurface)
+        #expect(tab.focusedPane.terminalState.makePlatformView != nil)
+        #expect(tab.focusedPane.terminalState.isSurfaceVisible == true)
+        #expect(tab.focusedPane.terminalState.configuration.workingDirectory == firstDir.path)
         let expectedCommand = ConchShellIntegration.launchCommand(
             tabKind: .server,
             initialCommand: "pnpm dev",
             defaultShell: config.normalizedDefaultShell
         )
-        #expect(tab.terminalState.configuration.command == expectedCommand)
-        #expect(tab.terminalState.configuration.command == "/bin/zsh -l")
-        #expect(tab.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"] == "pnpm dev")
-        #expect(tab.terminalState.configuration.envVars["ZDOTDIR"] != nil)
-        #expect(tab.terminalState.configuration.waitAfterCommand == nil)
-        #expect(tab.terminalState.configuration.resizeThrottleMilliseconds == 40)
-        #expect(tab.terminalState.configuration.scrollBehavior == .settlesOnRow)
-        #expect(tab.terminalState.controller.lastConfigurationIssue == nil)
-        #expect(tab.terminalState.renderedConfig.contains("window-padding-y = 6,0"))
+        #expect(tab.focusedPane.terminalState.configuration.command == expectedCommand)
+        #expect(tab.focusedPane.terminalState.configuration.command == "/bin/zsh -l")
+        #expect(
+            tab.focusedPane.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
+                == "pnpm dev"
+        )
+        #expect(tab.focusedPane.terminalState.configuration.envVars["ZDOTDIR"] != nil)
+        #expect(tab.focusedPane.terminalState.configuration.waitAfterCommand == nil)
+        #expect(tab.focusedPane.terminalState.configuration.resizeThrottleMilliseconds == 40)
+        #expect(tab.focusedPane.terminalState.configuration.scrollBehavior == .settlesOnRow)
+        #expect(tab.focusedPane.terminalState.controller.lastConfigurationIssue == nil)
+        #expect(tab.focusedPane.terminalState.renderedConfig.contains("window-padding-y = 6,0"))
 
-        let runningView = tab.terminalState.makePlatformView?() as? ConchTerminalView
+        let runningView = tab.focusedPane.terminalState.makePlatformView?() as? ConchTerminalView
         #expect(runningView?.isDockedInputActive == false)
 
         // Second call must be a no-op so an already-configured surface is never overwritten.
@@ -165,8 +170,8 @@ struct TerminalConfigAdapterTests {
             isActive: false
         )
 
-        #expect(tab.terminalState.configuration.workingDirectory == firstDir.path)
-        #expect(tab.terminalState.isSurfaceVisible == true)
+        #expect(tab.focusedPane.terminalState.configuration.workingDirectory == firstDir.path)
+        #expect(tab.focusedPane.terminalState.isSurfaceVisible == true)
 
         // Idle restored Agent/Server tabs start in docked input mode with no initial command.
         let idleAgent = TerminalTab(name: "Agent", kind: .agent, initialCommand: nil)
@@ -176,11 +181,18 @@ struct TerminalConfigAdapterTests {
             config: config,
             isActive: true
         )
-        #expect(idleAgent.terminalState.configuration.command == "/bin/zsh -l")
-        #expect(idleAgent.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"] == "")
-        #expect(idleAgent.terminalState.configuration.envVars["CONCH_RESTORE_SCROLLBACK_FILE"] == "")
-        #expect(idleAgent.terminalState.configuration.envVars["ZDOTDIR"] != nil)
-        let dockedAgentView = idleAgent.terminalState.makePlatformView?() as? ConchTerminalView
+        #expect(idleAgent.focusedPane.terminalState.configuration.command == "/bin/zsh -l")
+        #expect(
+            idleAgent.focusedPane.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
+                == ""
+        )
+        #expect(
+            idleAgent.focusedPane.terminalState.configuration.envVars[
+                "CONCH_RESTORE_SCROLLBACK_FILE"] == ""
+        )
+        #expect(idleAgent.focusedPane.terminalState.configuration.envVars["ZDOTDIR"] != nil)
+        let dockedAgentView =
+            idleAgent.focusedPane.terminalState.makePlatformView?() as? ConchTerminalView
         #expect(dockedAgentView?.isDockedInputActive == true)
 
         // Bash receives first-class `--rcfile ... -i` integration and env vars.
@@ -206,11 +218,23 @@ struct TerminalConfigAdapterTests {
             config: bashConfig,
             isActive: true
         )
-        #expect(bashServer.terminalState.configuration.command?.contains("/bin/bash --rcfile ") == true)
-        #expect(bashServer.terminalState.configuration.command?.contains(" -i") == true)
-        #expect(bashServer.terminalState.configuration.envVars["CONCH_SHELL_INTEGRATION_DIR"] != nil)
-        #expect(bashServer.terminalState.configuration.envVars["BASH_SILENCE_DEPRECATION_WARNING"] == "1")
-        #expect(bashServer.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"] == "pnpm dev")
+        #expect(
+            bashServer.focusedPane.terminalState.configuration.command?.contains(
+                "/bin/bash --rcfile ") == true
+        )
+        #expect(bashServer.focusedPane.terminalState.configuration.command?.contains(" -i") == true)
+        #expect(
+            bashServer.focusedPane.terminalState.configuration.envVars[
+                "CONCH_SHELL_INTEGRATION_DIR"] != nil
+        )
+        #expect(
+            bashServer.focusedPane.terminalState.configuration.envVars[
+                "BASH_SILENCE_DEPRECATION_WARNING"] == "1"
+        )
+        #expect(
+            bashServer.focusedPane.terminalState.configuration.envVars["CONCH_INITIAL_COMMAND"]
+                == "pnpm dev"
+        )
 
         // Fish receives first-class `-l` launch and XDG_DATA_DIRS injection from Bundle.main.
         let stagedFishDir = try #require(
@@ -221,7 +245,8 @@ struct TerminalConfigAdapterTests {
         )
         #expect(
             FileManager.default.fileExists(
-                atPath: stagedFishDir
+                atPath:
+                    stagedFishDir
                     .appendingPathComponent("fish/vendor_conf.d/conch-integration.fish").path
             )
         )
@@ -234,10 +259,12 @@ struct TerminalConfigAdapterTests {
             config: fishConfig,
             isActive: true
         )
-        #expect(fishTab.terminalState.configuration.command == "/opt/homebrew/bin/fish -l")
-        #expect(fishTab.terminalState.configuration.envVars["CONCH_FISH_XDG_DIR"] != nil)
-        #expect(fishTab.terminalState.configuration.envVars["XDG_DATA_DIRS"] != nil)
-        let fishView = fishTab.terminalState.makePlatformView?() as? ConchTerminalView
+        #expect(fishTab.focusedPane.terminalState.configuration.command == "/opt/homebrew/bin/fish -l")
+        #expect(
+            fishTab.focusedPane.terminalState.configuration.envVars["CONCH_FISH_XDG_DIR"] != nil
+        )
+        #expect(fishTab.focusedPane.terminalState.configuration.envVars["XDG_DATA_DIRS"] != nil)
+        let fishView = fishTab.focusedPane.terminalState.makePlatformView?() as? ConchTerminalView
         #expect(fishView?.isDockedInputActive == true)
 
         // Unsupported shells gracefully fall back with empty env, raw PTY ownership, and `-lic` wrapper.
@@ -251,10 +278,10 @@ struct TerminalConfigAdapterTests {
             isActive: true
         )
         #expect(
-            nuServer.terminalState.configuration.command
+            nuServer.focusedPane.terminalState.configuration.command
                 == "/opt/homebrew/bin/nu -lic 'pnpm dev\nexec /opt/homebrew/bin/nu -l'"
         )
-        #expect(nuServer.terminalState.configuration.envVars.isEmpty)
+        #expect(nuServer.focusedPane.terminalState.configuration.envVars.isEmpty)
 
         let nuIdle = TerminalTab(name: "Shell", kind: .shell, initialCommand: nil)
         TerminalSurfaceBootstrapper.configureIfNeeded(
@@ -263,9 +290,9 @@ struct TerminalConfigAdapterTests {
             config: nuConfig,
             isActive: true
         )
-        #expect(nuIdle.terminalState.configuration.command == "/opt/homebrew/bin/nu")
-        #expect(nuIdle.terminalState.configuration.envVars.isEmpty)
-        let nuView = nuIdle.terminalState.makePlatformView?() as? ConchTerminalView
+        #expect(nuIdle.focusedPane.terminalState.configuration.command == "/opt/homebrew/bin/nu")
+        #expect(nuIdle.focusedPane.terminalState.configuration.envVars.isEmpty)
+        let nuView = nuIdle.focusedPane.terminalState.makePlatformView?() as? ConchTerminalView
         #expect(nuView?.isDockedInputActive == false)
     }
 
@@ -290,13 +317,16 @@ struct TerminalConfigAdapterTests {
 
         let workspace = state.addWorkspace(url: root)
         #expect(workspace.tabs.count == 1)
-        #expect(workspace.tabs[0].hasConfiguredSurface)
-        #expect(workspace.tabs[0].terminalState.makePlatformView != nil)
+        #expect(workspace.tabs[0].focusedPane.hasConfiguredSurface)
+        #expect(workspace.tabs[0].focusedPane.terminalState.makePlatformView != nil)
 
         let added = state.addTab(to: workspace)
-        #expect(added.hasConfiguredSurface)
-        #expect(added.terminalState.configuration.workingDirectory == root.standardizedFileURL.path)
-        #expect(added.terminalState.makePlatformView != nil)
+        #expect(added.focusedPane.hasConfiguredSurface)
+        #expect(
+            added.focusedPane.terminalState.configuration.workingDirectory
+                == root.standardizedFileURL.path
+        )
+        #expect(added.focusedPane.terminalState.makePlatformView != nil)
     }
 
     @Test func monospacedNSFontAlwaysResolvesFixedPitchFont() {
@@ -417,7 +447,7 @@ struct TerminalConfigAdapterTests {
             isActive: true
         )
 
-        let state = tab.terminalState
+        let state = tab.focusedPane.terminalState
         #expect(state.configuration.command?.contains("--rcfile ") == true)
         #expect(state.configuration.envVars["BASH_SILENCE_DEPRECATION_WARNING"] == "1")
 
@@ -508,7 +538,8 @@ struct TerminalConfigAdapterTests {
         }
 
         func verify(shell: String, lineCount: Int, shrinkThenGrowAgain: Bool) async throws {
-            let transcript = (1...lineCount)
+            let transcript =
+                (1...lineCount)
                 .map { String(format: "\u{1B}[32mRESTORE_LINE_%02d\u{1B}[0m", $0) }
                 .joined(separator: "\n") + "\u{1B}[0m"
 
@@ -529,7 +560,7 @@ struct TerminalConfigAdapterTests {
                 isActive: true
             )
 
-            let state = tab.terminalState
+            let state = tab.focusedPane.terminalState
             let view = try #require(state.makePlatformView?() as? ConchTerminalView)
             let initialSize = NSSize(width: 640, height: 390)
             view.frame = NSRect(origin: .zero, size: initialSize)
@@ -627,11 +658,14 @@ struct TerminalConfigAdapterTests {
             return (rows, lines)
         }
 
-        func runCase(shell: String, lineCount: Int, trailingNewline: Bool) async throws -> (growRow: Int, growRows: Int, shrinkRow: Int, shrinkRows: Int) {
+        func runCase(shell: String, lineCount: Int, trailingNewline: Bool) async throws -> (
+            growRow: Int, growRows: Int, shrinkRow: Int, shrinkRows: Int
+        ) {
             let lines = (1...lineCount).map { idx -> String in
                 if idx == 2 {
                     // 48-char line that soft-wraps at 39 cols and unwraps at 57 cols
-                    return "\u{1B}[33mf523131\u{1B}[0m (\u{1B}[1;36mHEAD\u{1B}[0m -> \u{1B}[1;32mmain\u{1B}[0m) docs: add launch policies"
+                    return
+                        "\u{1B}[33mf523131\u{1B}[0m (\u{1B}[1;36mHEAD\u{1B}[0m -> \u{1B}[1;32mmain\u{1B}[0m) docs: add launch policies"
                 }
                 return String(format: "\u{1B}[32mLINE_%02d\u{1B}[0m", idx)
             }
@@ -658,7 +692,7 @@ struct TerminalConfigAdapterTests {
                 isActive: true
             )
 
-            let state = tab.terminalState
+            let state = tab.focusedPane.terminalState
             let view = try #require(state.makePlatformView?() as? ConchTerminalView)
             // Start narrow & short (~26x39) so the 48-char line wraps, then grow in 2D to ~50x57 and shrink to ~36x57.
             let sizeNarrow = NSSize(width: 335, height: 415)
@@ -705,7 +739,9 @@ struct TerminalConfigAdapterTests {
             #expect(afterGrow.lines.count == lineCount, "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
             #expect(afterGrow.lines.first?.text == firstMarker, "shell=\(shell) L=\(lineCount)")
             #expect(afterGrow.lines.last?.text == lastMarker, "shell=\(shell) L=\(lineCount)")
-            #expect(afterGrow.lines.last?.row == afterGrow.rows - 2, "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
+            #expect(
+                afterGrow.lines.last?.row == afterGrow.rows - 2,
+                "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
 
             // Path B: 50x57 -> 36x57 shrink after grow
             window.setContentSize(size36)

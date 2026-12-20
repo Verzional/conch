@@ -238,18 +238,19 @@ nonisolated enum GitOutputParser {
 
             guard y != " " && y != "!" && y != "?" else { continue }
 
-            let status: WorkspaceGitFile.Status = switch y {
-            case "M", "T", "U":
-                .modified
-            case "D":
-                .deleted
-            case "A":
-                .added
-            case "R", "C":
-                .renamed
-            default:
-                .modified
-            }
+            let status: WorkspaceGitFile.Status =
+                switch y {
+                case "M", "T", "U":
+                    .modified
+                case "D":
+                    .deleted
+                case "A":
+                    .added
+                case "R", "C":
+                    .renamed
+                default:
+                    .modified
+                }
             entries.append(PorcelainEntry(path: normalizedPath, status: status))
         }
 

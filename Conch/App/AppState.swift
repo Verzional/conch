@@ -129,8 +129,7 @@ final class AppState {
     /// Shared live docked-mode file; `nil` when an `AppWindowCoordinator` owns it (or in tests).
     @ObservationIgnored private let dockedModeFileURL: URL?
     @ObservationIgnored private let onConfigChange: ((ConchConfig) -> Void)?
-    @ObservationIgnored private let onExternalConfigReloadWithDiagnostics:
-        ((ConchConfigLoadResult) -> Void)?
+    @ObservationIgnored private let onExternalConfigReloadWithDiagnostics: ((ConchConfigLoadResult) -> Void)?
     @ObservationIgnored var configSaveTask: Task<Void, Never>?
     @ObservationIgnored var sessionSaveTask: Task<Void, Never>?
     @ObservationIgnored var watcherSyncTask: Task<Void, Never>?

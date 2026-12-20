@@ -462,22 +462,6 @@ extension EnvironmentValues {
 // MARK: - Theme Constants & Lookup
 
 enum ConchTheme {
-    static let canvas = ConchPalette.conchAbyss.canvas
-    static let sidebar = ConchPalette.conchAbyss.sidebar
-    static let elevated = ConchPalette.conchAbyss.elevated
-    static let hairline = ConchPalette.conchAbyss.hairline
-    static let hairlineElevated = ConchPalette.conchAbyss.hairlineElevated
-    static let activeRow = ConchPalette.conchAbyss.activeRow
-    static let hoverRow = ConchPalette.conchAbyss.hoverRow
-
-    static let textPrimary = ConchPalette.conchAbyss.textPrimary
-    static let textSecondary = ConchPalette.conchAbyss.textSecondary
-    static let textMuted = ConchPalette.conchAbyss.textMuted
-
-    static let errorRose = ConchPalette.conchAbyss.errorRose
-    static let diffGreen = ConchPalette.conchAbyss.diffGreen
-    static let diffRed = ConchPalette.conchAbyss.diffRed
-
     static let headerHeight: CGFloat = 32
     static let sidebarWidth: CGFloat = 224
     static let collapsedTabLeadingPadding: CGFloat = 119

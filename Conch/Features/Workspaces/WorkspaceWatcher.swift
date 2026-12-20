@@ -329,7 +329,7 @@ actor WorkspaceWatcher {
                 refreshed.pendingForcePublish = false
                 refreshed.isRefreshing = false
                 refreshed.transientFailureCount += 1
-                if (refreshed.lastSnapshot == nil || hadPendingFollowUp || shouldForcePublish),
+                if refreshed.lastSnapshot == nil || hadPendingFollowUp || shouldForcePublish,
                     refreshed.transientFailureCount <= Self.maxTransientRetries
                 {
                     refreshed.debounceTask?.cancel()

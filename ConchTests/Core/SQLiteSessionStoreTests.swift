@@ -228,8 +228,7 @@ struct SQLiteSessionStoreTests {
         #expect(topHistory?.subtitle == "Workspace")
     }
 
-    @Test @MainActor func appStateMigratesLegacyUserDefaultsAndRestoresSQLiteSession() async throws
-    {
+    @Test @MainActor func appStateMigratesLegacyUserDefaultsAndRestoresSQLiteSession() async throws {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
 
@@ -258,9 +257,10 @@ struct SQLiteSessionStoreTests {
         )
         await firstLaunch.flushPersistence()
 
-        #expect(firstLaunch.workspaces.map(\.rootURL.standardizedFileURL) == [
-            wsA.standardizedFileURL, wsB.standardizedFileURL,
-        ])
+        #expect(
+            firstLaunch.workspaces.map(\.rootURL.standardizedFileURL) == [
+                wsA.standardizedFileURL, wsB.standardizedFileURL,
+            ])
         #expect(defaults.stringArray(forKey: AppState.legacyPersistedPathsKey) == nil)
 
         // Mutate tabs, lastWorkingDirectory, and active workspace/tab, then flush to SQLite.
@@ -270,7 +270,9 @@ struct SQLiteSessionStoreTests {
             name: "Logs",
             kind: .shell
         )
-        firstLaunch.updateTabWorkingDirectory(nestedA, for: extraTab, in: alphaWorkspace)
+        firstLaunch.updatePaneWorkingDirectory(
+            nestedA, for: extraTab.focusedPane, in: alphaWorkspace
+        )
         firstLaunch.selectWorkspace(at: 2)
         await firstLaunch.flushPersistence()
 
@@ -288,11 +290,12 @@ struct SQLiteSessionStoreTests {
         #expect(secondLaunch.workspaces[0].tabs.map(\.name) == ["Shell", "Logs"])
         #expect(secondLaunch.workspaces[0].activeTabID == extraTab.id)
         #expect(
-            secondLaunch.workspaces[0].tabs[1].lastWorkingDirectory?.standardizedFileURL
+            secondLaunch.workspaces[0].tabs[1].focusedPane.lastWorkingDirectory?.standardizedFileURL
                 == nestedA.standardizedFileURL
         )
         #expect(
-            secondLaunch.workspaces[0].tabs[1].terminalState.configuration.workingDirectory
+            secondLaunch.workspaces[0].tabs[1].focusedPane.terminalState.configuration
+                .workingDirectory
                 == nestedA.standardizedFileURL.path
         )
     }
@@ -413,7 +416,11 @@ struct SQLiteSessionStoreTests {
         let ansiA = "\u{1B}[2m❯\u{1B}[0m \u{1B}[1mls\u{1B}[0m\nREADME.md\u{1B}[0m"
         let ansiB = "Server ready on :3000\u{1B}[0m"
         await store.saveTabScrollback(ansiA, for: tabA)
-        SQLiteSessionStore.saveScrollbacksSync([tabB: ansiB], to: dbURL)
+        SQLiteSessionStore.saveSessionAndScrollbacksSync(
+            snapshot: initialSnapshot,
+            paneScrollbacks: [tabB: (tabID: tabB, content: ansiB)],
+            to: dbURL
+        )
 
         // Subsequent metadata snapshot saves must preserve persisted scrollbacks.
         await store.saveSnapshot(initialSnapshot)
@@ -659,10 +666,10 @@ struct SQLiteSessionStoreTests {
 
     @MainActor
     @Test func scrollbackGenerationTracksDirtyAndPersistedState() {
-        let clean = TerminalTab(name: "Shell")
+        let clean = TerminalPane(kind: .shell)
         #expect(!clean.needsScrollbackPersistence)
 
-        let withCommand = TerminalTab(name: "Agent", kind: .agent, initialCommand: "agy")
+        let withCommand = TerminalPane(kind: .agent, initialCommand: "agy")
         #expect(withCommand.needsScrollbackPersistence)
 
         clean.markScrollbackDirty()

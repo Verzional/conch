@@ -102,7 +102,6 @@ struct ActiveProcessGuardTests {
         let secondary = coordinator.makeWindowState(windowID: UUID())
 
         // Fresh idle tabs report zero active processes.
-        #expect(coordinator.hasAnyActiveProcess() == false)
         #expect(coordinator.activeProcessCount() == 0)
 
         let workspace = primary.addWorkspace(url: wsURL)
@@ -115,7 +114,6 @@ struct ActiveProcessGuardTests {
         splitTab.allPanes[1].isCommandRunning = true
         #expect(splitTab.hasActiveProcess == true)
         #expect(splitTab.activeProcessCount == 1)
-        #expect(coordinator.hasAnyActiveProcess() == true)
         #expect(coordinator.activeProcessCount() == 1)
 
         // A second pane busy via `needsConfirmClose` callback (e.g. mouse-captured TUI).
@@ -132,7 +130,6 @@ struct ActiveProcessGuardTests {
         splitTab.allPanes[1].isCommandRunning = false
         splitTab.allPanes[2].needsConfirmClose = { false }
         secondaryTab.focusedPane.isCommandRunning = false
-        #expect(coordinator.hasAnyActiveProcess() == false)
         #expect(coordinator.activeProcessCount() == 0)
     }
 

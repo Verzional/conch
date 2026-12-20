@@ -261,11 +261,13 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
             let task = Task { [weak self] in
                 try? await sleep(delay)
                 guard !Task.isCancelled, let self else { return }
-                guard self.canStillDeliver(
-                    workspaceID: workspaceID,
-                    tabID: tabID,
-                    predicate: shouldStillDeliver
-                ) else {
+                guard
+                    self.canStillDeliver(
+                        workspaceID: workspaceID,
+                        tabID: tabID,
+                        predicate: shouldStillDeliver
+                    )
+                else {
                     self.clearPendingBellTask(for: tabID, token: token)
                     return
                 }
@@ -276,11 +278,13 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
                     return
                 }
                 guard !Task.isCancelled else { return }
-                guard self.canStillDeliver(
-                    workspaceID: workspaceID,
-                    tabID: tabID,
-                    predicate: shouldStillDeliver
-                ) else {
+                guard
+                    self.canStillDeliver(
+                        workspaceID: workspaceID,
+                        tabID: tabID,
+                        predicate: shouldStillDeliver
+                    )
+                else {
                     self.clearPendingBellTask(for: tabID, token: token)
                     return
                 }
@@ -304,11 +308,13 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
         Task { [weak self] in
             guard let self else { return }
             guard await self.resolveAuthorization() else { return }
-            guard self.canStillDeliver(
-                workspaceID: workspaceID,
-                tabID: tabID,
-                predicate: shouldStillDeliver
-            ) else {
+            guard
+                self.canStillDeliver(
+                    workspaceID: workspaceID,
+                    tabID: tabID,
+                    predicate: shouldStillDeliver
+                )
+            else {
                 return
             }
             self.deliver(

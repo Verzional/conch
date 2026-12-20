@@ -14,8 +14,8 @@ struct TerminalInputBarTests {
 
         history.append("git status")
         history.append("ls -la")
-        history.append("ls -la") // consecutive duplicate ignored
-        history.append("   ") // whitespace-only ignored
+        history.append("ls -la")  // consecutive duplicate ignored
+        history.append("   ")  // whitespace-only ignored
         #expect(history.entries == ["git status", "ls -la"])
 
         #expect(!history.isNavigating)
@@ -23,11 +23,11 @@ struct TerminalInputBarTests {
         #expect(history.isNavigating)
         #expect(history.navigateUp(currentDraft: "ls -la") == "git status")
         #expect(history.isNavigating)
-        #expect(history.navigateUp(currentDraft: "git status") == "git status") // clamps at oldest
+        #expect(history.navigateUp(currentDraft: "git status") == "git status")  // clamps at oldest
 
         #expect(history.navigateDown() == "ls -la")
         #expect(history.isNavigating)
-        #expect(history.navigateDown() == "git com") // restores unsent draft
+        #expect(history.navigateDown() == "git com")  // restores unsent draft
         #expect(!history.isNavigating)
         #expect(history.navigateDown() == nil)
     }

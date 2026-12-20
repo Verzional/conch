@@ -183,7 +183,7 @@ struct WindowFullScreenReader: NSViewRepresentable {
                 NSWindow.didExitFullScreenNotification,
                 NSWindow.didChangeScreenNotification,
                 NSWindow.didResizeNotification,
-                NSWindow.willCloseNotification
+                NSWindow.willCloseNotification,
             ] {
                 center.removeObserver(self, name: name, object: window)
             }

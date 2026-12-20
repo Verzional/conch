@@ -158,8 +158,7 @@ nonisolated enum CompletionTextMatcher {
     {
         var searchStart = lowerCandidate.startIndex
         for token in lowerTokens {
-            if let range = lowerCandidate.range(of: token, range: searchStart..<lowerCandidate.endIndex)
-            {
+            if let range = lowerCandidate.range(of: token, range: searchStart..<lowerCandidate.endIndex) {
                 searchStart = range.upperBound
             } else {
                 return false

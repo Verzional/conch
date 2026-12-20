@@ -94,10 +94,11 @@ struct MultiWindowCoordinatorTests {
         await primary.flushPersistence()
 
         let persistedBeforeSecondary = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
-        #expect(persistedBeforeSecondary.workspaces.map(\.path) == [
-            wsAlpha.standardizedFileURL.path,
-            wsBeta.standardizedFileURL.path,
-        ])
+        #expect(
+            persistedBeforeSecondary.workspaces.map(\.path) == [
+                wsAlpha.standardizedFileURL.path,
+                wsBeta.standardizedFileURL.path,
+            ])
         #expect(persistedBeforeSecondary.activeWorkspaceID == beta.id)
 
         // 2. Second window (`⌘N`) is secondary, seeds from focused window's active workspace (`wsBeta`)

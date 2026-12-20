@@ -48,7 +48,8 @@ nonisolated enum EnvironmentDetector {
         ]
         if let envPath = environment["PATH"] {
             searchPaths.append(
-                contentsOf: envPath
+                contentsOf:
+                    envPath
                     .split(separator: ":")
                     .map(String.init)
                     .filter { $0.hasPrefix("/") }
