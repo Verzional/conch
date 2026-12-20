@@ -311,6 +311,18 @@ private struct ConchCommands: Commands {
             let hasActiveTab = activeAppState?.activeWorkspace?.activeTab != nil
             let isSplitTab = activeAppState?.activeWorkspace?.activeTab?.isSplit == true
 
+            Menu("Spawn Preset") {
+                let presetNames = activeAppState?.config.orderedPresetNames ?? []
+                ForEach(presetNames.isEmpty ? ["default"] : presetNames, id: \.self) { name in
+                    Button(name == "default" ? "Default" : name) {
+                        activeAppState?.spawnPresetFromMenu(named: name)
+                    }
+                }
+            }
+            .disabled(activeAppState?.activeWorkspace == nil)
+
+            Divider()
+
             Button("Split Right") {
                 activeAppState?.splitFocusedPane(axis: .horizontal)
             }
@@ -372,18 +384,6 @@ private struct ConchCommands: Commands {
                 activeAppState?.selectTabInActiveWorkspace(offset: 1)
             }
             .keyboardShortcut("]", modifiers: [.command, .shift])
-
-            Divider()
-
-            Menu("Spawn Preset") {
-                let presetNames = activeAppState?.config.orderedPresetNames ?? []
-                ForEach(presetNames.isEmpty ? ["default"] : presetNames, id: \.self) { name in
-                    Button(name == "default" ? "Default" : name) {
-                        activeAppState?.spawnPresetFromMenu(named: name)
-                    }
-                }
-            }
-            .disabled(activeAppState?.activeWorkspace == nil)
 
             Divider()
 
