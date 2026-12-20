@@ -121,6 +121,10 @@ struct ShortcutCardOverlay: View {
             card
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(
+            OverlayEscapeKeyMonitor(onEscape: dismiss)
+                .allowsHitTesting(false)
+        )
         .focusable(true)
         .focusEffectDisabled()
         .focused($isCardFocused)

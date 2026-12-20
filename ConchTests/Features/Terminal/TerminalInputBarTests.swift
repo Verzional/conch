@@ -1133,4 +1133,15 @@ struct TerminalInputBarTests {
         )
         #expect(!classicView.isDockedInputActive)
     }
+
+    @Test func overlayEscapeKeyPolicyMatchesBareEscapeOnly() {
+        #expect(OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 53, modifierFlags: []))
+        #expect(OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 53, modifierFlags: [.capsLock]))
+        #expect(!OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 53, modifierFlags: [.command]))
+        #expect(!OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 53, modifierFlags: [.option]))
+        #expect(!OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 53, modifierFlags: [.control]))
+        #expect(!OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 53, modifierFlags: [.shift]))
+        #expect(!OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 36, modifierFlags: []))
+        #expect(!OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 0, modifierFlags: []))
+    }
 }

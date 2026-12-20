@@ -299,9 +299,18 @@ struct TerminalLeafView: View {
             }
         }
         .onChange(of: isOverlayActive) { _, overlayActive in
+            if inputBridge.isOverlayActive != overlayActive {
+                inputBridge.isOverlayActive = overlayActive
+            }
             if overlayActive {
                 if isFocused {
                     inputBridge.isFocused = false
+                }
+                if let terminalView = state.attachedPlatformView,
+                    let window = terminalView.window,
+                    window.firstResponder === terminalView
+                {
+                    window.makeFirstResponder(nil)
                 }
                 clearHoveredBlockImmediately()
                 dismissAutocomplete(reset: true)

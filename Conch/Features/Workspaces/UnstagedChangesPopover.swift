@@ -75,6 +75,10 @@ struct UnstagedChangesPopover: View {
                 .padding(.trailing, 10)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+        .background(
+            OverlayEscapeKeyMonitor(onEscape: dismiss)
+                .allowsHitTesting(false)
+        )
         .onAppear {
             openedWithChanges = !files.isEmpty
             isCardFocused = true

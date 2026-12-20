@@ -127,6 +127,7 @@ Conch/                                  # Outer Git repository root
 │   │   ├── ConfigWarningBanner.swift   # Non-blocking line-accurate TOML config diagnostics banner
 │   │   ├── GitBranchGlyph.swift        # Crisp vector git-branch mark
 │   │   ├── IconButton.swift            # Shared 24x24 hoverable SF Symbol button
+│   │   ├── OverlayEscapeKeyMonitor.swift # Window-scoped local Esc keyDown monitor for read-only overlays
 │   │   ├── OverlayTextField.swift      # Shared monochrome AppKit-backed single-line overlay search field
 │   │   └── ShortcutCardOverlay.swift   # Read-only ⌘/ keyboard shortcuts overlay + shared ShortcutKeycap
 │   └── Utilities/                      # Cross-cutting SwiftUI/AppKit helpers

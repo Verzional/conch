@@ -69,7 +69,9 @@ extension TerminalLeafView {
                     if tab.focusedPaneID == pane.id && pane.terminalState.isSurfaceVisible {
                         inputBridge.isVisible = false
                         inputBridge.isFocused = false
-                        pane.terminalState.requestFocus()
+                        if !inputBridge.isOverlayActive {
+                            pane.terminalState.requestFocus()
+                        }
                     }
                 }
             }
@@ -260,10 +262,7 @@ extension TerminalLeafView {
     }
 
     func syncFocus() {
-        guard
-            isFocused && !isOverlayActive && !inputBridge.isOverlayActive
-                && !historySearchState.isOpen
-        else {
+        guard isFocused && !isOverlayActive && !historySearchState.isOpen else {
             if isFocused {
                 inputBridge.isFocused = false
             }
@@ -272,7 +271,7 @@ extension TerminalLeafView {
 
         if TerminalInputBarPolicy.shouldFocusBar(
             isActive: isFocused,
-            isOverlayActive: isOverlayActive || inputBridge.isOverlayActive,
+            isOverlayActive: isOverlayActive,
             isBarVisible: shouldShowInputBar
         ) {
             DispatchQueue.main.async {

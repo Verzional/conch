@@ -19,17 +19,17 @@ final class ConchUITests: XCTestCase {
         )
         XCTAssertEqual(app.state, .runningForeground)
 
-        // Open and toggle-dismiss the keyboard shortcut card (`⌘/`).
+        // Open the keyboard shortcut card (`⌘/`) and dismiss it via bare `Esc`.
         mainWindow.typeKey("/", modifierFlags: .command)
         let shortcutHeader = app.staticTexts["KEYBOARD SHORTCUTS"]
         XCTAssertTrue(
             shortcutHeader.waitForExistence(timeout: 5),
             "Command+/ should present the keyboard shortcut card"
         )
-        mainWindow.typeKey("/", modifierFlags: .command)
+        mainWindow.typeKey(.escape, modifierFlags: [])
         XCTAssertTrue(
             shortcutHeader.waitForNonExistence(timeout: 5),
-            "Command+/ should dismiss the keyboard shortcut card"
+            "Escape should dismiss the keyboard shortcut card"
         )
     }
 }
