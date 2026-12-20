@@ -446,6 +446,8 @@ nonisolated struct ConchPalette: Equatable, Sendable {
     )
 }
 
+// MARK: - Environment
+
 private struct ConchPaletteKey: EnvironmentKey {
     static let defaultValue: ConchPalette = .conchAbyss
 }
@@ -456,6 +458,8 @@ extension EnvironmentValues {
         set { self[ConchPaletteKey.self] = newValue }
     }
 }
+
+// MARK: - Theme Constants & Lookup
 
 enum ConchTheme {
     static let canvas = ConchPalette.conchAbyss.canvas

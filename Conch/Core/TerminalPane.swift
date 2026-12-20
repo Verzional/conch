@@ -31,6 +31,7 @@ nonisolated indirect enum PersistedSplitNode: Codable, Equatable, Sendable {
     )
 }
 
+/// Leaf terminal session owning one Ghostty `TerminalViewState`, live working directory, and boot/scrollback flags.
 @Observable
 @MainActor
 final class TerminalPane: Identifiable {

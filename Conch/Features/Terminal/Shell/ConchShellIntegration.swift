@@ -2,6 +2,8 @@ import Darwin
 import Foundation
 import GhosttyTerminal
 
+// MARK: - Shell Integration
+
 /// Zero-config bundled shell integration for Conch tabs (`Shell`, `Agent`, and `Server`).
 ///
 /// Supports first-class integration for `zsh`, `bash` (3.2 & 5.x), and `fish`, staging bundled

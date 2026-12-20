@@ -1,5 +1,6 @@
-import AppKit
 import SwiftUI
+
+// MARK: - Settings View
 
 @MainActor
 struct SettingsView: View {
@@ -23,6 +24,8 @@ struct SettingsView: View {
             ? Self.fontPresets
             : [current] + Self.fontPresets
     }
+
+    // MARK: Body
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -196,6 +199,8 @@ struct SettingsView: View {
         .onDisappear(perform: commitDrafts)
     }
 
+    // MARK: Layout Sections
+
     private var footer: some View {
         HStack(spacing: 8) {
             Text("~/.config/conch/config.toml")
@@ -235,6 +240,42 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity)
         .frame(height: Self.rowHeight)
     }
+
+    private func configWarningHint(firstWarning: ConfigDiagnostic, totalCount: Int) -> some View {
+        let label =
+            totalCount == 1
+            ? "config.toml line \(firstWarning.line): \(firstWarning.message)"
+            : "config.toml: \(totalCount) warnings — line \(firstWarning.line): \(firstWarning.message)"
+        let tooltip = coordinator.configWarnings
+            .map { "Line \($0.line): \($0.message)" }
+            .joined(separator: "\n")
+
+        return HStack(spacing: 6) {
+            Image(systemName: "exclamationmark.triangle")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(palette.errorRose.opacity(0.85))
+
+            Text(label)
+                .font(.system(size: 11, design: .monospaced))
+                .foregroundStyle(palette.textSecondary)
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .help(tooltip)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(palette.elevated)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 1)
+        )
+    }
+
+    // MARK: Config Bindings & Actions
 
     private var dockedInputBarBinding: Binding<Bool> {
         Binding(
@@ -293,525 +334,8 @@ struct SettingsView: View {
         loadDrafts()
     }
 
-    private func configWarningHint(firstWarning: ConfigDiagnostic, totalCount: Int) -> some View {
-        let label =
-            totalCount == 1
-            ? "config.toml line \(firstWarning.line): \(firstWarning.message)"
-            : "config.toml: \(totalCount) warnings — line \(firstWarning.line): \(firstWarning.message)"
-        let tooltip = coordinator.configWarnings
-            .map { "Line \($0.line): \($0.message)" }
-            .joined(separator: "\n")
-
-        return HStack(spacing: 6) {
-            Image(systemName: "exclamationmark.triangle")
-                .font(.system(size: 11, weight: .medium))
-                .foregroundStyle(palette.errorRose.opacity(0.85))
-
-            Text(label)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(palette.textSecondary)
-                .lineLimit(1)
-                .truncationMode(.tail)
-                .help(tooltip)
-        }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(palette.elevated)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(palette.hairline, lineWidth: 1)
-        )
-    }
-
     private func openConfig() {
         commitDrafts()
         coordinator.openConfigAtLine(coordinator.configWarnings.first?.line)
-    }
-}
-
-/// Syncs the Settings `NSWindow` titlebar and background with the active Conch theme
-/// and clears macOS's initial auto-focus ring when the window opens.
-@MainActor
-private struct SettingsWindowConfigurator: NSViewRepresentable {
-    let backgroundColor: NSColor
-    let appearanceName: NSAppearance.Name
-    let openGeneration: Int
-
-    func makeNSView(context: Context) -> ConfiguratorView {
-        ConfiguratorView(
-            backgroundColor: backgroundColor,
-            appearanceName: appearanceName,
-            openGeneration: openGeneration
-        )
-    }
-
-    func updateNSView(_ nsView: ConfiguratorView, context: Context) {
-        nsView.backgroundColor = backgroundColor
-        nsView.appearanceName = appearanceName
-        nsView.openGeneration = openGeneration
-    }
-
-    static func dismantleNSView(_ nsView: ConfiguratorView, coordinator: ()) {
-        nsView.clearWindowObserver()
-    }
-
-    @MainActor
-    final class ConfiguratorView: NSView {
-        private var lastClearedGeneration: Int?
-        private weak var observedWindow: NSWindow?
-        private nonisolated(unsafe) var willCloseToken: NSObjectProtocol?
-
-        var backgroundColor: NSColor {
-            didSet { applyWindowChrome() }
-        }
-
-        var appearanceName: NSAppearance.Name {
-            didSet { applyWindowChrome() }
-        }
-
-        var openGeneration: Int {
-            didSet { clearInitialFocusIfNeeded() }
-        }
-
-        init(
-            backgroundColor: NSColor,
-            appearanceName: NSAppearance.Name,
-            openGeneration: Int
-        ) {
-            self.backgroundColor = backgroundColor
-            self.appearanceName = appearanceName
-            self.openGeneration = openGeneration
-            super.init(frame: .zero)
-        }
-
-        @available(*, unavailable)
-        required init?(coder: NSCoder) {
-            fatalError()
-        }
-
-        deinit {
-            if let willCloseToken {
-                NotificationCenter.default.removeObserver(willCloseToken)
-            }
-        }
-
-        override func viewWillMove(toWindow newWindow: NSWindow?) {
-            if newWindow == nil {
-                clearWindowObserver()
-            }
-            super.viewWillMove(toWindow: newWindow)
-        }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            syncWindowObserver()
-            applyWindowChrome()
-            clearInitialFocusIfNeeded()
-        }
-
-        func clearWindowObserver() {
-            if let willCloseToken {
-                NotificationCenter.default.removeObserver(willCloseToken)
-                self.willCloseToken = nil
-            }
-            observedWindow = nil
-        }
-
-        private func syncWindowObserver() {
-            guard observedWindow !== window else { return }
-            clearWindowObserver()
-            observedWindow = window
-            guard let window else { return }
-            willCloseToken = NotificationCenter.default.addObserver(
-                forName: NSWindow.willCloseNotification,
-                object: window,
-                queue: .main
-            ) { [weak self] _ in
-                MainActor.assumeIsolated {
-                    self?.lastClearedGeneration = nil
-                }
-            }
-        }
-
-        private func clearInitialFocusIfNeeded() {
-            guard let window, lastClearedGeneration != openGeneration else { return }
-            lastClearedGeneration = openGeneration
-            DispatchQueue.main.async { [weak window] in
-                window?.makeFirstResponder(nil)
-            }
-        }
-
-        private func applyWindowChrome() {
-            guard let window else { return }
-            if !window.styleMask.contains(.fullSizeContentView) {
-                window.styleMask.insert(.fullSizeContentView)
-            }
-            if window.titleVisibility != .visible {
-                window.titleVisibility = .visible
-            }
-            if !window.titlebarAppearsTransparent {
-                window.titlebarAppearsTransparent = true
-            }
-            if window.titlebarSeparatorStyle != .none {
-                window.titlebarSeparatorStyle = .none
-            }
-            if !window.isOpaque {
-                window.isOpaque = true
-            }
-            if window.backgroundColor != backgroundColor {
-                window.backgroundColor = backgroundColor
-            }
-            if window.appearance?.name != appearanceName {
-                window.appearance = NSAppearance(named: appearanceName)
-            }
-        }
-    }
-}
-
-@MainActor
-private final class MenuAnchorBox {
-    weak var view: NSView?
-}
-
-@MainActor
-private struct MenuAnchorRepresentable: NSViewRepresentable {
-    let box: MenuAnchorBox
-
-    func makeNSView(context: Context) -> NSView {
-        let view = NSView(frame: .zero)
-        box.view = view
-        return view
-    }
-
-    func updateNSView(_ nsView: NSView, context: Context) {
-        box.view = nsView
-    }
-}
-
-@MainActor
-private final class MenuSelectionProxy: NSObject {
-    var selectedIndex: Int?
-
-    @objc func selectItem(_ sender: NSMenuItem) {
-        selectedIndex = sender.tag
-    }
-}
-
-/// Flat monochrome dropdown trigger backed by a native `NSMenu` for full macOS keyboard navigation.
-@MainActor
-private struct MonochromePopUpMenu: View {
-    let options: [String]
-    let selectedIndex: Int
-    var separatorBeforeIndices: Set<Int> = []
-    let width: CGFloat
-    let height: CGFloat
-    let onSelect: (Int) -> Void
-
-    @State private var isHovered = false
-    @State private var anchorBox = MenuAnchorBox()
-    @Environment(\.conchPalette) private var palette
-
-    private var selectedTitle: String {
-        guard options.indices.contains(selectedIndex) else { return "" }
-        return options[selectedIndex]
-    }
-
-    var body: some View {
-        Button(action: presentMenu) {
-            HStack(spacing: 6) {
-                Text(selectedTitle)
-                    .font(.system(size: 12, weight: .regular))
-                    .foregroundStyle(palette.textPrimary)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-
-                Spacer(minLength: 4)
-
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.system(size: 9.5, weight: .medium))
-                    .foregroundStyle(palette.textMuted)
-            }
-            .padding(.horizontal, 8)
-            .frame(width: width, height: height)
-            .background(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .fill(isHovered ? palette.activeRow : palette.elevated)
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .strokeBorder(
-                        isHovered ? palette.hairlineElevated : palette.hairline,
-                        lineWidth: 1
-                    )
-            )
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .background(MenuAnchorRepresentable(box: anchorBox))
-        .onHover { isHovered = $0 }
-    }
-
-    private func presentMenu() {
-        guard let anchorView = anchorBox.view, !options.isEmpty else { return }
-
-        let menu = NSMenu()
-        menu.minimumWidth = anchorView.bounds.width
-        let proxy = MenuSelectionProxy()
-
-        for (index, title) in options.enumerated() {
-            if separatorBeforeIndices.contains(index) {
-                menu.addItem(.separator())
-            }
-            let item = NSMenuItem(
-                title: title,
-                action: #selector(MenuSelectionProxy.selectItem(_:)),
-                keyEquivalent: ""
-            )
-            item.target = proxy
-            item.tag = index
-            item.state = (index == selectedIndex) ? .on : .off
-            menu.addItem(item)
-        }
-
-        let origin = NSPoint(x: 0, y: anchorView.bounds.height + 4)
-        menu.popUp(positioning: nil, at: origin, in: anchorView)
-
-        if let chosen = proxy.selectedIndex, chosen != selectedIndex {
-            onSelect(chosen)
-        }
-    }
-}
-
-@MainActor
-private struct MonochromeStepper: View {
-    let canDecrement: Bool
-    let canIncrement: Bool
-    let decrementLabel: String
-    let incrementLabel: String
-    let onDecrement: () -> Void
-    let onIncrement: () -> Void
-
-    @State private var hoveredSide: Side?
-    @Environment(\.conchPalette) private var palette
-
-    private enum Side {
-        case decrement
-        case increment
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            stepperSegment(
-                symbol: "minus",
-                side: .decrement,
-                label: decrementLabel,
-                isEnabled: canDecrement,
-                action: onDecrement
-            )
-
-            palette.hairline
-                .frame(width: 1, height: 14)
-
-            stepperSegment(
-                symbol: "plus",
-                side: .increment,
-                label: incrementLabel,
-                isEnabled: canIncrement,
-                action: onIncrement
-            )
-        }
-        .frame(height: 24)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(palette.elevated)
-        )
-        .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(palette.hairline, lineWidth: 1)
-        )
-    }
-
-    private func stepperSegment(
-        symbol: String,
-        side: Side,
-        label: String,
-        isEnabled: Bool,
-        action: @escaping () -> Void
-    ) -> some View {
-        let isHovered = (hoveredSide == side) && isEnabled
-        return Button(action: action) {
-            Image(systemName: symbol)
-                .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(isHovered ? palette.textPrimary : palette.textSecondary)
-                .frame(width: 24, height: 24)
-                .background(isHovered ? palette.hoverRow : .clear)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .disabled(!isEnabled)
-        .opacity(isEnabled ? 1 : 0.35)
-        .accessibilityLabel(label)
-        .onHover { hovering in
-            if hovering {
-                hoveredSide = side
-            } else if hoveredSide == side {
-                hoveredSide = nil
-            }
-        }
-    }
-}
-
-@MainActor
-private struct MonochromeTextField: View {
-    let placeholder: String
-    @Binding var text: String
-    let width: CGFloat
-    let height: CGFloat
-    let onCommit: () -> Void
-
-    @FocusState private var isFocused: Bool
-    @Environment(\.conchPalette) private var palette
-
-    var body: some View {
-        ZStack(alignment: .leading) {
-            if text.isEmpty {
-                Text(placeholder)
-                    .font(.system(size: 12, design: .monospaced))
-                    .foregroundStyle(palette.textMuted)
-                    .lineLimit(1)
-                    .allowsHitTesting(false)
-            }
-
-            TextField("", text: $text)
-                .textFieldStyle(.plain)
-                .focusEffectDisabled()
-                .focused($isFocused)
-                .font(.system(size: 12, design: .monospaced))
-                .foregroundStyle(palette.textPrimary)
-                .onSubmit(onCommit)
-        }
-        .padding(.horizontal, 8)
-        .frame(width: width, height: height)
-        .background(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(palette.colorScheme == .light ? palette.elevated : palette.sidebar)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .strokeBorder(
-                    isFocused ? palette.hairlineElevated : palette.hairline,
-                    lineWidth: 1
-                )
-        )
-        .onChange(of: isFocused) { wasFocused, nowFocused in
-            if wasFocused && !nowFocused {
-                onCommit()
-            }
-        }
-    }
-}
-
-@MainActor
-private struct MonochromeToggle: View {
-    let label: String
-    @Binding var isOn: Bool
-
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @Environment(\.conchPalette) private var palette
-
-    private var isLight: Bool {
-        palette.colorScheme == .light
-    }
-
-    private var trackFill: Color {
-        if isLight {
-            return isOn ? palette.textPrimary.opacity(0.84) : palette.activeRow
-        }
-        return isOn ? palette.activeRow : palette.sidebar
-    }
-
-    private var trackBorder: Color {
-        if isLight {
-            return isOn ? .clear : palette.hairlineElevated
-        }
-        return isOn ? palette.hairlineElevated : palette.hairline
-    }
-
-    private var knobFill: Color {
-        if isLight {
-            return palette.elevated
-        }
-        return isOn ? palette.textPrimary : palette.textMuted
-    }
-
-    var body: some View {
-        Button {
-            isOn.toggle()
-        } label: {
-            ZStack(alignment: isOn ? .trailing : .leading) {
-                Capsule(style: .continuous)
-                    .fill(trackFill)
-                    .overlay(
-                        Capsule(style: .continuous)
-                            .strokeBorder(trackBorder, lineWidth: 1)
-                    )
-
-                Circle()
-                    .fill(knobFill)
-                    .overlay(
-                        Circle()
-                            .strokeBorder(
-                                isLight && !isOn ? palette.hairline : .clear,
-                                lineWidth: 1
-                            )
-                    )
-                    .frame(width: 12, height: 12)
-                    .padding(3)
-            }
-            .frame(width: 34, height: 18)
-            .contentShape(Capsule(style: .continuous))
-            .animation(reduceMotion ? nil : ConchTheme.tabAnimation, value: isOn)
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(label)
-        .accessibilityValue(isOn ? "On" : "Off")
-    }
-}
-
-@MainActor
-private struct MonochromeActionButton: View {
-    let title: String
-    let action: () -> Void
-
-    @State private var isHovered = false
-    @Environment(\.conchPalette) private var palette
-
-    var body: some View {
-        Button(action: action) {
-            Text(title)
-                .font(.system(size: 11.5, weight: .medium))
-                .foregroundStyle(isHovered ? palette.textPrimary : palette.textSecondary)
-                .padding(.horizontal, 10)
-                .frame(height: 24)
-                .background(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .fill(isHovered ? palette.activeRow : palette.elevated)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: 5, style: .continuous)
-                        .strokeBorder(
-                            isHovered ? palette.hairlineElevated : palette.hairline,
-                            lineWidth: 1
-                        )
-                )
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { isHovered = $0 }
     }
 }

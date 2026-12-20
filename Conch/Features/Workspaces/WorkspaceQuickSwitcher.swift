@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+// MARK: - Selection & Fuzzy Matching
+
 /// Pure selection index arithmetic for the workspace quick switcher.
 nonisolated enum WorkspaceQuickSwitcherSelection {
     static func clampedIndex(_ index: Int, count: Int) -> Int {
@@ -83,6 +85,8 @@ nonisolated enum WorkspaceMatcher {
         return remaining.isEmpty
     }
 }
+
+// MARK: - Quick Switcher View
 
 private enum SwitcherEntry: Identifiable {
     case open(Workspace)
@@ -252,6 +256,8 @@ struct WorkspaceQuickSwitcher: View {
         }
     }
 
+    // MARK: Actions
+
     private func moveSelection(by delta: Int) {
         selectedIndex = WorkspaceQuickSwitcherSelection.movedIndex(
             from: selectedIndex,
@@ -280,6 +286,8 @@ struct WorkspaceQuickSwitcher: View {
         appState.isQuickSwitcherOpen = false
     }
 }
+
+// MARK: - Switcher Row
 
 @MainActor
 private struct SwitcherRow: View {

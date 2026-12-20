@@ -2,6 +2,7 @@ import Foundation
 import GhosttyTerminal
 import Observation
 
+/// Named terminal tab inside a workspace owning a binary split-pane tree and focused pane ID.
 @Observable
 @MainActor
 final class TerminalTab: Identifiable {

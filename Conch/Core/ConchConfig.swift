@@ -1,5 +1,7 @@
 import Foundation
 
+// MARK: - Theme & Input Option Presets
+
 nonisolated enum ConchThemePreset: String, CaseIterable, Identifiable, Codable, Sendable {
     case conchAbyss = "conch-abyss"
     case ghosttyDark = "ghostty-dark"
@@ -67,6 +69,8 @@ nonisolated enum OptionAsAltMode: String, CaseIterable, Identifiable, Codable, S
     }
 }
 
+// MARK: - Diagnostics & Config Model
+
 nonisolated struct ConfigDiagnostic: Identifiable, Equatable, Sendable {
     let id: String
     let line: Int
@@ -88,6 +92,7 @@ nonisolated struct ConchConfigLoadResult: Equatable, Sendable {
     let warnings: [ConfigDiagnostic]
 }
 
+/// Global Conch settings and named tab presets loaded from `~/.config/conch/config.toml`.
 nonisolated struct ConchConfig: Equatable, Sendable {
     static let fontSizeRange: ClosedRange<Double> = 9.0...32.0
     static let fallbackFontFamily = "SF Mono"
@@ -110,6 +115,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var dockedInputBar: Bool = true
     var optionAsAlt: OptionAsAltMode = .off
     var presets: [String: [TabRecipe]] = ["default": ConchConfig.builtInDefaultPreset]
+
+    // MARK: Presets & Normalization
 
     func resolvedPreset(named rawName: String?) -> [TabRecipe]? {
         let key: String
@@ -192,6 +199,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     static func clampedNotificationThreshold(_ value: Int) -> Int {
         min(max(value, notificationThresholdRange.lowerBound), notificationThresholdRange.upperBound)
     }
+
+    // MARK: Parsing & Serialization
 
     static func parse(_ toml: String) -> ConchConfig {
         parseWithDiagnostics(toml).config
@@ -489,6 +498,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         }
     }
 
+    // MARK: Disk Loading & Saving
+
     static func loadWithDiagnostics(from url: URL = defaultURL) -> ConchConfigLoadResult {
         guard let data = try? Data(contentsOf: url),
             let contents = String(data: data, encoding: .utf8)
@@ -582,6 +593,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         try Data(serializedTOML().utf8).write(to: url, options: .atomic)
     }
 }
+
+// MARK: - Tab Recipe & TOML Helpers
 
 nonisolated struct TabRecipe: Equatable, Sendable {
     let name: String

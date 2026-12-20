@@ -3,6 +3,8 @@ import CoreGraphics
 import GhosttyTerminal
 import QuartzCore
 
+// MARK: - Host Shortcut Classification
+
 /// Pure classification of key chords that Conch's menu bar owns and the terminal must not swallow.
 nonisolated enum TerminalHostShortcuts {
     private static let commandCharacters: Set<String> = [
@@ -51,6 +53,8 @@ nonisolated enum TerminalHostShortcuts {
         }
     }
 }
+
+// MARK: - Link & Block Hover Geometry
 
 nonisolated struct TerminalLinkSpan: Equatable, Sendable {
     let row: Int
@@ -150,6 +154,8 @@ nonisolated enum TerminalLinkUnderlineLayout {
     }
 }
 
+// MARK: - Conch Terminal View
+
 /// Terminal surface view that paints the active theme background before Metal's first frame,
 /// routes Conch's menu-bar shortcuts past Ghostty, and forwards Cmd-hover / passive block-hover hooks.
 @MainActor
@@ -236,6 +242,8 @@ final class ConchTerminalView: TerminalView {
             NSEvent.removeMonitor(monitor)
         }
     }
+
+    // MARK: Lifecycle & Layout
 
     func setThemeBackgroundColor(_ color: CGColor) {
         themeBackgroundColor = color
@@ -344,6 +352,8 @@ final class ConchTerminalView: TerminalView {
         }
     }
 
+    // MARK: Responder & Keyboard Input
+
     override var acceptsFirstResponder: Bool {
         TerminalInputBarPolicy.terminalAcceptsFirstResponder(
             isDockedInputActive: isDockedInputActive
@@ -409,6 +419,8 @@ final class ConchTerminalView: TerminalView {
         }
         return super.performKeyEquivalent(with: event)
     }
+
+    // MARK: Mouse, Command-Hover & Block Hover
 
     override func mouseDown(with event: NSEvent) {
         let isCommandClick = event.modifierFlags.contains(.command) && event.clickCount == 1
@@ -593,6 +605,8 @@ final class ConchTerminalView: TerminalView {
             onContentInvalidated?()
         }
     }
+
+    // MARK: Link Underline & Layer Backing
 
     private func evaluateCommandHover(at localPoint: CGPoint) {
         let surfacePoint = CGPoint(x: localPoint.x, y: bounds.height - localPoint.y)

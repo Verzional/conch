@@ -2,6 +2,8 @@ import AppKit
 import Foundation
 import GhosttyTerminal
 
+// MARK: - Scrollback Capture Models
+
 /// Temp-file paths Ghostty wrote for a scrollback/screen dump (consumed and deleted off-main).
 nonisolated struct ScrollbackFilePaths: Sendable {
     let scrollbackPath: String?
@@ -12,6 +14,8 @@ nonisolated enum ScrollbackFileCaptureResult: Sendable {
     case files(ScrollbackFilePaths)
     case skipped
 }
+
+// MARK: - Terminal Interaction Controller
 
 /// Bridges Ghostty's synchronous `onOpenURL`/`onHoverLink` hooks, `Cmd+Click` file-path fallback,
 /// calm `Cmd`-hold hover previews, per-block hover tracking, and `⌘⇧C` command block copying.
@@ -58,6 +62,8 @@ final class TerminalInteractionController {
         self.fallbackWorkingDirectory = fallbackWorkingDirectory
         self.externalEditor = externalEditor
     }
+
+    // MARK: - Hook Attachment & Lifecycle
 
     func attach(to state: TerminalViewState) {
         self.state = state
@@ -166,6 +172,8 @@ final class TerminalInteractionController {
             onSurfaceNonZeroLayout?()
         }
     }
+
+    // MARK: - Search, Block Copy & Scrollback Capture
 
     func needsConfirmClose(paneIsCommandRunning: Bool) -> Bool {
         if paneIsCommandRunning {
@@ -604,6 +612,8 @@ final class TerminalInteractionController {
     /// Reads exact top-down viewport rows `0..<metrics.rows` directly from Ghostty's live grid
     /// via `readCells(..., viewport: true)` (zero temp files, exact row alignment even on
     /// bottom-anchored screens), falling back to normalized `write_screen_file:open` if needed.
+    // MARK: - Surface Capture & Working Directory Helpers
+
     private func captureViewportLines(
         from surface: TerminalSurface,
         metrics: TerminalGridMetrics?

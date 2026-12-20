@@ -1,6 +1,8 @@
 import AppKit
 import SwiftUI
 
+// MARK: - History Search State
+
 /// Pure state machine for the `⌃R` reverse fuzzy history search popover.
 nonisolated struct HistorySearchState: Equatable, Sendable {
     private(set) var isOpen: Bool = false
@@ -90,6 +92,8 @@ nonisolated struct HistorySearchFocusRequest: Equatable, Sendable {
     }
 }
 
+// MARK: - History Search Popover View
+
 /// Upward-anchored calm monochrome reverse fuzzy history search popover rendered
 /// directly above `TerminalInputBar` with zero PTY reflow (`SIGWINCH`).
 @MainActor
@@ -173,6 +177,8 @@ struct HistorySearchPopoverView: View {
         .shadow(color: .black.opacity(palette.popoverShadowOpacity), radius: 12, y: 4)
         .contentShape(Rectangle())
     }
+
+    // MARK: Subviews
 
     private var headerRow: some View {
         HStack(spacing: 7) {

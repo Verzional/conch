@@ -32,6 +32,7 @@ nonisolated struct WorkspaceGitSnapshot: Equatable, Sendable {
     )
 }
 
+/// Project folder container owning an ordered list of terminal tabs and live read-only Git status.
 @Observable
 @MainActor
 final class Workspace: Identifiable {
