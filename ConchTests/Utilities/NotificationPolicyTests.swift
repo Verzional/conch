@@ -249,13 +249,12 @@ struct NotificationPolicyTests {
 
     @MainActor
     @Test func appStateFocusTabSwitchesWorkspaceAndTabAndDismissesOverlays() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-notify-focus-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let root = try TestFixtures.makeTempDirectory(prefix: "conch-notify-focus")
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let suiteName = "conch.notify.focus.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "conch.notify.focus"
+        )
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let appState = AppState(

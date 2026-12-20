@@ -164,15 +164,8 @@ struct TerminalPaneTreeTests {
         #expect(restored.pane(id: paneC.id)?.restoredScrollback == "scrollback-c")
     }
 
-    private func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-split-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
-    }
-
     @Test func appStateSplitInheritsCWDConfiguresSurfaceAndPersistsAcrossRelaunch() async throws {
-        let tempDir = try makeTempDirectory()
+        let tempDir = try TestFixtures.makeTempDirectory(prefix: "conch-split-tests")
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let workspaceDir = tempDir.appendingPathComponent("repo", isDirectory: true)
@@ -181,8 +174,9 @@ struct TerminalPaneTreeTests {
 
         let dbURL = tempDir.appendingPathComponent("session.sqlite")
         let configURL = tempDir.appendingPathComponent("config.toml")
-        let suiteName = "conch.test.split.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "conch.test.split"
+        )
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let appState = AppState(
@@ -255,13 +249,14 @@ struct TerminalPaneTreeTests {
     }
 
     @Test func appStateFocusNavigationAndCloseFocusedPaneBehavior() throws {
-        let tempDir = try makeTempDirectory()
+        let tempDir = try TestFixtures.makeTempDirectory(prefix: "conch-split-tests")
         defer { try? FileManager.default.removeItem(at: tempDir) }
 
         let dbURL = tempDir.appendingPathComponent("session.sqlite")
         let configURL = tempDir.appendingPathComponent("config.toml")
-        let suiteName = "conch.test.split.nav.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "conch.test.split.nav"
+        )
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let appState = AppState(

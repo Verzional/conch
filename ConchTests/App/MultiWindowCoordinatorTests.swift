@@ -7,17 +7,11 @@ import Testing
 @MainActor
 struct MultiWindowCoordinatorTests {
     private func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-multiwindow-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try TestFixtures.makeTempDirectory(prefix: "conch-multiwindow")
     }
 
     private func makeIsolatedDefaults() -> UserDefaults {
-        let suiteName = "com.conch.tests.multiwindow.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        return defaults
+        TestFixtures.makeIsolatedUserDefaults(prefix: "com.conch.tests.multiwindow").defaults
     }
 
     @Test func hostShortcutsIncludeNewWindowAndCloseWindowWhilePreservingControlKeys() {

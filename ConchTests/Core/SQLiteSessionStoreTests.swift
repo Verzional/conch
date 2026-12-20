@@ -7,10 +7,7 @@ import Testing
 
 struct SQLiteSessionStoreTests {
     private func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-sqlite-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try TestFixtures.makeTempDirectory(prefix: "conch-sqlite")
     }
 
     @Test func roundTripsWorkspacesTabsOrderLastCwdAndActiveSelections() async throws {
@@ -240,8 +237,7 @@ struct SQLiteSessionStoreTests {
 
         let dbURL = root.appendingPathComponent("conch.sqlite")
         let configURL = root.appendingPathComponent("config.toml")
-        let suiteName = "conch.migration.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(prefix: "conch.migration")
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         defaults.set([wsA.path, wsB.path], forKey: AppState.legacyPersistedPathsKey)
@@ -825,7 +821,8 @@ struct SQLiteSessionStoreTests {
 
         let dbURL = root.appendingPathComponent("empty-session.sqlite")
         let configURL = root.appendingPathComponent("config.toml")
-        let defaults = UserDefaults(suiteName: "conch.test.\(UUID().uuidString)")!
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(prefix: "conch.test")
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         // Brand-new DB has `hasSavedSession == false` -> seeds `$HOME`.
         #expect(SQLiteSessionStore.loadSnapshotSync(from: dbURL).hasSavedSession == false)

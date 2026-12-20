@@ -6,10 +6,7 @@ import os
 
 struct WorkspaceWatcherTests {
     private func makeTempDirectory(prefix: String = "conch-watcher") throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(prefix)-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try TestFixtures.makeTempDirectory(prefix: prefix)
     }
 
     @discardableResult
@@ -372,8 +369,7 @@ struct WorkspaceWatcherTests {
         try runGit(["add", "hello.swift"], in: repo)
         try runGit(["commit", "-m", "init"], in: repo)
 
-        let suiteName = "conch.git.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(prefix: "conch.git.tests")
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let appState = AppState(
@@ -434,8 +430,9 @@ struct WorkspaceWatcherTests {
         try FileManager.default.createDirectory(at: ws1Dir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: ws2Dir, withIntermediateDirectories: true)
 
-        let suiteName = "conch.popover.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "conch.popover.tests"
+        )
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let appState = AppState(
@@ -550,8 +547,9 @@ struct WorkspaceWatcherTests {
         try runGit(["add", "README.md"], in: repo)
         try runGit(["commit", "-m", "initial"], in: repo)
 
-        let suiteName = "conch.git.branch.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "conch.git.branch.tests"
+        )
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let appState = AppState(
@@ -565,11 +563,13 @@ struct WorkspaceWatcherTests {
         )
         let workspace = appState.addWorkspace(url: repo)
 
-        var attempts = 0
-        while workspace.gitBranch == nil, attempts < 100 {
-            try await Task.sleep(for: .milliseconds(50))
-            attempts += 1
+        let populated = try await TestFixtures.waitUntil(
+            timeout: .seconds(5),
+            pollInterval: .milliseconds(10)
+        ) {
+            workspace.gitBranch != nil
         }
+        #expect(populated)
         #expect(workspace.gitBranch == "main")
         appState.stopWatchingWorkspaces()
     }

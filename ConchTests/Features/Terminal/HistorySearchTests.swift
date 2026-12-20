@@ -6,10 +6,7 @@ import Testing
 
 struct HistorySearchTests {
     private func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-history-search-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try TestFixtures.makeTempDirectory(prefix: "conch-history-search")
     }
 
     @Test func sqliteAggregatesGlobalAndActiveWorkspaceCommandFrequencies() async throws {

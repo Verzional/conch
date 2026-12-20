@@ -7,17 +7,11 @@ import Testing
 @MainActor
 struct ActiveProcessGuardTests {
     private func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-guard-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try TestFixtures.makeTempDirectory(prefix: "conch-guard-tests")
     }
 
     private func makeIsolatedDefaults() -> UserDefaults {
-        let suiteName = "com.conch.tests.guard.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
-        return defaults
+        TestFixtures.makeIsolatedUserDefaults(prefix: "com.conch.tests.guard").defaults
     }
 
     private func makeCoordinator(root: URL) -> AppWindowCoordinator {

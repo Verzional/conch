@@ -194,15 +194,14 @@ struct ConchConfigTests {
     }
 
     @Test @MainActor func appStateMaterializesDefaultConfigWithPresetsOnStartup() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-materialize-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let root = try TestFixtures.makeTempDirectory(prefix: "conch-materialize")
         defer { try? FileManager.default.removeItem(at: root) }
 
         let configURL = root.appendingPathComponent("config.toml")
         let dbURL = root.appendingPathComponent("conch.sqlite")
-        let suiteName = "conch.materialize.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "conch.materialize"
+        )
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         #expect(!FileManager.default.fileExists(atPath: configURL.path))

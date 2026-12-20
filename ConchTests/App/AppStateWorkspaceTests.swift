@@ -7,18 +7,14 @@ import Testing
 @MainActor
 struct AppStateWorkspaceTests {
     private func makeTempDirectory() throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-appstate-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
+        try TestFixtures.makeTempDirectory(prefix: "conch-appstate")
     }
 
     private func makeAppState(
         root: URL,
         loadPersistedWorkspaces: Bool = false
     ) -> (AppState, UserDefaults, String) {
-        let suiteName = "conch.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults()
         let state = AppState(
             userDefaults: defaults,
             configURL: root.appendingPathComponent("config.toml"),
@@ -35,7 +31,8 @@ struct AppStateWorkspaceTests {
         let root = try makeTempDirectory()
         defer { try? FileManager.default.removeItem(at: root) }
         let configURL = root.appendingPathComponent("config.toml")
-        let defaults = UserDefaults(suiteName: "conch.tests.\(UUID().uuidString)") ?? .standard
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults()
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let first = AppState(
             userDefaults: defaults,
@@ -364,8 +361,7 @@ struct AppStateWorkspaceTests {
 
         let dbURL = root.appendingPathComponent("conch.sqlite")
         let configURL = root.appendingPathComponent("config.toml")
-        let suite = "conch.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let (defaults, suite) = TestFixtures.makeIsolatedUserDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let state = AppState(
@@ -405,8 +401,7 @@ struct AppStateWorkspaceTests {
 
         let dbURL = root.appendingPathComponent("conch.sqlite")
         let configURL = root.appendingPathComponent("config.toml")
-        let suite = "conch.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let (defaults, suite) = TestFixtures.makeIsolatedUserDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let state = AppState(
@@ -476,8 +471,7 @@ struct AppStateWorkspaceTests {
         try customConfig.write(to: configURL, atomically: true, encoding: .utf8)
 
         let dbURL = root.appendingPathComponent("conch.sqlite")
-        let suite = "conch.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let (defaults, suite) = TestFixtures.makeIsolatedUserDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let state = AppState(
@@ -628,8 +622,7 @@ struct AppStateWorkspaceTests {
         try customConfig.write(to: configURL, atomically: true, encoding: .utf8)
 
         let dbURL = root.appendingPathComponent("conch.sqlite")
-        let suite = "conch.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite) ?? .standard
+        let (defaults, suite) = TestFixtures.makeIsolatedUserDefaults()
         defer { defaults.removePersistentDomain(forName: suite) }
 
         let state = AppState(

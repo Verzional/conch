@@ -7,10 +7,7 @@ import Testing
 @MainActor
 struct ExternalFolderResolverTests {
     private func makeTempDirectory() throws -> URL {
-        let dir = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-folder-resolver-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        try TestFixtures.makeTempDirectory(prefix: "conch-folder-resolver")
     }
 
     @Test func filterDirectoriesKeepsValidFoldersRejectsFilesMissingAndPackagesAndDeduplicates()

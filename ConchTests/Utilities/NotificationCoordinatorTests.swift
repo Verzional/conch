@@ -348,9 +348,7 @@ struct NotificationCoordinatorTests {
     }
 
     @Test func appStateAndWindowCoordinatorCancelPendingBellsAndRevalidateDelivery() async throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-notify-coord-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let root = try TestFixtures.makeTempDirectory(prefix: "conch-notify-coord")
         defer { try? FileManager.default.removeItem(at: root) }
 
         let ws1Dir = root.appendingPathComponent("ws-1", isDirectory: true)
@@ -358,8 +356,9 @@ struct NotificationCoordinatorTests {
         try FileManager.default.createDirectory(at: ws1Dir, withIntermediateDirectories: true)
         try FileManager.default.createDirectory(at: ws2Dir, withIntermediateDirectories: true)
 
-        let suiteName = "conch.notify.coord.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "conch.notify.coord"
+        )
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let barrier = DeterministicBarrier()

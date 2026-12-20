@@ -81,9 +81,10 @@ struct DiagnosticsBuilderTests {
         nested = "SECRET_NESTED"
         """.write(to: configURL, atomically: true, encoding: .utf8)
 
-        let suiteName = "com.conch.tests.diag.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defaults.removePersistentDomain(forName: suiteName)
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "com.conch.tests.diag"
+        )
+        defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let coordinator = AppWindowCoordinator(
             userDefaults: defaults,

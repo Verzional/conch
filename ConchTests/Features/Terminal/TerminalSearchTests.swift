@@ -80,13 +80,8 @@ struct TerminalSearchTests {
 
     @MainActor
     private func makeIsolatedAppState() throws -> (AppState, URL) {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-search-tests-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
-
-        let suiteName = "com.conch.tests.search.\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defaults.removePersistentDomain(forName: suiteName)
+        let root = try TestFixtures.makeTempDirectory(prefix: "conch-search-tests")
+        let (defaults, _) = TestFixtures.makeIsolatedUserDefaults(prefix: "com.conch.tests.search")
 
         let appState = AppState(
             userDefaults: defaults,

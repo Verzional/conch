@@ -297,13 +297,10 @@ struct TerminalConfigAdapterTests {
     }
 
     @Test func appStatePreConfiguresTabsBeforeMount() throws {
-        let root = FileManager.default.temporaryDirectory
-            .appendingPathComponent("conch-bootstrap-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+        let root = try TestFixtures.makeTempDirectory(prefix: "conch-bootstrap")
         defer { try? FileManager.default.removeItem(at: root) }
 
-        let suiteName = "conch.tests.\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName) ?? .standard
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults()
         defer { defaults.removePersistentDomain(forName: suiteName) }
 
         let state = AppState(
@@ -468,31 +465,43 @@ struct TerminalConfigAdapterTests {
         window.contentView = view
         window.layoutIfNeeded()
 
-        for _ in 0..<40 {
-            state.controller.tick()
-            try await Task.sleep(for: .milliseconds(25))
-            if state.workingDirectory != nil {
-                break
-            }
-        }
-        // Let one additional frame settle after OSC 7 so the initial screen wipe has landed.
-        try await Task.sleep(for: .milliseconds(40))
-        state.controller.tick()
-
-        var screenLines: [String] = []
-        if let surface = state.surface,
-            let metrics = state.surfaceSize,
-            metrics.rows > 0, metrics.columns > 0
-        {
-            for row in 0..<Int(metrics.rows) {
-                let start = row * Int(metrics.columns)
-                let end = start + Int(metrics.columns) - 1
-                if let text = surface.readCells(start...end, columns: Int(metrics.columns), viewport: true)?.text {
-                    screenLines.append(text)
+        func readScreenDump() -> String {
+            var screenLines: [String] = []
+            if let surface = state.surface,
+                let metrics = state.surfaceSize,
+                metrics.rows > 0, metrics.columns > 0
+            {
+                for row in 0..<Int(metrics.rows) {
+                    let start = row * Int(metrics.columns)
+                    let end = start + Int(metrics.columns) - 1
+                    if let text = surface.readCells(
+                        start...end, columns: Int(metrics.columns), viewport: true
+                    )?.text {
+                        screenLines.append(text)
+                    }
                 }
             }
+            return screenLines.joined(separator: "\n")
         }
-        let screenDump = screenLines.joined(separator: "\n")
+
+        let bashReady = try await TestFixtures.waitUntil(
+            timeout: .seconds(3),
+            pollInterval: .milliseconds(15)
+        ) {
+            state.controller.tick()
+            guard state.workingDirectory != nil,
+                let metrics = state.surfaceSize,
+                metrics.rows > 0, metrics.columns > 0
+            else {
+                return false
+            }
+            let dump = readScreenDump()
+            return !dump.contains("Last login:")
+                && !dump.contains("The default interactive shell is now zsh")
+        }
+        #expect(bashReady)
+
+        let screenDump = readScreenDump()
         #expect(state.workingDirectory == "/tmp" || state.workingDirectory == "/private/tmp")
         #expect(!screenDump.contains("Last login:"))
         #expect(!screenDump.contains("The default interactive shell is now zsh"))
@@ -578,17 +587,19 @@ struct TerminalConfigAdapterTests {
             window.contentView = view
             window.layoutIfNeeded()
 
-            for _ in 0..<60 {
-                state.controller.tick()
-                try await Task.sleep(for: .milliseconds(25))
-                if state.workingDirectory != nil {
-                    break
-                }
-            }
-            try await Task.sleep(for: .milliseconds(100))
-            state.controller.tick()
-
             let lastMarker = String(format: "RESTORE_LINE_%02d", lineCount)
+
+            let booted = try await TestFixtures.waitUntil(
+                timeout: .seconds(3),
+                pollInterval: .milliseconds(15)
+            ) {
+                state.controller.tick()
+                let snap = readNonEmptyRows(from: state)
+                return state.workingDirectory != nil && snap.rows >= 20
+                    && snap.lines.last?.text == lastMarker
+                    && snap.lines.last?.row == snap.rows - 2
+            }
+            #expect(booted, "shell=\(shell) timed out waiting for initial restored scrollback")
 
             let before = readNonEmptyRows(from: state)
             #expect(before.rows >= 20, "shell=\(shell) before=\(before)")
@@ -600,8 +611,18 @@ struct TerminalConfigAdapterTests {
             window.setContentSize(grownSize)
             view.frame = NSRect(origin: .zero, size: grownSize)
             window.layoutIfNeeded()
-            try await Task.sleep(for: .milliseconds(250))
-            state.controller.tick()
+            let grownSettled = try await TestFixtures.waitUntil(
+                timeout: .seconds(2),
+                pollInterval: .milliseconds(15)
+            ) {
+                state.controller.tick()
+                let snap = readNonEmptyRows(from: state)
+                return snap.rows > before.rows
+                    && snap.lines.last?.text == lastMarker
+                    && snap.lines.last?.row == snap.rows - 2
+                    && snap.lines.count == min(lineCount, snap.rows - 1)
+            }
+            #expect(grownSettled, "shell=\(shell) timed out waiting for grow reflow")
 
             let afterGrow = readNonEmptyRows(from: state)
             #expect(afterGrow.rows > before.rows)
@@ -615,15 +636,34 @@ struct TerminalConfigAdapterTests {
                 window.setContentSize(shrunkSize)
                 view.frame = NSRect(origin: .zero, size: shrunkSize)
                 window.layoutIfNeeded()
-                try await Task.sleep(for: .milliseconds(200))
-                state.controller.tick()
+                let shrunkSettled = try await TestFixtures.waitUntil(
+                    timeout: .seconds(2),
+                    pollInterval: .milliseconds(15)
+                ) {
+                    state.controller.tick()
+                    let snap = readNonEmptyRows(from: state)
+                    return snap.rows < afterGrow.rows
+                        && snap.lines.last?.text == lastMarker
+                        && snap.lines.last?.row == snap.rows - 2
+                }
+                #expect(shrunkSettled, "shell=\(shell) timed out waiting for shrink reflow")
 
                 let tallerSize = NSSize(width: 640, height: 670)
                 window.setContentSize(tallerSize)
                 view.frame = NSRect(origin: .zero, size: tallerSize)
                 window.layoutIfNeeded()
-                try await Task.sleep(for: .milliseconds(250))
-                state.controller.tick()
+                let secondGrowSettled = try await TestFixtures.waitUntil(
+                    timeout: .seconds(2),
+                    pollInterval: .milliseconds(15)
+                ) {
+                    state.controller.tick()
+                    let snap = readNonEmptyRows(from: state)
+                    return snap.rows > afterGrow.rows
+                        && snap.lines.last?.text == lastMarker
+                        && snap.lines.last?.row == snap.rows - 2
+                        && snap.lines.count == min(lineCount, snap.rows - 1)
+                }
+                #expect(secondGrowSettled, "shell=\(shell) timed out waiting for second grow reflow")
 
                 let afterSecondGrow = readNonEmptyRows(from: state)
                 #expect(afterSecondGrow.rows > afterGrow.rows)
@@ -714,41 +754,67 @@ struct TerminalConfigAdapterTests {
             window.contentView = view
             window.layoutIfNeeded()
 
-            for _ in 0..<80 {
-                state.controller.tick()
-                try await Task.sleep(for: .milliseconds(25))
-                if state.workingDirectory != nil {
-                    break
-                }
-            }
-            try await Task.sleep(for: .milliseconds(100))
-            state.controller.tick()
-
             let firstMarker = "LINE_01"
             let lastMarker = String(format: "LINE_%02d", lineCount)
+
+            let booted = try await TestFixtures.waitUntil(
+                timeout: .seconds(3),
+                pollInterval: .milliseconds(15)
+            ) {
+                state.controller.tick()
+                let snap = readViewport(state)
+                return state.workingDirectory != nil && snap.lines.last?.text == lastMarker
+            }
+            #expect(booted, "shell=\(shell) L=\(lineCount) timed out waiting for boot")
 
             // Path A: 26x39 -> 50x57 2D grow (unwraps the 48-char line while growing vertically)
             window.setContentSize(size50)
             view.frame = NSRect(origin: .zero, size: size50)
             window.layoutIfNeeded()
-            try await Task.sleep(for: .milliseconds(250))
-            state.controller.tick()
+            let growSettled = try await TestFixtures.waitUntil(
+                timeout: .seconds(2),
+                pollInterval: .milliseconds(15)
+            ) {
+                state.controller.tick()
+                let snap = readViewport(state)
+                return snap.rows >= 45
+                    && snap.lines.count == lineCount
+                    && snap.lines.first?.text == firstMarker
+                    && snap.lines.last?.text == lastMarker
+                    && snap.lines.last?.row == snap.rows - 2
+            }
+            #expect(growSettled, "shell=\(shell) L=\(lineCount) timed out waiting for 2D grow")
 
             let afterGrow = readViewport(state)
             #expect(afterGrow.rows >= 45, "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
-            #expect(afterGrow.lines.count == lineCount, "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
+            #expect(
+                afterGrow.lines.count == lineCount,
+                "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)"
+            )
             #expect(afterGrow.lines.first?.text == firstMarker, "shell=\(shell) L=\(lineCount)")
             #expect(afterGrow.lines.last?.text == lastMarker, "shell=\(shell) L=\(lineCount)")
             #expect(
                 afterGrow.lines.last?.row == afterGrow.rows - 2,
-                "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)")
+                "shell=\(shell) L=\(lineCount) afterGrow=\(afterGrow)"
+            )
 
             // Path B: 50x57 -> 36x57 shrink after grow
             window.setContentSize(size36)
             view.frame = NSRect(origin: .zero, size: size36)
             window.layoutIfNeeded()
-            try await Task.sleep(for: .milliseconds(250))
-            state.controller.tick()
+            let shrinkSettled = try await TestFixtures.waitUntil(
+                timeout: .seconds(2),
+                pollInterval: .milliseconds(15)
+            ) {
+                state.controller.tick()
+                let snap = readViewport(state)
+                return snap.rows >= 32 && snap.rows < afterGrow.rows
+                    && snap.lines.count == lineCount
+                    && snap.lines.first?.text == firstMarker
+                    && snap.lines.last?.text == lastMarker
+                    && snap.lines.last?.row == snap.rows - 2
+            }
+            #expect(shrinkSettled, "shell=\(shell) L=\(lineCount) timed out waiting for shrink")
 
             let afterShrink = readViewport(state)
             #expect(afterShrink.rows >= 32 && afterShrink.rows < afterGrow.rows)
