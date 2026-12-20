@@ -64,4 +64,22 @@ struct WorkspaceQuickSwitcherTests {
                 == "/hm/meh/code")
         #expect(PathDisplayFormatter.abbreviatedPath("/opt/x", homePath: "/hm/me") == "/opt/x")
     }
+
+    @Test func selectionMovementClampsAndWrapsAcrossEntries() {
+        #expect(WorkspaceQuickSwitcherSelection.clampedIndex(3, count: 0) == 0)
+        #expect(WorkspaceQuickSwitcherSelection.clampedIndex(-2, count: 4) == 0)
+        #expect(WorkspaceQuickSwitcherSelection.clampedIndex(9, count: 4) == 3)
+        #expect(WorkspaceQuickSwitcherSelection.clampedIndex(2, count: 4) == 2)
+
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: 0, by: 1, count: 0) == 0)
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: 0, by: 1, count: 1) == 0)
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: 0, by: -1, count: 1) == 0)
+
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: 0, by: 1, count: 3) == 1)
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: 2, by: 1, count: 3) == 0)
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: 0, by: -1, count: 3) == 2)
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: 1, by: -1, count: 3) == 0)
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: 10, by: 1, count: 3) == 0)
+        #expect(WorkspaceQuickSwitcherSelection.movedIndex(from: -5, by: -1, count: 3) == 2)
+    }
 }

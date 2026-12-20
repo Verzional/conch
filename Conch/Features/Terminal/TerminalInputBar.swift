@@ -1009,8 +1009,7 @@ private struct TerminalCommandEditor: NSViewRepresentable {
             textView.setWantsFocus(effectiveFocused)
             if effectiveFocused {
                 textView.requestFocusIfNeeded()
-            } else if !isVisible,
-                let window = textView.window,
+            } else if let window = textView.window,
                 window.firstResponder === textView
             {
                 window.makeFirstResponder(nil)
