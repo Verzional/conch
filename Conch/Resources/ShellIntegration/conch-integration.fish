@@ -247,7 +247,12 @@ function _conch_precmd --on-event fish_prompt
             set -g _CONCH_RAN_INITIAL_COMMAND 1
             set -g _conch_did_initial_anchor 1
             set -g _CONCH_AT_INITIAL_ANCHOR 0
-            printf '\e[?25h\e]133;C\a'
+            if _conch_is_docked
+                printf '\e[2J\e[3J\e[999;1H\e[?25h'
+            else
+                printf '\e[?25h'
+            end
+            printf '\e]133;C\a'
             eval "$_conch_init_cmd"
             set -l _conch_init_rc $status
             printf '\e]133;D;%d\a' $_conch_init_rc

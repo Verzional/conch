@@ -355,7 +355,11 @@ if (( ${+CONCH_INITIAL_COMMAND} )) && [[ -n "$CONCH_INITIAL_COMMAND" ]]; then
     _conch_fallback_command_ran=1
   fi
 
-  builtin printf '\e[?25h'
+  if _conch_is_docked; then
+    builtin printf '\e[2J\e[3J\e[999;1H\e[?25h'
+  else
+    builtin printf '\e[?25h'
+  fi
   builtin print -n -- $'\e]133;C\a'
   eval -- "$_conch_init_cmd"
   typeset -g _conch_init_rc=$?

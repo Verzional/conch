@@ -885,4 +885,108 @@ struct TerminalConfigAdapterTests {
         #expect(output.contains("PROMPT_SUPPRESSED=yes"), "Expected prompt suppression under nounset: \(output)")
         #expect(output.contains("CLASSIC_OK=yes"), "Expected classic toggle under nounset: \(output)")
     }
+
+    @Test func initialCommandBottomAnchorsOnlyWhenDockedAcrossAllShells() throws {
+        struct ShellCase {
+            let label: String
+            let defaultShell: String
+            let relativePath: String
+            let initMarker: String
+            let usesBuiltinPrintf: Bool
+            let forbidsEvalDoubleDash: Bool
+        }
+
+        let cases = [
+            ShellCase(
+                label: "zsh",
+                defaultShell: "/bin/zsh",
+                relativePath: "conch-integration",
+                initMarker: "_conch_init_cmd=\"$CONCH_INITIAL_COMMAND\"",
+                usesBuiltinPrintf: true,
+                forbidsEvalDoubleDash: false
+            ),
+            ShellCase(
+                label: "bash",
+                defaultShell: "/bin/bash",
+                relativePath: "conch-integration",
+                initMarker: "_conch_init_cmd=\"$CONCH_INITIAL_COMMAND\"",
+                usesBuiltinPrintf: true,
+                forbidsEvalDoubleDash: false
+            ),
+            ShellCase(
+                label: "fish",
+                defaultShell: "/opt/homebrew/bin/fish",
+                relativePath: "fish/vendor_conf.d/conch-integration.fish",
+                initMarker: "set -l _conch_init_cmd \"$CONCH_INITIAL_COMMAND\"",
+                usesBuiltinPrintf: false,
+                forbidsEvalDoubleDash: true
+            ),
+        ]
+
+        for shellCase in cases {
+            let stagedDir = try #require(
+                ConchShellIntegration.preparedStagingDirectory(
+                    defaultShell: shellCase.defaultShell,
+                    bundle: .main
+                ),
+                "Missing staged directory for \(shellCase.label)"
+            )
+            let scriptURL = stagedDir.appendingPathComponent(shellCase.relativePath)
+            let content = try String(contentsOf: scriptURL, encoding: .utf8)
+
+            let initAssignRange = try #require(
+                content.range(of: shellCase.initMarker),
+                "Missing CONCH_INITIAL_COMMAND assignment in \(shellCase.label)"
+            )
+            let evalRange = try #require(
+                content.range(of: "eval ", range: initAssignRange.upperBound..<content.endIndex),
+                "Missing eval in CONCH_INITIAL_COMMAND block for \(shellCase.label)"
+            )
+            let block = String(content[initAssignRange.lowerBound..<evalRange.upperBound])
+
+            let dockedRange = try #require(
+                block.range(of: "if _conch_is_docked"),
+                "Missing docked mode guard before CONCH_INITIAL_COMMAND eval in \(shellCase.label)"
+            )
+            let elseRange = try #require(
+                block.range(of: "else", range: dockedRange.upperBound..<block.endIndex),
+                "Missing classic mode branch in CONCH_INITIAL_COMMAND block for \(shellCase.label)"
+            )
+            let oscCRange = try #require(
+                block.range(of: "\\e]133;C\\a", range: elseRange.upperBound..<block.endIndex),
+                "Missing OSC 133;C after anchor guard in \(shellCase.label)"
+            )
+
+            let dockedBranch = String(block[dockedRange.upperBound..<elseRange.lowerBound])
+            let classicBranch = String(block[elseRange.upperBound..<oscCRange.lowerBound])
+
+            let expectedPrintf = shellCase.usesBuiltinPrintf ? "builtin printf" : "printf"
+            #expect(
+                dockedBranch.contains("\(expectedPrintf) '\\e[2J\\e[3J\\e[999;1H\\e[?25h'"),
+                "Docked branch must clear and bottom-anchor before initial command in \(shellCase.label)"
+            )
+            #expect(
+                classicBranch.contains("\(expectedPrintf) '\\e[?25h'"),
+                "Classic branch must restore cursor visibility in \(shellCase.label)"
+            )
+            #expect(
+                !classicBranch.contains("\\e[2J") && !classicBranch.contains("\\e[3J")
+                    && !classicBranch.contains("\\e[999;1H"),
+                "Classic branch must not clear or bottom-jump in \(shellCase.label)"
+            )
+            #expect(
+                block.contains("_CONCH_RAN_INITIAL_COMMAND"),
+                "Initial command flag must stay set in \(shellCase.label)"
+            )
+            if shellCase.forbidsEvalDoubleDash {
+                let evalLineEnd =
+                    content[evalRange.lowerBound...].firstIndex(of: "\n") ?? content.endIndex
+                let evalLine = String(content[evalRange.lowerBound..<evalLineEnd])
+                #expect(
+                    !evalLine.contains("eval --"),
+                    "Fish script must avoid `eval --`: \(evalLine)"
+                )
+            }
+        }
+    }
 }

@@ -451,7 +451,12 @@ if [[ -n "${CONCH_INITIAL_COMMAND:-}" ]]; then
   _CONCH_AT_RESTORED_ANCHOR=0
   _conch_restored_line_lens=""
 
-  builtin printf '\e[?25h\e]133;C\a'
+  if _conch_is_docked; then
+    builtin printf '\e[2J\e[3J\e[999;1H\e[?25h'
+  else
+    builtin printf '\e[?25h'
+  fi
+  builtin printf '\e]133;C\a'
   eval -- "$_conch_init_cmd"
   _conch_init_rc=$?
   unset _conch_init_cmd
