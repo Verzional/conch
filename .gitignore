@@ -8,6 +8,7 @@ xcuserdata/
 *.xcscmblueprint
 DerivedData/
 build/
+.release-build/
 *.moved-aside
 *.hmap
 *.dSYM.zip
