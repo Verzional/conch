@@ -598,4 +598,108 @@ struct MultiWindowCoordinatorTests {
         #expect(coordinator.visibleConfigWarnings.isEmpty)
         #expect(coordinator.dismissedWarningsFingerprint == nil)
     }
+
+    @Test func liveFontSizeZoomClampsBroadcastsAcrossWindowsAndResetsToFallback() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let primary = coordinator.makeWindowState(windowID: UUID())
+        let secondary = coordinator.makeWindowState(windowID: UUID())
+
+        #expect(coordinator.config.fontSize == ConchConfig.fallbackFontSize)
+        coordinator.adjustFontSize(by: 1.0)
+        #expect(coordinator.config.fontSize == 14.0)
+        #expect(primary.config.fontSize == 14.0)
+        #expect(secondary.config.fontSize == 14.0)
+
+        // Clamp upper bound (32.0).
+        coordinator.adjustFontSize(by: 50.0)
+        #expect(coordinator.config.fontSize == ConchConfig.fontSizeRange.upperBound)
+        #expect(primary.config.fontSize == ConchConfig.fontSizeRange.upperBound)
+        #expect(secondary.config.fontSize == ConchConfig.fontSizeRange.upperBound)
+
+        // Clamp lower bound (9.0).
+        coordinator.adjustFontSize(by: -100.0)
+        #expect(coordinator.config.fontSize == ConchConfig.fontSizeRange.lowerBound)
+        #expect(primary.config.fontSize == ConchConfig.fontSizeRange.lowerBound)
+        #expect(secondary.config.fontSize == ConchConfig.fontSizeRange.lowerBound)
+
+        // Reset to fallback (13.0) and verify persistence.
+        coordinator.resetFontSize()
+        await coordinator.flushConfigPersistence()
+        #expect(coordinator.config.fontSize == ConchConfig.fallbackFontSize)
+        #expect(primary.config.fontSize == ConchConfig.fallbackFontSize)
+        #expect(secondary.config.fontSize == ConchConfig.fallbackFontSize)
+        #expect(ConchConfig.load(from: configURL).fontSize == ConchConfig.fallbackFontSize)
+    }
+
+    @Test func reloadConfigFromDiskBroadcastsResurfacesDismissedWarningsAndDoesNotRewriteFile()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+        let primary = coordinator.makeWindowState(windowID: UUID())
+        let secondary = coordinator.makeWindowState(windowID: UUID())
+
+        // Write an external edit containing a valid change AND a parse warning.
+        let editedTOML = """
+            # External user comment that reload must never overwrite
+            font_size = 16
+            theme = "tokyo-night"
+            bogus_setting = 123
+            """
+        try editedTOML.write(to: configURL, atomically: true, encoding: .utf8)
+
+        coordinator.reloadConfigFromDisk()
+        #expect(coordinator.config.fontSize == 16)
+        #expect(coordinator.config.theme == .tokyoNight)
+        #expect(primary.config.fontSize == 16)
+        #expect(secondary.config.theme == .tokyoNight)
+        #expect(coordinator.visibleConfigWarnings.count == 1)
+
+        // Dismiss warnings, then explicitly reload again: banner must reappear.
+        coordinator.dismissConfigWarnings()
+        #expect(coordinator.visibleConfigWarnings.isEmpty)
+
+        coordinator.reloadConfigFromDisk()
+        #expect(coordinator.dismissedWarningsFingerprint == nil)
+        #expect(coordinator.visibleConfigWarnings.count == 1)
+
+        // Verify config.toml was NOT overwritten by reloadConfigFromDisk().
+        let onDisk = try String(contentsOf: configURL, encoding: .utf8)
+        #expect(onDisk == editedTOML)
+
+        // Fixing the file and reloading clears warnings automatically.
+        let cleanTOML = """
+            font_size = 15
+            theme = "conch-pearl"
+            """
+        try cleanTOML.write(to: configURL, atomically: true, encoding: .utf8)
+        coordinator.reloadConfigFromDisk()
+        #expect(coordinator.config.fontSize == 15)
+        #expect(coordinator.config.theme == .conchPearl)
+        #expect(primary.config.theme == .conchPearl)
+        #expect(secondary.config.theme == .conchPearl)
+        #expect(coordinator.visibleConfigWarnings.isEmpty)
+    }
 }

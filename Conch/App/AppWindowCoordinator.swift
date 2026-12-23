@@ -633,6 +633,31 @@ final class AppWindowCoordinator {
         }
     }
 
+    func adjustFontSize(by delta: Double) {
+        let clamped = ConchConfig.clampedFontSize(config.fontSize + delta)
+        guard clamped != config.fontSize else { return }
+        var updated = config
+        updated.fontSize = clamped
+        updateConfig(updated)
+    }
+
+    func resetFontSize() {
+        let fallback = ConchConfig.fallbackFontSize
+        guard config.fontSize != fallback else { return }
+        var updated = config
+        updated.fontSize = fallback
+        updateConfig(updated)
+    }
+
+    /// Reloads `config.toml` from disk, resets warning banner dismissal so any remaining or new
+    /// diagnostics visibly resurface, and broadcasts the updated config across all open windows
+    /// without rewriting `config.toml`.
+    func reloadConfigFromDisk() {
+        let loadResult = ConchConfig.loadWithDiagnostics(from: configURL)
+        dismissedWarningsFingerprint = nil
+        applyReloadedConfig(loadResult.config, warnings: loadResult.warnings)
+    }
+
     /// Broadcasts a `ConchConfig` reloaded externally from disk across the coordinator and
     /// every open window without writing back to `config.toml`.
     func applyReloadedConfig(
