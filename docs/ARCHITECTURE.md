@@ -43,7 +43,8 @@ Conch/                                  # Outer Git repository root
 │       └── ci.yml
 ├── assets/                             # README preview screenshots
 │   ├── conch-abyss.png
-│   └── conch-pearl.png
+│   ├── conch-pearl.png
+│   └── social-preview.png
 ├── .gitignore                          # Ignores xcuserdata/, DerivedData/
 ├── .swift-format                       # Swift 6 formatting & lint rules (4-space indent, 115-col line limit)
 ├── scripts/                            # verify.sh, install-hooks.sh, changelog.sh, package.sh, release.sh, repomix.sh
