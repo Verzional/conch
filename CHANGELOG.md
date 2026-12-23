@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-23
+
 ### Added
 
 - **Workspaces & Git:** Collapsible project-container sidebar (`⌘B`) with drag-to-reorder, `⌃⇧W` remove workspace, `⌘P` Quick Switcher (open & recent workspaces), zero-workspace empty launcher, real-time `FSEvents` + read-only `/usr/bin/git` branch and `+N -M` line deltas, and `⌘⇧U` Unstaged Changes launcher popover.
