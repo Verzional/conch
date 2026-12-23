@@ -35,11 +35,17 @@ struct ContentView: View {
         ZStack {
             mainLayout
 
-            if appState.isUnstagedPopoverOpen {
-                UnstagedChangesPopover(appState: appState)
-                    .transition(.opacity)
-                    .zIndex(20)
+            ZStack {
+                if appState.isUnstagedPopoverOpen {
+                    UnstagedChangesPopover(appState: appState)
+                        .transition(.opacity)
+                }
             }
+            .animation(
+                reduceMotion ? nil : .easeOut(duration: 0.14),
+                value: appState.isUnstagedPopoverOpen
+            )
+            .zIndex(20)
 
             if appState.isQuickSwitcherOpen {
                 WorkspaceQuickSwitcher(appState: appState)
@@ -53,10 +59,6 @@ struct ContentView: View {
                     .zIndex(35)
             }
         }
-        .animation(
-            reduceMotion ? nil : .easeOut(duration: 0.14),
-            value: appState.isUnstagedPopoverOpen
-        )
         .background(palette.canvas)
         .background(
             WindowFullScreenReader(isFullScreen: $isFullScreen)

@@ -247,6 +247,31 @@ actor SQLiteSessionStore {
                 bindOptionalText(splitLayoutJSON, at: 9, in: tabUpsertStmt)
                 bindOptionalText(tab.focusedPaneID?.uuidString, at: 10, in: tabUpsertStmt)
                 guard sqlite3_step(tabUpsertStmt) == SQLITE_DONE else { return false }
+
+                let activePaneIDs = (tab.splitLayout?.allPaneIDs ?? [tab.id]).map(\.uuidString)
+                if !activePaneIDs.isEmpty {
+                    let panePlaceholders = Array(repeating: "?", count: activePaneIDs.count)
+                        .joined(separator: ",")
+                    var pruneStmt: OpaquePointer?
+                    guard
+                        sqlite3_prepare_v2(
+                            handle,
+                            "DELETE FROM pane_scrollback WHERE tab_id = ? AND pane_id NOT IN (\(panePlaceholders));",
+                            -1,
+                            &pruneStmt,
+                            nil
+                        ) == SQLITE_OK,
+                        let pruneStmt
+                    else {
+                        return false
+                    }
+                    defer { sqlite3_finalize(pruneStmt) }
+                    bindText(tab.id.uuidString, at: 1, in: pruneStmt)
+                    for (index, paneID) in activePaneIDs.enumerated() {
+                        bindText(paneID, at: Int32(index + 2), in: pruneStmt)
+                    }
+                    guard sqlite3_step(pruneStmt) == SQLITE_DONE else { return false }
+                }
             }
         }
 

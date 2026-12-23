@@ -436,7 +436,15 @@ nonisolated enum TerminalInputBarPolicy {
     }
 
     static func sanitizedSubmission(_ rawDraft: String) -> String? {
-        let trimmed = rawDraft.trimmingCharacters(in: .whitespacesAndNewlines)
+        let filteredScalars = rawDraft.unicodeScalars.filter { scalar in
+            let value = scalar.value
+            if value == 0x09 || value == 0x0A {
+                return true
+            }
+            return value > 0x1F && value != 0x7F
+        }
+        let sanitized = String(String.UnicodeScalarView(filteredScalars))
+        let trimmed = sanitized.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
     }
 

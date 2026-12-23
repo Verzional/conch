@@ -365,11 +365,15 @@ struct TerminalPaneTreeTests {
         #expect(tab.allPanes.count == 3)
         #expect(tab.zoomedPaneID == nil)
 
-        // Equalize resets custom ratios back to 0.5.
+        // Equalize resets custom ratios back to 0.5 and clears active split zoom.
         if case .split(let rootID, _, _, _, _) = tab.rootNode {
             appState.updateSplitRatio(splitID: rootID, ratio: 0.25, in: tab, persist: false)
         }
+        appState.toggleZoomFocusedPane()
+        #expect(tab.isZoomed)
         appState.equalizeSplitsInActiveTab()
+        #expect(tab.zoomedPaneID == nil)
+        #expect(!tab.isZoomed)
         if case .split(_, _, let rootRatio, _, _) = tab.rootNode {
             #expect(abs(rootRatio - 0.5) < 1e-6)
         } else {

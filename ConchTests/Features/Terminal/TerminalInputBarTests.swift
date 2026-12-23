@@ -1144,4 +1144,80 @@ struct TerminalInputBarTests {
         #expect(!OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 36, modifierFlags: []))
         #expect(!OverlayEscapeKeyPolicy.shouldDismiss(keyCode: 0, modifierFlags: []))
     }
+
+    @Test func sanitizedSubmissionStripsDisallowedControlScalarsWhilePreservingNewlineAndTab() {
+        #expect(
+            TerminalInputBarPolicy.sanitizedSubmission("echo \u{0000}hi\u{0003}\u{001B}[31m\u{007F}")
+                == "echo hi[31m"
+        )
+        #expect(
+            TerminalInputBarPolicy.sanitizedSubmission("echo one\n\techo two")
+                == "echo one\n\techo two"
+        )
+        #expect(
+            TerminalInputBarPolicy.sanitizedSubmission("  \u{0000}\u{0003}\u{001B}\u{007F}  ") == nil
+        )
+    }
+
+    @Test @MainActor func bashDebugTrapIgnoresReadlineClearAnchor() throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("conch-bash-clear-trap-\(UUID().uuidString)", isDirectory: true)
+        let bashDir = root.appendingPathComponent("bash", isDirectory: true)
+        let fakeHome = root.appendingPathComponent("home", isDirectory: true)
+        try FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let prepared = ConchShellIntegration.prepareBashDirectory(
+            bundle: .main,
+            stagingDirectory: bashDir
+        )
+        #expect(prepared == bashDir)
+        let stagedIntegration = bashDir.appendingPathComponent("conch-integration")
+
+        // Trigger the real macOS /bin/bash 3.2 DEBUG trap for `_conch_readline_clear_anchor`
+        // (matching what `bind -x '"\C-l": _conch_readline_clear_anchor'` invokes).
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: "/bin/bash")
+        proc.arguments = [
+            "-c",
+            """
+            # Bypass interactive TTY guard for non-TTY unit test sourcing.
+            _script="$(cat "$1")"
+            _script="${_script/'[[ $- == *i* && -t 1 ]] || return'/':'}"
+            eval "$_script"
+            trap - DEBUG
+            _conch_in_prompt_command=0
+            _conch_in_winch=0
+            _conch_command_active=0
+            trap '_conch_debug_trap; printf "ACTIVE=%s\\n" "$_conch_command_active"; trap - DEBUG' DEBUG
+            _conch_readline_clear_anchor
+            """,
+            "bash",
+            stagedIntegration.path,
+        ]
+        proc.environment = [
+            "HOME": fakeHome.path,
+            "PATH": "/usr/bin:/bin",
+            "CONCH_DOCKED_INPUT": "1",
+        ]
+        let outPipe = Pipe()
+        let errPipe = Pipe()
+        proc.standardOutput = outPipe
+        proc.standardError = errPipe
+        try proc.run()
+        proc.waitUntilExit()
+
+        let stdoutText = String(
+            decoding: outPipe.fileHandleForReading.readDataToEndOfFile(),
+            as: UTF8.self
+        )
+        let stderrText = String(
+            decoding: errPipe.fileHandleForReading.readDataToEndOfFile(),
+            as: UTF8.self
+        )
+        #expect(proc.terminationStatus == 0, "stderr: \(stderrText)")
+        #expect(stdoutText.contains("ACTIVE=0"))
+        #expect(!stdoutText.contains("_conch_readline_clear_anchor"))
+        #expect(!stdoutText.contains("\u{1B}]133;C"))
+    }
 }

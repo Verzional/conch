@@ -302,6 +302,7 @@ extension AppState {
 
     func equalizeSplitsInActiveTab() {
         guard let tab = activeWorkspace?.activeTab, tab.isSplit else { return }
+        tab.zoomedPaneID = nil
         tab.rootNode = tab.rootNode.equalizingRatios()
         schedulePersistSession()
     }

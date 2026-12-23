@@ -29,6 +29,15 @@ nonisolated indirect enum PersistedSplitNode: Codable, Equatable, Sendable {
         first: PersistedSplitNode,
         second: PersistedSplitNode
     )
+
+    var allPaneIDs: [UUID] {
+        switch self {
+        case .leaf(let paneID, _):
+            [paneID]
+        case .split(_, _, _, let first, let second):
+            first.allPaneIDs + second.allPaneIDs
+        }
+    }
 }
 
 /// Leaf terminal session owning one Ghostty `TerminalViewState`, live working directory, and boot/scrollback flags.

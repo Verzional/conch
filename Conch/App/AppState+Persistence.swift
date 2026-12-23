@@ -7,7 +7,8 @@ extension AppState {
     func makeSessionSnapshot() -> SessionSnapshot {
         let workspaceSnapshots = workspaces.enumerated().map { wsIndex, workspace in
             let tabSnapshots = workspace.tabs.enumerated().map { tabIndex, tab in
-                PersistedTabSnapshot(
+                let needsExplicitSplitLayout = tab.isSplit || tab.focusedPaneID != tab.id
+                return PersistedTabSnapshot(
                     id: tab.id,
                     name: tab.name,
                     kind: tab.kind,
@@ -15,8 +16,8 @@ extension AppState {
                     iconSymbol: tab.iconSymbol,
                     lastWorkingDirectory: tab.focusedPane.lastWorkingDirectory?.path,
                     sortOrder: tabIndex,
-                    splitLayout: tab.isSplit ? tab.rootNode.toPersisted() : nil,
-                    focusedPaneID: tab.isSplit ? tab.focusedPaneID : nil
+                    splitLayout: needsExplicitSplitLayout ? tab.rootNode.toPersisted() : nil,
+                    focusedPaneID: needsExplicitSplitLayout ? tab.focusedPaneID : nil
                 )
             }
             return PersistedWorkspaceSnapshot(

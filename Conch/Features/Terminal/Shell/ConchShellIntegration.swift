@@ -7,8 +7,8 @@ import GhosttyTerminal
 /// Zero-config bundled shell integration for Conch tabs (`Shell`, `Agent`, and `Server`).
 ///
 /// Supports first-class integration for `zsh`, `bash` (3.2 & 5.x), and `fish`, staging bundled
-/// bootstrap scripts into `<tmp>/com.Verzional.Conch/shell-integration/<shell>/` so Xcode always
-/// bundles them reliably and the user's `$HOME` dotfiles are never modified.
+/// bootstrap scripts into `~/Library/Caches/com.Verzional.Conch/shell-integration/<shell>/` so
+/// Xcode always bundles them reliably and the user's `$HOME` dotfiles are never modified.
 enum ConchShellIntegration {
     private struct StagedFile {
         let resourceName: String

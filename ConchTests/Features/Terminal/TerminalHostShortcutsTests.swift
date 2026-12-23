@@ -42,10 +42,13 @@ struct TerminalHostShortcutsTests {
         #expect(isHost("0", [.command]))
         #expect(isHost("", keyCode: 29, [.command]))
 
-        // Split-Pane Zoom (⌘⇧↩) & Equalize Splits (⌘⌃=)
+        // Split-Pane Zoom (⌘⇧↩ — ANSI Return 36 & Numpad Enter 76) & Equalize Splits (⌘⌃=)
         #expect(isHost("\r", keyCode: 36, [.command, .shift]))
         #expect(isHost("", keyCode: 36, [.command, .shift]))
+        #expect(isHost("\r", keyCode: 76, [.command, .shift]))
+        #expect(isHost("", keyCode: 76, [.command, .shift]))
         #expect(!isHost("", keyCode: 36, [.command]))
+        #expect(!isHost("", keyCode: 76, [.command]))
         #expect(!isHost("", keyCode: 36, [.command, .shift, .option]))
         #expect(!isHost("", keyCode: 36, [.command, .shift, .control]))
 
@@ -187,5 +190,41 @@ struct TerminalHostShortcutsTests {
         #expect(
             !TerminalHostShortcuts.isHostShortcut(
                 charactersIgnoringModifiers: nil, keyCode: 0, modifierFlags: [.command]))
+    }
+
+    @Test func unshiftedFontZoomMatcherMatchesCmdEqualsOnly() throws {
+        let cmdEquals = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command],
+                timestamp: 0, windowNumber: 0, context: nil,
+                characters: "=", charactersIgnoringModifiers: "=", isARepeat: false, keyCode: 24
+            )
+        )
+        let cmdShiftEquals = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command, .shift],
+                timestamp: 0, windowNumber: 0, context: nil,
+                characters: "+", charactersIgnoringModifiers: "+", isARepeat: false, keyCode: 24
+            )
+        )
+        let cmdCtrlEquals = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command, .control],
+                timestamp: 0, windowNumber: 0, context: nil,
+                characters: "=", charactersIgnoringModifiers: "=", isARepeat: false, keyCode: 24
+            )
+        )
+        let cmdNumpadPlus = try #require(
+            NSEvent.keyEvent(
+                with: .keyDown, location: .zero, modifierFlags: [.command],
+                timestamp: 0, windowNumber: 0, context: nil,
+                characters: "+", charactersIgnoringModifiers: "+", isARepeat: false, keyCode: 69
+            )
+        )
+
+        #expect(ConchAppDelegate.isUnshiftedIncreaseFontSizeEvent(cmdEquals))
+        #expect(!ConchAppDelegate.isUnshiftedIncreaseFontSizeEvent(cmdShiftEquals))
+        #expect(!ConchAppDelegate.isUnshiftedIncreaseFontSizeEvent(cmdCtrlEquals))
+        #expect(!ConchAppDelegate.isUnshiftedIncreaseFontSizeEvent(cmdNumpadPlus))
     }
 }

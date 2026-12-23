@@ -28,8 +28,8 @@ nonisolated enum TerminalHostShortcuts {
     private static let minusKeyCode: UInt16 = 27
     /// Hardware key code for ANSI `0` / `)` (⌘0).
     private static let zeroKeyCode: UInt16 = 29
-    /// Hardware key code for ANSI Return (⌘⇧↩ split zoom).
-    private static let returnKeyCode: UInt16 = 36
+    /// Hardware key codes for ANSI Return (36) and Numpad Enter (76) (`⌘⇧↩` split zoom).
+    private static let returnKeyCodes: Set<UInt16> = [36, 76]
     /// Hardware key code for ANSI `,` / `<` (⌘⇧, reload config).
     private static let commaKeyCode: UInt16 = 43
 
@@ -54,7 +54,7 @@ nonisolated enum TerminalHostShortcuts {
                 || chars == "+" || chars == "=" || chars == "," || chars == "<" || chars == "\r"
                 || bracketKeyCodes.contains(keyCode)
                 || keyCode == plusEqualsKeyCode
-                || keyCode == returnKeyCode
+                || returnKeyCodes.contains(keyCode)
                 || keyCode == commaKeyCode
         case [.command, .option]:
             return chars == "h" || arrowKeyCodes.contains(keyCode)

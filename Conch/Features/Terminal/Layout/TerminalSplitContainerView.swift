@@ -159,7 +159,7 @@ private struct SplitDividerView: View {
                     onRatioChange(divider.id, 0.5, true)
                 }
                 .gesture(
-                    DragGesture(minimumDistance: 1, coordinateSpace: .named("splitContainer"))
+                    DragGesture(minimumDistance: 2, coordinateSpace: .named("splitContainer"))
                         .onChanged { value in
                             if !isDragging {
                                 isDragging = true

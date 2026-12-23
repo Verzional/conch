@@ -307,7 +307,7 @@ _conch_debug_trap() {
   fi
 
   local _conch_cmd="${BASH_COMMAND:-}"
-  if [[ -z "$_conch_cmd" || "$_conch_cmd" == "_conch_precmd" || "$_conch_cmd" == "_conch_winch_trap" ]]; then
+  if [[ -z "$_conch_cmd" || "$_conch_cmd" == "_conch_precmd" || "$_conch_cmd" == "_conch_winch_trap" || "$_conch_cmd" == "_conch_readline_clear_anchor" ]]; then
     return
   fi
 

@@ -117,6 +117,16 @@ if git ls-remote --exit-code --tags origin "refs/tags/${TAG_NAME}" >/dev/null 2>
     echo "Error: Tag ${TAG_NAME} already exists on origin." >&2
     exit 1
 fi
+git fetch origin main
+if ! git merge-base --is-ancestor origin/main HEAD; then
+    echo "Error: Local 'main' is behind 'origin/main'. Pull or rebase before releasing." >&2
+    exit 1
+fi
+PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
+if [ -z "$PREV_TAG" ] && [ "$KEEP_CHANGELOG" = false ]; then
+    echo "Error: No prior 'v*' tag exists (initial release). Pass --keep-changelog to preserve the curated [Unreleased] section in CHANGELOG.md." >&2
+    exit 1
+fi
 
 if [ "$AUTO_CONFIRM" = false ]; then
     read -q "REPLY?Proceed with releasing ${TAG_NAME} (build ${NEW_BUILD})? [y/N] "
@@ -223,8 +233,6 @@ if f"## [{ver}]" not in text:
     p.write_text(text.replace("## [Unreleased]\n", f"## [Unreleased]\n\n## [{ver}] - {today}\n", 1))
 PY
 
-PREV_TAG=$(git describe --tags --abbrev=0 --match 'v*' 2>/dev/null || true)
-
 git add Conch.xcodeproj/project.xcproj appcast.xml CHANGELOG.md
 git commit -m "chore(release): prepare Conch ${TAG_NAME}"
 git tag -a "$TAG_NAME" -m "Conch ${TAG_NAME}"
@@ -252,9 +260,12 @@ EOF
 
 gh release create "$TAG_NAME" Conch.dmg \
     --title "$TAG_NAME" \
-    --notes "$RELEASE_NOTES"
+    --notes "$RELEASE_NOTES" \
+    --draft
 
 git push origin main
+
+gh release edit "$TAG_NAME" --draft=false
 
 TAP_REPO="Verzional/homebrew-tap"
 CASK_PATH="Casks/conch.rb"
@@ -281,6 +292,8 @@ cask "conch" do
   zap trash: [
     "~/.config/conch",
     "~/Library/Application Support/Conch",
+    "~/Library/Caches/com.Verzional.Conch",
+    "~/Library/Preferences/com.Verzional.Conch.plist",
   ]
 end
 EOF

@@ -52,7 +52,7 @@ trap cleanup EXIT
 trap 'on_signal INT' INT
 trap 'on_signal TERM' TERM
 
-SIGNING_FLAGS=(CODE_SIGN_IDENTITY="-" CODE_SIGN_REQUIRED=NO)
+SIGNING_FLAGS=(CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO)
 TEST_FLAGS=(
   -parallel-testing-enabled NO
   -test-timeouts-enabled YES

@@ -15,9 +15,9 @@
 | **Phase 3** | Warp-Style Bottom Input Bar & Autocomplete        | `DONE` | 4 / 4 | Native multi-line bottom input bar + autocomplete auto-suppress on TUIs |
 | **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX       | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
 | **Phase 4** | Git Workspace Watcher & Unstaged Popover          | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧U`) popover update cleanly      |
-| **v1.0.0**  | Productization & Phase 4A–4D Launch Hardening     | `DONE` | 6 / 6 | Splits, multi-shell, 14 themes, security hardening, 2D reflow & `v1.0.0` |
-| **v1.1.0 Sprint A** | Native Terminal Controls (Clear, Zoom, Reload) | `DONE` | 4 / 4 | `⌘K` clear, `⌘P` switcher, `⌘+`/`⌘-`/`⌘0` font, `⌘⇧↩`/`⌘⌃=` splits, `⌘⇧,` reload |
-| **v1.1.0 Sprint B** | Follow System Theme Mode & Fixed-Pitch Font Picker | `DONE` | 2 / 2 | Live 7:7 macOS Light ↔ Dark theme sync & `NSFontManager` fixed-pitch font picker |
+| **v1.0.0**  | Productization & Phase 4A–4D Launch Hardening     | `DONE` | 6 / 6 | Splits, multi-shell, 14 themes, security hardening, 2D reflow & `v1.0.0` readiness |
+| **v1.0.0 Sprint A** | Native Terminal Controls (Clear, Zoom, Reload) | `DONE` | 4 / 4 | `⌘K` clear, `⌘P` switcher, `⌘+`/`⌘-`/`⌘0` font, `⌘⇧↩`/`⌘⌃=` splits, `⌘⇧,` reload |
+| **v1.0.0 Sprint B** | Follow System Theme Mode & Fixed-Pitch Font Picker | `DONE` | 2 / 2 | Live 7:7 macOS Light ↔ Dark theme sync & `NSFontManager` fixed-pitch font picker |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -162,12 +162,12 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Added `ActiveProcessGuard` close/quit confirmation sheets, `ConfigWarningBanner`, privacy-safe `DiagnosticsBuilder` (`Help → Copy Diagnostics`), `EnvironmentDetector`, and startup `RLIMIT_NOFILE` elevation.
 - [x] **macOS Integration, Empty Launcher & `⌘/` Shortcut Card (Phase 2C / 2E)**
   - Added Dock drops, `open -a Conch`, **Finder → Services → Open in Conch** (`Info.plist`, `ExternalFolderResolver`, `ConchAppDelegate`), sidebar/canvas `.fileURL` drag-and-drop (drop outline scoped below `WORKSPACES`), grounded zero-workspace empty launcher with recent workspaces (`conch.recentWorkspacePaths`), and read-only `⌘/` `ShortcutCardOverlay` with shared `ShortcutKeycap`.
-- [x] **Security Hardening, 2D Reflow & `v1.0.0` Public Launch (Phase 4A–4D)**
-  - Enforced `0700`/`0600` permissions on SQLite and `~/Library/Caches/com.Verzional.Conch/` staging with cold-launch + quit cleanup, hardened read-only `/usr/bin/git` probes and link allowlist, pruned Git mutation actions (`P4-03`), standardized split-pane focus on `unfocusedPaneScrim` only, implemented 2D-reflow restored-scrollback bottom anchoring across `zsh`/`bash`/`fish`, and shipped `v1.0.0`.
+- [x] **Security Hardening, 2D Reflow & `v1.0.0` Launch Readiness (Phase 4A–4D)**
+  - Enforced `0700`/`0600` permissions on SQLite and `~/Library/Caches/com.Verzional.Conch/` staging with cold-launch + quit cleanup, hardened read-only `/usr/bin/git` probes and link allowlist, pruned Git mutation actions (`P4-03`), standardized split-pane focus on `unfocusedPaneScrim` only, implemented 2D-reflow restored-scrollback bottom anchoring across `zsh`/`bash`/`fish`, and prepared `v1.0.0` for initial launch.
 
 ---
 
-## v1.1.0 Sprint A: Native Terminal Controls (`DONE`)
+## v1.0.0 Sprint A: Native Terminal Controls (`DONE`)
 
 - [x] **SA-01 — Clear Screen & Scrollback (`⌘K`) & Quick Switcher Rebind (`⌘P`)**
   - Rebound Workspace Quick Switcher to `⌘P` across menu commands, `TerminalHostShortcuts`, `ShortcutCardOverlay`, `EmptyTerminalLauncherView`, and docs. Wired `⌘K` to focused-pane Ghostty `clear_screen`, block hover + search reset, idle docked-mode bottom re-anchor (`zsh`/`bash`/`fish`), and primary-session SQLite scrollback deletion (leaving scratch windows non-writing).
@@ -180,7 +180,7 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
 
 ---
 
-## v1.1.0 Sprint B: Appearance & Font Personalization (`DONE`)
+## v1.0.0 Sprint B: Appearance & Font Personalization (`DONE`)
 
 - [x] **SB-01 — Follow System Theme Mode (`follow_system_appearance`)**
   - Added bijective 7:7 dark ↔ light pairing helpers on `ConchThemePreset`, `follow_system_appearance` TOML parsing/serialization/diagnostics on `ConchConfig`, `@Observable` `SystemAppearanceObserver` tracking `NSApp.effectiveAppearance` without mutating global `NSApp.appearance`, live multi-window & Ghostty surface propagation (`AppWindowCoordinator`, `AppState.effectiveTheme`, `ContentView`, `TerminalSurfaceBootstrapper`, `TerminalLeafView`, `SettingsView`), and diagnostics reporting.

@@ -36,7 +36,7 @@ description: >-
 
 ### LP-001: GhosttyTerminal swallows host shortcuts
 
-- **Context / Problem:** `AppTerminalView.performKeyEquivalent(with:)` checks `ghostty_surface_key_is_binding` and consumes Cmd/`⌃⇧` chords (`⌘N`, `⌘⇧W`, `⌘T`, `⌘W`, `⌘O`, `⌘D`, `⌘[`, `⌘]`, `⌘⌥←↑↓→`, `⌘K`, `⌘B`, `⌘1–9`, `⌘,`, `⌘F`/`⌘G`/`⌘⇧G`, `⌘⇧D`, `⌘⇧U`, `⌘⇧C`, `⌘⇧[`, `⌘⇧]`, `⌘/`, `⌃⇧W`, `⌃⇧1–9`, `⌃⇧↑/↓`, and macOS `⌘Q`/`⌘H`/`⌘M`/`⌘⌥H`/`⌘⌃F`) before AppKit reaches the SwiftUI menu bar.
+- **Context / Problem:** `AppTerminalView.performKeyEquivalent(with:)` checks `ghostty_surface_key_is_binding` and consumes Cmd/`⌃⇧` chords (`⌘N`, `⌘⇧W`, `⌘T`, `⌘W`, `⌘O`, `⌘D`, `⌘[`, `⌘]`, `⌘⌥←↑↓→`, `⌘P`, `⌘K`, `⌘=`/`⌘+`/`⌘-`/`⌘0`, `⌘B`, `⌘1–9`, `⌘,`, `⌘⇧,`, `⌘F`/`⌘G`/`⌘⇧G`, `⌘⇧D`, `⌘⇧↩`, `⌘⌃=`, `⌘⇧U`, `⌘⇧C`, `⌘⇧[`, `⌘⇧]`, `⌘/`, `⌃⇧W`, `⌃⇧1–9`, `⌃⇧↑/↓`, and macOS `⌘Q`/`⌘H`/`⌘M`/`⌘⌥H`/`⌘⌃F`) before AppKit reaches the SwiftUI menu bar.
 - **Bad Pattern:** Adding `.keyboardShortcut` menu commands without mirroring them in `TerminalHostShortcuts`—or adding terminal-owned chords like `⌃R` to `TerminalHostShortcuts` where they break raw PTY/TUI apps (`vim`, `fzf`, `agy`, `ssh`).
 - **Rule / Good Pattern:** `ConchTerminalView` (configured via `TerminalViewState.makePlatformView` in `TerminalSurfaceBootstrapper`) returns `false` from `performKeyEquivalent` for `TerminalHostShortcuts`. Mirror every new menu/system chord 1:1 with tests; keep `⌃R` intercepted strictly in `CommandInputTextView`.
 

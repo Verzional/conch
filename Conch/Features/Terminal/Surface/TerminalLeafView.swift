@@ -192,6 +192,15 @@ struct TerminalLeafView: View {
         return workingDirectory.standardizedFileURL
     }
 
+    private struct AppearanceKey: Equatable {
+        let config: ConchConfig
+        let effectiveTheme: ConchThemePreset
+    }
+
+    private var appearanceKey: AppearanceKey {
+        AppearanceKey(config: config, effectiveTheme: effectiveTheme)
+    }
+
     private var isFrontmostTab: Bool {
         isVisibleInTab && (state.attachedPlatformView?.window?.isKeyWindow ?? true)
     }
@@ -392,18 +401,11 @@ struct TerminalLeafView: View {
         .onChange(of: config.dockedInputBar) { wasDocked, isDocked in
             handleDockedInputBarToggle(wasDocked: wasDocked, isDocked: isDocked)
         }
-        .onChange(of: config) { _, newConfig in
-            interactionController.externalEditor = newConfig.externalEditor
+        .onChange(of: appearanceKey) { _, updated in
+            interactionController.externalEditor = updated.config.externalEditor
             TerminalSurfaceBootstrapper.applyAppearance(
-                config: newConfig,
-                theme: effectiveTheme,
-                to: pane
-            )
-        }
-        .onChange(of: effectiveTheme) { _, newTheme in
-            TerminalSurfaceBootstrapper.applyAppearance(
-                config: config,
-                theme: newTheme,
+                config: updated.config,
+                theme: updated.effectiveTheme,
                 to: pane
             )
         }

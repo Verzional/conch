@@ -859,4 +859,93 @@ struct SQLiteSessionStoreTests {
         #expect(secondLaunch.workspaces.isEmpty)
         #expect(secondLaunch.activeWorkspaceID == nil)
     }
+
+    @MainActor
+    @Test func closingOriginalRootSplitPanePreservesSurvivingPaneScrollbackAndPrunesOrphanedRow()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let workspaceDir = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspaceDir, withIntermediateDirectories: true)
+        let dbURL = root.appendingPathComponent("split-surviving.sqlite")
+        let configURL = root.appendingPathComponent("config.toml")
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(prefix: "conch.test.surviving")
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let appState = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false,
+            persistsSession: true,
+            initialConfig: .default,
+            initialWorkspaceURL: workspaceDir
+        )
+
+        let workspace = try #require(appState.activeWorkspace)
+        let tab = try #require(workspace.activeTab)
+        let pane1 = tab.focusedPane
+        #expect(pane1.id == tab.id)
+
+        // Split root pane P1 -> creates P2 and focuses P2.
+        appState.splitFocusedPane(axis: .horizontal)
+        let pane2 = tab.focusedPane
+        #expect(pane2.id != pane1.id)
+
+        // Persist scrollbacks for both P1 and P2.
+        pane1.hasCompletedInitialBoot = true
+        pane1.markScrollbackDirty()
+        pane1.captureScrollbackForPersistence = { .captured("pane-1-scrollback") }
+        pane2.hasCompletedInitialBoot = true
+        pane2.markScrollbackDirty()
+        pane2.captureScrollbackForPersistence = { .captured("pane-2-scrollback") }
+        appState.persistSessionAndScrollbacksSync()
+
+        let beforeClose = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        let beforeTab = try #require(beforeClose.workspaces.first?.tabs.first)
+        #expect(beforeTab.paneScrollbacks[pane1.id] == "pane-1-scrollback")
+        #expect(beforeTab.paneScrollbacks[pane2.id] == "pane-2-scrollback")
+
+        // Focus and close original root pane P1, leaving P2 as the sole surviving pane.
+        appState.focusPane(id: pane1.id, in: tab, workspace: workspace)
+        appState.closeFocusedPane()
+        #expect(!tab.isSplit)
+        #expect(tab.focusedPaneID == pane2.id)
+        #expect(tab.id == pane1.id)
+
+        appState.persistSessionAndScrollbacksSync()
+
+        // Verify persisted snapshot keeps P2's layout/scrollback and pruned P1's orphaned row.
+        let afterClose = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        let afterTab = try #require(afterClose.workspaces.first?.tabs.first)
+        #expect(afterTab.focusedPaneID == pane2.id)
+        #expect(afterTab.splitLayout?.allPaneIDs == [pane2.id])
+        #expect(afterTab.paneScrollbacks[pane2.id] == "pane-2-scrollback")
+        #expect(afterTab.paneScrollbacks[pane1.id] == nil)
+
+        // Relaunch AppState and confirm P2 restores with its preserved scrollback staged for boot.
+        let relaunched = AppState(
+            userDefaults: defaults,
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            loadPersistedWorkspaces: true,
+            startWatchingWorkspaces: false,
+            persistsSession: true,
+            initialConfig: .default
+        )
+        let restoredTab = try #require(relaunched.activeWorkspace?.activeTab)
+        #expect(restoredTab.focusedPaneID == pane2.id)
+        #expect(restoredTab.focusedPane.id == pane2.id)
+        let stagedScrollbackURL = ConchShellIntegration.defaultScrollbackRestoreDirectory()
+            .appendingPathComponent("\(pane2.id.uuidString).ansi", isDirectory: false)
+        defer { try? FileManager.default.removeItem(at: stagedScrollbackURL) }
+        #expect(try String(contentsOf: stagedScrollbackURL, encoding: .utf8) == "pane-2-scrollback")
+    }
 }

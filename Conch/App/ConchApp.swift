@@ -38,12 +38,21 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     var onShouldTerminate: ((NSApplication) -> NSApplication.TerminateReply)?
     var onWillTerminate: (() -> Void)?
     var onOpenExternalFolders: (([URL]) -> Void)?
+    var onIncreaseFontSize: (() -> Void)?
     private var pendingColdLaunchURLs: [URL] = []
+    private nonisolated(unsafe) var fontZoomKeyMonitor: Any?
+
+    deinit {
+        if let fontZoomKeyMonitor {
+            NSEvent.removeMonitor(fontZoomKeyMonitor)
+        }
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         guard !ConchRuntimeEnvironment.isRunningUnitTests() else { return }
         NSWindow.allowsAutomaticWindowTabbing = false
         NSApp.servicesProvider = self
+        installUnshiftedFontZoomMonitorIfNeeded()
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -73,9 +82,42 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         guard !ConchRuntimeEnvironment.isRunningUnitTests() else { return }
+        if let fontZoomKeyMonitor {
+            NSEvent.removeMonitor(fontZoomKeyMonitor)
+            self.fontZoomKeyMonitor = nil
+        }
         onWillTerminate?()
         ConchShellIntegration.cleanupStagedScrollbacks()
         ConchShellIntegration.cleanupTemporaryFileStaging()
+    }
+
+    /// Handles unshifted `⌘=` (`charactersIgnoringModifiers: "="`, `.command`) alongside the
+    /// View menu's `⌘+` item so both unshifted `⌘=` and shifted `⌘⇧=` / numpad `⌘+` zoom
+    /// without triggering `NSBeep()`.
+    private func installUnshiftedFontZoomMonitorIfNeeded() {
+        guard fontZoomKeyMonitor == nil else { return }
+        fontZoomKeyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+            [weak self] event in
+            let consumed = MainActor.assumeIsolated { () -> Bool in
+                guard let self,
+                    NSApp.modalWindow == nil,
+                    Self.isUnshiftedIncreaseFontSizeEvent(event)
+                else {
+                    return false
+                }
+                self.onIncreaseFontSize?()
+                return true
+            }
+            return consumed ? nil : event
+        }
+    }
+
+    nonisolated static func isUnshiftedIncreaseFontSizeEvent(_ event: NSEvent) -> Bool {
+        let relevant: NSEvent.ModifierFlags = [.command, .option, .shift, .control]
+        guard event.modifierFlags.intersection(relevant) == [.command] else {
+            return false
+        }
+        return event.charactersIgnoringModifiers == "="
     }
 
     private func enqueueOrForwardExternalFolders(_ urls: [URL]) {
@@ -136,6 +178,9 @@ struct ConchApp: App {
                     }
                     appDelegate.onWillTerminate = { [weak coord] in
                         coord?.handleApplicationWillTerminate()
+                    }
+                    appDelegate.onIncreaseFontSize = { [weak coord] in
+                        coord?.adjustFontSize(by: 1.0)
                     }
                     appDelegate.bindExternalFolderHandler { [weak coord] urls in
                         guard let coord else { return }

@@ -702,4 +702,41 @@ struct MultiWindowCoordinatorTests {
         #expect(secondary.config.theme == .conchPearl)
         #expect(coordinator.visibleConfigWarnings.isEmpty)
     }
+
+    @Test func noOpUpdateConfigPreservesConfigWarningsWhileRealEditClearsThem() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let configURL = root.appendingPathComponent("config.toml")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let warnings = [
+            ConfigDiagnostic(line: 4, message: "Unknown key 'oops'", rawLine: "oops = true")
+        ]
+        coordinator.applyReloadedConfig(coordinator.config, warnings: warnings)
+        #expect(coordinator.configWarnings == warnings)
+        #expect(coordinator.visibleConfigWarnings == warnings)
+
+        // No-op commit (e.g. closing Settings without edits or clicking Open) must preserve warnings.
+        coordinator.updateConfig(coordinator.config)
+        await coordinator.flushConfigPersistence()
+        #expect(coordinator.configWarnings == warnings)
+        #expect(coordinator.visibleConfigWarnings == warnings)
+
+        // A real edit clears warnings and dismissal state.
+        var edited = coordinator.config
+        edited.fontSize = coordinator.config.fontSize + 1
+        coordinator.updateConfig(edited)
+        await coordinator.flushConfigPersistence()
+        #expect(coordinator.configWarnings.isEmpty)
+        #expect(coordinator.visibleConfigWarnings.isEmpty)
+        #expect(coordinator.dismissedWarningsFingerprint == nil)
+    }
 }

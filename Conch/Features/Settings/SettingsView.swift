@@ -222,10 +222,18 @@ struct SettingsView: View {
         .preferredColorScheme(palette.colorScheme)
         .onAppear {
             openGeneration &+= 1
-            if installedFontFamilies.isEmpty {
-                installedFontFamilies = FixedPitchFontCatalog.installedFixedPitchFamilies()
-            }
             loadDrafts()
+        }
+        .onChange(of: openGeneration) { _, _ in
+            installedFontFamilies = FixedPitchFontCatalog.installedFixedPitchFamilies()
+        }
+        .onChange(of: coordinator.config) { _, newConfig in
+            if shellDraft != newConfig.defaultShell {
+                shellDraft = newConfig.defaultShell
+            }
+            if editorDraft != newConfig.externalEditor {
+                editorDraft = newConfig.externalEditor
+            }
         }
         .onDisappear(perform: commitDrafts)
     }
@@ -377,7 +385,8 @@ struct SettingsView: View {
     }
 
     private func openConfig() {
+        let warningLine = coordinator.configWarnings.first?.line
         commitDrafts()
-        coordinator.openConfigAtLine(coordinator.configWarnings.first?.line)
+        coordinator.openConfigAtLine(warningLine)
     }
 }

@@ -629,11 +629,11 @@ final class AppWindowCoordinator {
         sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
             newConfig.notificationThresholdSeconds
         )
+        guard sanitized != config else { return }
         if !configWarnings.isEmpty {
             configWarnings = []
         }
         dismissedWarningsFingerprint = nil
-        guard sanitized != config else { return }
         Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
 
