@@ -27,7 +27,7 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 ## Features
 
 **Workspaces & Layout**
-- **Workspace sidebar** — group project folders in a collapsible sidebar with drag-to-reorder and a `⌘K` switcher for open and recent workspaces.
+- **Workspace sidebar** — group project folders in a collapsible sidebar with drag-to-reorder and a `⌘P` switcher for open and recent workspaces.
 - **Persistent background sessions** — switching workspaces or tabs pauses Metal rendering while keeping shells, dev servers, and CLI agents running. Scrollback and layout restore across restarts via SQLite.
 - **Splits, tabs & windows** — horizontal and vertical splits, drag-to-reorder tabs with double-click rename, and `⌘N` scratch windows that share config without overwriting your saved session.
 
@@ -101,7 +101,7 @@ Press `⌘/` inside Conch at any time to open the built-in shortcut card.
 | :--- | :--- |
 | `⌘O` | Add workspace folder |
 | `⌃⇧W` | Remove active workspace |
-| `⌘K` | Workspace Quick Switcher (open & recent) |
+| `⌘P` | Workspace Quick Switcher (open & recent) |
 | `⌘B` | Toggle workspace sidebar |
 | `⌘⇧U` | Toggle Unstaged Changes popover |
 | `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace |
@@ -125,17 +125,23 @@ Press `⌘/` inside Conch at any time to open the built-in shortcut card.
 | `⌘⇧D` | Split down |
 | `⌘[` / `⌘]` | Previous / Next split |
 | `⌘⌥←↑↓→` | Focus split direction |
+| `⌘⇧↩` | Zoom / Unzoom focused split |
+| `⌘⌃=` | Equalize split ratios |
+| `Double-Click Divider` | Reset divider split ratio to 50/50 |
 
 ### Terminal & App
 
 | Shortcut | Action |
 | :--- | :--- |
+| `⌘K` | Clear screen & scrollback |
+| `⌘+` / `⌘-` / `⌘0` | Increase / Decrease / Reset font size |
 | `⌘F` / `⌘G` / `⌘⇧G` | Find / Find next / Find previous in scrollback |
 | `⌃R` | Reverse fuzzy command history search |
 | `⌘⇧C` | Copy last command & output (OSC 133) |
 | `⌘N` / `⌘⇧W` | New window / Close window |
 | `⌘/` | Keyboard Shortcuts card |
 | `⌘,` | Open Settings |
+| `⌘⇧,` | Reload `config.toml` from disk |
 | `⌘ + Click` | Open `http`/`https` URL or local `file:line:col` |
 | `Esc` | Dismiss active overlay |
 

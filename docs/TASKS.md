@@ -16,6 +16,7 @@
 | **v0.2.0**  | SQLite Persistence, Global Presets & Tab UX       | `DONE` | 3 / 3 | SQLite session store, `conch spawn`, drag/key reorder & inline rename   |
 | **Phase 4** | Git Workspace Watcher & Unstaged Popover          | `DONE` | 4 / 4 | Live sidebar `+N -M` deltas & `± N` (`⌘⇧U`) popover update cleanly      |
 | **v1.0.0**  | Productization & Phase 4A–4D Launch Hardening     | `DONE` | 6 / 6 | Splits, multi-shell, 14 themes, security hardening, 2D reflow & `v1.0.0` |
+| **v1.1.0 Sprint A** | Native Terminal Controls (Clear, Zoom, Reload) | `DONE` | 4 / 4 | `⌘K` clear, `⌘P` switcher, `⌘+`/`⌘-`/`⌘0` font, `⌘⇧↩`/`⌘⌃=` splits, `⌘⇧,` reload |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -59,8 +60,8 @@ Goal: Complete the daily-driver multi-tab workspace shell with content-hugging s
 - [x] **P1-03 — Core Keyboard Shortcuts (`Conch/App/ConchApp.swift`)**
   - Bind `⌘T` (New Tab), `⌘W` (Close active tab without closing window), `⌘1`–`⌘9` (Select tab in active workspace), and `⌃⇧1`–`⌃⇧9` (Select workspace 1–9).
 
-- [x] **P1-04 — Workspace Quick Switcher (`⌘K`)**
-  - Add minimal floating `⌘K` overlay to filter and jump between open workspaces without leaving the keyboard.
+- [x] **P1-04 — Workspace Quick Switcher (`⌘P`, originally `⌘K`)**
+  - Add minimal floating quick-switcher overlay to filter and jump between open and recent workspaces without leaving the keyboard (rebound to `⌘P` in Sprint A so `⌘K` serves Clear Screen & Scrollback).
 
 - [x] **P1-05 — Global Config & `.conch.toml` Recipes (`Conch/Core/ConchConfig.swift`)**
   - Parse optional `~/.config/conch/config.toml` (font family/size, theme preset, default shell, external editor) and match Ghostty surface background to `conch-abyss` (`#161520`) by default.
@@ -162,6 +163,19 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Added Dock drops, `open -a Conch`, **Finder → Services → Open in Conch** (`Info.plist`, `ExternalFolderResolver`, `ConchAppDelegate`), sidebar/canvas `.fileURL` drag-and-drop (drop outline scoped below `WORKSPACES`), grounded zero-workspace empty launcher with recent workspaces (`conch.recentWorkspacePaths`), and read-only `⌘/` `ShortcutCardOverlay` with shared `ShortcutKeycap`.
 - [x] **Security Hardening, 2D Reflow & `v1.0.0` Public Launch (Phase 4A–4D)**
   - Enforced `0700`/`0600` permissions on SQLite and `~/Library/Caches/com.Verzional.Conch/` staging with cold-launch + quit cleanup, hardened read-only `/usr/bin/git` probes and link allowlist, pruned Git mutation actions (`P4-03`), standardized split-pane focus on `unfocusedPaneScrim` only, implemented 2D-reflow restored-scrollback bottom anchoring across `zsh`/`bash`/`fish`, and shipped `v1.0.0`.
+
+---
+
+## v1.1.0 Sprint A: Native Terminal Controls (`DONE`)
+
+- [x] **SA-01 — Clear Screen & Scrollback (`⌘K`) & Quick Switcher Rebind (`⌘P`)**
+  - Rebound Workspace Quick Switcher to `⌘P` across menu commands, `TerminalHostShortcuts`, `ShortcutCardOverlay`, `EmptyTerminalLauncherView`, and docs. Wired `⌘K` to focused-pane Ghostty `clear_screen`, block hover + search reset, idle docked-mode bottom re-anchor (`zsh`/`bash`/`fish`), and primary-session SQLite scrollback deletion (leaving scratch windows non-writing).
+- [x] **SA-02 — Live Font Size Zoom (`⌘+` / `⌘-` / `⌘0`)**
+  - Added `adjustFontSize(by:)` (clamped `9...32`) and `resetFontSize()` (`13`) on `AppWindowCoordinator` with multi-window live broadcast, `config.toml` persistence, View menu bindings, and `TerminalHostShortcuts` routing.
+- [x] **SA-03 — Split-Pane Zoom (`⌘⇧↩`) & Equalize (`⌘⌃=` + Double-Click Divider)**
+  - Added ephemeral `TerminalTab.zoomedPaneID`, `TerminalSplitNode.equalizingRatios()`, auto-unzoom invariants, zero-teardown `TerminalSplitLayout` + `TerminalSplitContainerView` zoom rendering preserving flat `ForEach(tab.allPanes)` identity, and divider double-click reset to `0.5`.
+- [x] **SA-04 — Live Config Reload (`⌘⇧,`)**
+  - Added `AppWindowCoordinator.reloadConfigFromDisk()` resetting warning dismissal, resurfacing parse diagnostics in `ConfigWarningBanner`, and broadcasting live across open windows without overwriting `config.toml`.
 
 ---
 

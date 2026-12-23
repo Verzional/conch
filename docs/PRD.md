@@ -77,7 +77,7 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
 ### 4.1 Persistent Multi-Workspace Terminal Engine & Split Panes
 
 - Powered by `GhosttyTerminal` (`Lakr233/libghostty-spm`, `.exec` backend) for native Metal rendering, CoreText font shaping, and bundled zero-config `zsh` / `bash` / `fish` shell integration (OSC 7 & OSC 133), with graceful fallback for other shells.
-- Each `TerminalTab` owns a recursive `TerminalSplitNode` layout tree of `TerminalPane` instances (`⌘D` split right, `⌘⇧D` split down, `⌘[` / `⌘]` previous/next split, `⌘⌥←↑↓→` directional focus), rendered via `TerminalSplitContainerView`.
+- Each `TerminalTab` owns a recursive `TerminalSplitNode` layout tree of `TerminalPane` instances (`⌘D` split right, `⌘⇧D` split down, `⌘[` / `⌘]` previous/next split, `⌘⌥←↑↓→` directional focus, `⌘⇧↩` zero-teardown split zoom, `⌘⌃=` / divider double-click equalize), rendered via `TerminalSplitContainerView`.
 - Background tabs and inactive workspaces remain alive in memory with rendering paused (`isSurfaceVisible = false`) so dev servers and AI agents never die on switch.
 
 ### 4.2 Cmd + Click Navigation
@@ -150,17 +150,22 @@ All 14 theme-synced palettes (7 dark: `conch-abyss`, `ghostty-dark`, `tokyo-nigh
 | `⌘⇧[` / `⌘⇧]` | Previous / Next tab (wraps)                        |
 | `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace (wraps)                  |
 | `⌃⇧1` – `⌃⇧9` | Switch to workspace 1–9                            |
+| `⌘K`          | Clear screen & scrollback (focused pane)           |
+| `⌘+` / `⌘-` / `⌘0` | Increase / Decrease / Reset font size (live)  |
 | `⌘F` / `⌘G` / `⌘⇧G` | Search scrollback / Find next / Find previous |
 | `⌃R`          | Reverse fuzzy command history search (input bar)   |
-| `⌘K`          | Workspace Quick Switcher (open & recent)           |
+| `⌘P`          | Workspace Quick Switcher (open & recent)           |
 | `⌘/`          | Keyboard Shortcuts card (read-only overlay)        |
 | `⌘B`          | Toggle Workspace Sidebar                           |
 | `⌘D` / `⌘⇧D`  | Split right / Split down                           |
 | `⌘[` / `⌘]`   | Previous / Next split                              |
 | `⌘⌥←→↑↓`      | Focus split direction                              |
+| `⌘⇧↩`         | Zoom / Unzoom focused split                        |
+| `⌘⌃=`         | Equalize splits (or double-click divider)          |
 | `⌘⇧U`         | Toggle Unstaged Changes popover                    |
 | `⌘⇧C`         | Copy last command & output (OSC 133)               |
 | `⌘,`          | Open standalone macOS `Settings` window (`"Conch Settings"`) |
+| `⌘⇧,`         | Reload `~/.config/conch/config.toml` live          |
 | `Esc`         | Dismiss active overlay / popover                   |
 
 ---

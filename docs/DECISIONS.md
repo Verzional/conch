@@ -35,7 +35,7 @@ Append-only record of non-trivial technical choices. Keep entries compact; split
 ## ADR-006: Floating `ZStack` Overlays for Search, History, Diffs & Planned Mini Editor
 - **Date:** 2026-12-06 · **Status:** Accepted
 - **Context:** Split views or `.inspector` panels resize `TerminalSurfaceView` and fire PTY `SIGWINCH`, scrambling TUI layouts and reflowing output.
-- **Decision:** Mount `TerminalSearchBar` (`⌘F`), `HistorySearchPopoverView` (`⌃R`), `AutocompletePopoverView`, `UnstagedChangesPopover` (`⌘⇧U`), `WorkspaceQuickSwitcher` (`⌘K`, open & recent), `ShortcutCardOverlay` (`⌘/`), and planned `MiniEditorDrawer` (`WKWebView` + CodeMirror 6) *(superseded by ADR-007)* exclusively as floating `ZStack` overlays.
+- **Decision:** Mount `TerminalSearchBar` (`⌘F`), `HistorySearchPopoverView` (`⌃R`), `AutocompletePopoverView`, `UnstagedChangesPopover` (`⌘⇧U`), `WorkspaceQuickSwitcher` (`⌘P`, open & recent; rebound from `⌘K` in ADR-011), `ShortcutCardOverlay` (`⌘/`), and planned `MiniEditorDrawer` (`WKWebView` + CodeMirror 6) *(superseded by ADR-007)* exclusively as floating `ZStack` overlays.
 - **Consequences:** Guaranteed zero PTY reflow when toggling overlays; each overlay must explicitly coordinate responder focus and `Esc` dismissal.
 
 ## ADR-007: Drop Embedded Mini Editor Drawer & Git Mutation Actions
@@ -61,3 +61,9 @@ Append-only record of non-trivial technical choices. Keep entries compact; split
 - **Context:** Coding agents and CLI tools often emit both an OSC 9 / OSC 777 desktop notification and a terminal `BEL` (`\x07`) within milliseconds, causing duplicate system banners or stale alerts after the user already focused the tab.
 - **Decision:** Route background alerts through `NotificationCoordinator` using deterministic per-tab `UNNotificationRequest` identifiers, a deferred `BEL` coalescing window cancelled immediately when an OSC notification arrives or the tab becomes active/closed, per-tab rate limiting, and pre-delivery re-validation across `AppWindowCoordinator` window sessions.
 - **Consequences:** Single clean notification per background event with reliable cross-window click-to-focus routing and zero spurious banners on the frontmost key tab.
+
+## ADR-011: Native Terminal Controls Alignment (`⌘K` → `⌘P`) & Zero-Teardown Split Zoom
+- **Date:** 2026-12-23 · **Status:** Accepted
+- **Context:** Standard macOS terminals reserve `⌘K` for Clear Screen & Scrollback, while `⌘P` is the established project/workspace quick-switcher muscle memory. Additionally, split-pane zoom (`⌘⇧↩`) needed to maximize the focused pane without tearing down sibling Ghostty `NSView`/PTY instances or bumping SQLite schema v4.
+- **Decision:** Rebind Workspace Quick Switcher from `⌘K` to `⌘P` and bind `⌘K` to Ghostty `clear_screen` with idle docked-mode bottom re-anchoring and primary-session SQLite `pane_scrollback` clearing. Extend `TerminalTab` with ephemeral in-memory `zoomedPaneID: UUID?` (not persisted) and compute full-container zoomed frames in `TerminalSplitLayout.compute` while keeping hidden sibling panes mounted in the same flat `ForEach(tab.allPanes)` (preserving ADR-008) with non-zero frames, `isSurfaceVisible = false`, `.opacity(0)`, and `.allowsHitTesting(false)`.
+- **Consequences:** Matches macOS terminal muscle memory (`⌘K`, `⌘+`/`⌘-`/`⌘0`, `⌘⇧↩`, `⌘⌃=`, `⌘⇧,`), keeps background sibling PTYs alive and paused during zoom, and preserves SQLite schema v4 unchanged.
