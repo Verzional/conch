@@ -9,20 +9,20 @@ struct SettingsView: View {
 
     @State private var shellDraft = ""
     @State private var editorDraft = ""
+    @State private var installedFontFamilies: [String] = []
     @State private var openGeneration = 0
 
-    private static let fontPresets = ["SF Mono", "JetBrains Mono", "Menlo"]
     private static let controlWidth: CGFloat = 200
     private static let rowHeight: CGFloat = 26
 
     private var config: ConchConfig { coordinator.config }
-    private var palette: ConchPalette { ConchTheme.palette(for: config.theme) }
+    private var palette: ConchPalette { ConchTheme.palette(for: coordinator.resolvedTheme) }
 
     private var fontOptions: [String] {
-        let current = config.normalizedFontFamily
-        return Self.fontPresets.contains(current)
-            ? Self.fontPresets
-            : [current] + Self.fontPresets
+        FixedPitchFontCatalog.buildFontOptions(
+            installedFamilies: installedFontFamilies,
+            configuredFamily: config.normalizedFontFamily
+        )
     }
 
     // MARK: Body
@@ -30,33 +30,61 @@ struct SettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             section("APPEARANCE") {
+                row("Follow System") {
+                    MonochromeToggle(
+                        label: "Follow System",
+                        isOn: followSystemAppearanceBinding
+                    )
+                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
+                }
+
                 row("Theme") {
-                    let presets = ConchThemePreset.allCases
-                    let firstLightIndex = presets.firstIndex(where: \.isLight)
-                    MonochromePopUpMenu(
-                        options: presets.map(\.displayName),
-                        selectedIndex: presets.firstIndex(of: config.theme) ?? 0,
-                        separatorBeforeIndices: firstLightIndex.map { [$0] } ?? [],
-                        width: Self.controlWidth,
-                        height: Self.rowHeight
-                    ) { index in
-                        guard presets.indices.contains(index) else { return }
-                        var updated = coordinator.config
-                        updated.theme = presets[index]
-                        coordinator.updateConfig(updated)
+                    if config.followSystemAppearance {
+                        let pairs = ConchThemePreset.darkPresets
+                        MonochromePopUpMenu(
+                            options: pairs.map(\.pairDisplayName),
+                            selectedIndex: pairs.firstIndex(of: config.theme.darkVariant) ?? 0,
+                            width: Self.controlWidth,
+                            height: Self.rowHeight
+                        ) { index in
+                            guard pairs.indices.contains(index) else { return }
+                            var updated = coordinator.config
+                            updated.theme = pairs[index]
+                            coordinator.updateConfig(updated)
+                        }
+                    } else {
+                        let presets = ConchThemePreset.allCases
+                        let firstLightIndex = presets.firstIndex(where: \.isLight)
+                        MonochromePopUpMenu(
+                            options: presets.map(\.displayName),
+                            selectedIndex: presets.firstIndex(of: config.theme) ?? 0,
+                            separatorBeforeIndices: firstLightIndex.map { [$0] } ?? [],
+                            width: Self.controlWidth,
+                            height: Self.rowHeight
+                        ) { index in
+                            guard presets.indices.contains(index) else { return }
+                            var updated = coordinator.config
+                            updated.theme = presets[index]
+                            coordinator.updateConfig(updated)
+                        }
                     }
                 }
 
                 row("Font") {
+                    let options = fontOptions
+                    let selectedIndex =
+                        options.firstIndex(where: {
+                            $0.caseInsensitiveCompare(config.normalizedFontFamily) == .orderedSame
+                        }) ?? 0
                     MonochromePopUpMenu(
-                        options: fontOptions,
-                        selectedIndex: fontOptions.firstIndex(of: config.normalizedFontFamily) ?? 0,
+                        options: options,
+                        selectedIndex: selectedIndex,
                         width: Self.controlWidth,
                         height: Self.rowHeight
                     ) { index in
-                        guard fontOptions.indices.contains(index) else { return }
+                        guard options.indices.contains(index) else { return }
                         var updated = coordinator.config
-                        updated.fontFamily = fontOptions[index]
+                        updated.fontFamily = options[index]
                         coordinator.updateConfig(updated)
                     }
                 }
@@ -88,6 +116,14 @@ struct SettingsView: View {
             palette.hairline.frame(height: 1)
 
             section("ENVIRONMENT") {
+                row("Docked Input Bar") {
+                    MonochromeToggle(
+                        label: "Docked Input Bar",
+                        isOn: dockedInputBarBinding
+                    )
+                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
+                }
+
                 row("Default Shell") {
                     MonochromeTextField(
                         placeholder: "System default ($SHELL)",
@@ -121,14 +157,6 @@ struct SettingsView: View {
                         updated.optionAsAlt = modes[index]
                         coordinator.updateConfig(updated)
                     }
-                }
-
-                row("Docked Input Bar") {
-                    MonochromeToggle(
-                        label: "Docked Input Bar",
-                        isOn: dockedInputBarBinding
-                    )
-                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
                 }
             }
 
@@ -194,6 +222,9 @@ struct SettingsView: View {
         .preferredColorScheme(palette.colorScheme)
         .onAppear {
             openGeneration &+= 1
+            if installedFontFamilies.isEmpty {
+                installedFontFamilies = FixedPitchFontCatalog.installedFixedPitchFamilies()
+            }
             loadDrafts()
         }
         .onDisappear(perform: commitDrafts)
@@ -276,6 +307,17 @@ struct SettingsView: View {
     }
 
     // MARK: Config Bindings & Actions
+
+    private var followSystemAppearanceBinding: Binding<Bool> {
+        Binding(
+            get: { coordinator.config.followSystemAppearance },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.followSystemAppearance = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
+    }
 
     private var dockedInputBarBinding: Binding<Bool> {
         Binding(
