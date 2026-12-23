@@ -38,7 +38,7 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 
 **Git & macOS**
 - **Live Git status (read-only)** — `FSEvents` + `/usr/bin/git` show branch names and `+N -M` line deltas in the sidebar, with a `⌘⇧U` popover to open changed files in your editor.
-- **14 dark & light themes** — 7 dark and 7 light palettes that sync window chrome and macOS appearance automatically.
+- **14 dark & light themes** — 7 dark and 7 light paired palettes with optional live macOS Light ↔ Dark appearance syncing (`follow_system_appearance`), plus any installed fixed-pitch font selectable in Settings (`⌘,`).
 - **Native macOS integration** — Finder *Services → Open in Conch*, `open -a Conch <folder>`, Dock and sidebar folder drops, background completion notifications, and active-process close/quit guards.
 
 ---
@@ -48,9 +48,10 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 Settings (`⌘,`) write to `~/.config/conch/config.toml`, which Conch creates on first launch. Invalid lines surface in a non-blocking warning banner with line numbers.
 
 ```toml
-font_family = "SF Mono"
+font_family = "SF Mono"             # any installed fixed-pitch font
 font_size = 13
 theme = "conch-abyss"
+follow_system_appearance = false    # true = auto-pair dark/light with macOS appearance
 default_shell = ""                  # empty = system default ($SHELL)
 external_editor = ""                # e.g. zed, code, cursor
 notifications_enabled = true

@@ -115,6 +115,7 @@ Conch/                                  # Outer Git repository root
 │   │   │   ├── TabPillInteractionView.swift # Pointer & drag-reorder gesture host for individual tab pills
 │   │   │   └── TabBarLayout.swift      # Pure tab-width & overflow layout calculator
 │   │   ├── Settings/
+│   │   │   ├── FixedPitchFontCatalog.swift # NSFontManager/CoreText fixed-pitch font discovery & menu builder
 │   │   │   ├── SettingsView.swift      # Standalone ⌘, "Conch Settings" window
 │   │   │   └── SettingsControls.swift  # Calm Monochrome dropdown, toggle & stepper primitives
 │   │   └── Autocomplete/
@@ -141,6 +142,7 @@ Conch/                                  # Outer Git repository root
 │       ├── PathDisplayFormatter.swift  # Compact home-relative & truncated path display formatter
 │       ├── ProcessLimits.swift         # Startup RLIMIT_NOFILE elevation above macOS GUI 256 default
 │       ├── ReorderCalculator.swift     # Pure 1D direct-manipulation reorder math
+│       ├── SystemAppearanceObserver.swift # Live NSApp.effectiveAppearance KVO observer for Follow System themes
 │       ├── TitlebarDragRegion.swift    # Custom hidden-titlebar drag & double-click fill/zoom handler
 │       ├── WindowBackgroundSync.swift  # Synchronizes NSWindow.backgroundColor & appearance with active theme
 │       ├── WindowClassifier.swift      # Distinguishes terminal windows from standalone Settings windows
@@ -219,3 +221,4 @@ Because `GhosttyTerminal`'s `TerminalViewState` conforms to `ObservableObject`:
 |   ✅   | Phase 2A–2B| `feat(splits/themes)` | `TerminalPane` / `TerminalSplitLayout` / `TerminalSplitContainerView` (`⌘D` / `⌘⇧D`), SQLite schema v4 (`split_layout`, `focused_pane_id`, `pane_scrollback`, `has_saved_session`), and 7 light theme presets (`conch-pearl`, `tomorrow-light`, `tokyo-night-day`, `catppuccin-latte`, `alucard`, `light-owl`, `gruvbox-light`) |
 |   ✅   | Phase 2C–2E| `feat(macos/safety)`  | Dock drops, `open -a Conch <dir>`, **Finder → Services → Open in Conch**, empty launcher with recent workspaces, `ActiveProcessGuard`, `DiagnosticsBuilder`, `EnvironmentDetector`, and `⌘/` `ShortcutCardOverlay` |
 |   ✅   | Phase 3–4D | `fix/refactor/docs`   | Security & permission hardening (`0700`/`0600`, read-only Git probes, link allowlist), dead-code/mutation pruning, 2D-reflow restored-scrollback anchoring (`zsh`/`bash`/`fish`), boundary cleanup, and `v1.0.0` public launch |
+|   ✅   | v1.1.0 A–B | `feat(controls/theme)`| `⌘K` clear scrollback, `⌘P` quick switcher, `⌘+`/`⌘-`/`⌘0` font zoom, `⌘⇧↩`/`⌘⌃=` split zoom & equalize, `⌘⇧,` live config reload, Follow System 7:7 theme pairing (`SystemAppearanceObserver`), and curated + user-installed fixed-pitch font catalog (`FixedPitchFontCatalog`) |

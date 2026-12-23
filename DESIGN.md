@@ -4,7 +4,7 @@
 
 ## Color Palettes (`@Environment(\.conchPalette)`)
 
-All views read semantic tokens from `ConchPalette` (switched live via `ConchConfig.theme`). Window backgrounds (`NSWindow.backgroundColor`) use `palette.nsCanvas`; AppKit text views use `palette.nsTextPrimary`.
+All views read semantic tokens from `ConchPalette` (switched live via `AppState.effectiveTheme`, resolving `ConchConfig.theme` directly or pairing dark ↔ light automatically when `follow_system_appearance = true`). Window backgrounds (`NSWindow.backgroundColor`) use `palette.nsCanvas` and per-window `NSWindow.appearance` (never global `NSApp.appearance`); AppKit text views use `palette.nsTextPrimary`.
 
 ### Dark Palettes (7)
 
@@ -46,7 +46,7 @@ All views read semantic tokens from `ConchPalette` (switched live via `ConchConf
 
 ## Typography & Density
 
-- **Terminal & Docked Input:** Configurable monospaced (`SF Mono` default, `JetBrains Mono`, `Menlo`), `fontSize` clamped `9...32pt` (default `13pt`). Always resolve `"SF Mono"` via `NSFont.monospacedSystemFont` (never `NSFont(name:)`).
+- **Terminal & Docked Input:** Configurable monospaced (curated built-ins `SF Mono` default, `JetBrains Mono` embedded, `Menlo`, `Monaco`, plus user-installed fixed-pitch fonts discovered via `NSFontManager` excluding `/System/Library/Fonts/Supplemental`), `fontSize` clamped `9...32pt` (default `13pt`). Always resolve `"SF Mono"` via `NSFont.monospacedSystemFont` (never `NSFont(name:)`).
 - **Chrome Labels:** Monospaced for workspace names, git branches, tab titles, and command rows; `.system(size: 10.5, weight: .medium)` with `tracking(0.8)` for uppercase section headers (`WORKSPACES`, `UNSTAGED CHANGES`, Settings sections).
 - **Tabular Numerals:** Apply `.monospacedDigit()` on git line deltas (`+N -M`), match counters (`N / M`), font size (`13 pt`), and notification threshold (`5 s`).
 
