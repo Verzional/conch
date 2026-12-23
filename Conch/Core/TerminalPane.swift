@@ -229,6 +229,21 @@ indirect enum TerminalSplitNode: Identifiable {
         }
     }
 
+    func equalizingRatios() -> TerminalSplitNode {
+        switch self {
+        case .leaf:
+            return self
+        case .split(let id, let axis, _, let first, let second):
+            return .split(
+                id: id,
+                axis: axis,
+                ratio: 0.5,
+                first: first.equalizingRatios(),
+                second: second.equalizingRatios()
+            )
+        }
+    }
+
     func adjacentPaneID(from paneID: UUID, offset: Int) -> UUID? {
         let panes = allPanes
         guard !panes.isEmpty,

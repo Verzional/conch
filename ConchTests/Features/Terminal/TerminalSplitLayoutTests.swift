@@ -129,4 +129,25 @@ struct TerminalSplitLayoutTests {
         #expect(TerminalSplitLayout.ratio(forDragLocation: 490, in: divider) == 0.85)
         #expect(TerminalSplitLayout.ratio(forDragLocation: 900, in: divider) == 0.85)
     }
+
+    @Test func zoomedLayoutExpandsZoomedPaneHidesDividersAndKeepsSiblingNonZeroFrames() throws {
+        let paneA = TerminalPane()
+        let paneB = TerminalPane()
+        let paneC = TerminalPane()
+        let size = CGSize(width: 1000, height: 700)
+
+        let tree = TerminalSplitNode.leaf(paneA)
+            .splitting(paneID: paneA.id, axis: .horizontal, newPane: paneB, ratio: 0.35)
+            .splitting(paneID: paneB.id, axis: .vertical, newPane: paneC, ratio: 0.65)
+
+        let zoomed = TerminalSplitLayout.compute(node: tree, in: size, zoomedPaneID: paneB.id)
+        #expect(zoomed.dividers.isEmpty)
+        #expect(zoomed.paneFrames[paneB.id] == CGRect(origin: .zero, size: size))
+
+        // Sibling panes keep valid non-zero frames so Ghostty surfaces never receive a 0×0 resize.
+        let siblingA = try #require(zoomed.paneFrames[paneA.id])
+        let siblingC = try #require(zoomed.paneFrames[paneC.id])
+        #expect(siblingA.width > 0 && siblingA.height > 0)
+        #expect(siblingC.width > 0 && siblingC.height > 0)
+    }
 }

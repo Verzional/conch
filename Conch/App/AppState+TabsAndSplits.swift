@@ -240,6 +240,7 @@ extension AppState {
             axis: axis,
             newPane: newPane
         )
+        tab.zoomedPaneID = nil
         tab.focusedPaneID = newPane.id
         closeTerminalSearch()
         schedulePersistSession()
@@ -248,6 +249,7 @@ extension AppState {
     func focusPane(id paneID: UUID, in tab: TerminalTab, workspace: Workspace) {
         guard tab.rootNode.pane(id: paneID) != nil else { return }
         guard tab.focusedPaneID != paneID else { return }
+        tab.zoomedPaneID = nil
         tab.focusedPaneID = paneID
         if workspace.id == activeWorkspace?.id && tab.id == workspace.activeTab?.id {
             closeTerminalSearch()
@@ -264,6 +266,7 @@ extension AppState {
         else {
             return
         }
+        tab.zoomedPaneID = nil
         tab.focusedPaneID = nextPaneID
         closeTerminalSearch()
         schedulePersistSession()
@@ -279,8 +282,24 @@ extension AppState {
         else {
             return
         }
+        tab.zoomedPaneID = nil
         tab.focusedPaneID = nextPaneID
         closeTerminalSearch()
+        schedulePersistSession()
+    }
+
+    func toggleZoomFocusedPane() {
+        guard let tab = activeWorkspace?.activeTab, tab.isSplit else { return }
+        if tab.zoomedPaneID == tab.focusedPaneID {
+            tab.zoomedPaneID = nil
+        } else {
+            tab.zoomedPaneID = tab.focusedPaneID
+        }
+    }
+
+    func equalizeSplitsInActiveTab() {
+        guard let tab = activeWorkspace?.activeTab, tab.isSplit else { return }
+        tab.rootNode = tab.rootNode.equalizingRatios()
         schedulePersistSession()
     }
 
@@ -300,6 +319,7 @@ extension AppState {
             closingPane.needsConfirmClose = nil
             if let updatedRoot = tab.rootNode.removing(paneID: closingPane.id) {
                 tab.rootNode = updatedRoot
+                tab.zoomedPaneID = nil
                 if let nextPaneID, nextPaneID != closingPane.id,
                     updatedRoot.pane(id: nextPaneID) != nil
                 {

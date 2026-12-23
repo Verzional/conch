@@ -25,6 +25,8 @@ final class TerminalTab: Identifiable {
     var iconSymbol: String?
     var rootNode: TerminalSplitNode
     var focusedPaneID: UUID
+    /// Ephemeral in-memory split-pane zoom state (never persisted to SQLite).
+    var zoomedPaneID: UUID? = nil
 
     var resolvedSymbolName: String {
         iconSymbol ?? kind.symbolName
@@ -40,6 +42,10 @@ final class TerminalTab: Identifiable {
 
     var isSplit: Bool {
         allPanes.count > 1
+    }
+
+    var isZoomed: Bool {
+        zoomedPaneID != nil && isSplit
     }
 
     var hasError: Bool {

@@ -26,7 +26,8 @@ nonisolated enum TerminalSplitLayout {
     static func compute(
         node: TerminalSplitNode,
         in size: CGSize,
-        dividerThickness: CGFloat = dividerVisualThickness
+        dividerThickness: CGFloat = dividerVisualThickness,
+        zoomedPaneID: UUID? = nil
     ) -> TerminalSplitLayoutResult {
         let clampedSize = CGSize(width: max(0, size.width), height: max(0, size.height))
         let bounds = CGRect(origin: .zero, size: clampedSize)
@@ -49,6 +50,12 @@ nonisolated enum TerminalSplitLayout {
             paneFrames: &paneFrames,
             dividers: &dividers
         )
+
+        if let zoomedPaneID, paneFrames.count > 1, paneFrames[zoomedPaneID] != nil {
+            paneFrames[zoomedPaneID] = bounds
+            dividers = []
+        }
+
         return TerminalSplitLayoutResult(paneFrames: paneFrames, dividers: dividers)
     }
 
