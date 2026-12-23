@@ -17,17 +17,58 @@ for arg in "$@"; do
 done
 
 LOG_FILE="$(mktemp -t conch-verify.XXXXXX)"
-cleanup() { rm -f "$LOG_FILE"; }
-trap cleanup EXIT
+RESULT_BUNDLE="$PROJECT_DIR/DerivedData/verify/TestResults.xcresult"
+DUMPED_LOG=0
 
-SIGNING_FLAGS=(CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO)
+dump_log_tail() {
+  if [ "$DUMPED_LOG" -eq 0 ] && [ -s "$LOG_FILE" ]; then
+    DUMPED_LOG=1
+    echo "Last 60 lines of raw log:" >&2
+    tail -n 60 "$LOG_FILE" >&2
+  fi
+}
+
+cleanup() {
+  local exit_code=$?
+  if [ "$exit_code" -ne 0 ]; then
+    dump_log_tail
+  fi
+  rm -f "$LOG_FILE"
+}
+
+on_signal() {
+  local sig="$1"
+  echo "✖ Interrupted by SIG${sig}." >&2
+  dump_log_tail
+  rm -f "$LOG_FILE"
+  if [ "$sig" = "INT" ]; then
+    exit 130
+  else
+    exit 143
+  fi
+}
+
+trap cleanup EXIT
+trap 'on_signal INT' INT
+trap 'on_signal TERM' TERM
+
+SIGNING_FLAGS=(CODE_SIGN_IDENTITY="-" CODE_SIGN_REQUIRED=NO)
+TEST_FLAGS=(
+  -parallel-testing-enabled NO
+  -test-timeouts-enabled YES
+  -default-test-execution-time-allowance 60
+  -resultBundlePath "$RESULT_BUNDLE"
+)
 
 run_xcodebuild() {
   local status=0
   echo "▶ xcodebuild $*"
   : > "$LOG_FILE"
+  DUMPED_LOG=0
   set +e
-  if command -v xcbeautify >/dev/null 2>&1; then
+  if [ -n "${CI:-}" ]; then
+    xcodebuild "$@" 2>&1 | tee "$LOG_FILE"
+  elif command -v xcbeautify >/dev/null 2>&1; then
     xcodebuild "$@" 2>&1 | tee "$LOG_FILE" | xcbeautify
   elif command -v xcpretty >/dev/null 2>&1; then
     xcodebuild "$@" 2>&1 | tee "$LOG_FILE" | xcpretty
@@ -39,8 +80,8 @@ run_xcodebuild() {
   status=${PIPESTATUS[0]}
   set -e
   if [ "$status" -ne 0 ]; then
-    echo "✖ xcodebuild failed (exit $status). Last 60 lines of raw log:" >&2
-    tail -n 60 "$LOG_FILE" >&2
+    echo "✖ xcodebuild failed (exit $status)." >&2
+    dump_log_tail
     exit "$status"
   fi
 }
@@ -54,9 +95,11 @@ fi
 
 if [ "$FULL_MODE" -eq 1 ]; then
   run_xcodebuild "${COMMON[@]}" -configuration Release build "${SIGNING_FLAGS[@]}"
-  run_xcodebuild "${COMMON[@]}" test "${SIGNING_FLAGS[@]}"
+  rm -rf "$RESULT_BUNDLE"
+  run_xcodebuild "${COMMON[@]}" test "${TEST_FLAGS[@]}" "${SIGNING_FLAGS[@]}"
 else
-  run_xcodebuild "${COMMON[@]}" -only-testing:ConchTests test "${SIGNING_FLAGS[@]}"
+  rm -rf "$RESULT_BUNDLE"
+  run_xcodebuild "${COMMON[@]}" -only-testing:ConchTests test "${TEST_FLAGS[@]}" "${SIGNING_FLAGS[@]}"
 fi
 
 echo "✔ Verification passed."

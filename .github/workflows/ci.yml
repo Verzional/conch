@@ -30,10 +30,25 @@ concurrency:
 jobs:
   verify:
     runs-on: xcode-27
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Print toolchain version
         run: xcodebuild -version
+      - name: Cache SwiftPM packages
+        uses: actions/cache@v4
+        with:
+          path: DerivedData/verify/SourcePackages
+          key: ${{ runner.os }}-spm-${{ hashFiles('Conch.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved') }}
+          restore-keys: |
+            ${{ runner.os }}-spm-
       - name: Verify
         run: ./scripts/verify.sh
+      - name: Upload test results
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@v4
+        with:
+          name: TestResults
+          path: DerivedData/verify/TestResults.xcresult
+          if-no-files-found: ignore
+          retention-days: 7
