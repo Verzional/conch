@@ -1,8 +1,0 @@
-docs/
-Conch/Assets.xcassets/
-Conch.xcodeproj/
-DerivedData/
-.agents/
-.codegraph/
-repomix-output.*
-.DS_Store

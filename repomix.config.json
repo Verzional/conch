@@ -9,6 +9,7 @@
     "files": true,
     "removeComments": false,
     "removeEmptyLines": false,
+    "compress": true,
     "showLineNumbers": false,
     "copyToClipboard": false
   },
@@ -31,7 +32,6 @@
       ".agents/**",
       ".codegraph/**",
       "repomix-output.*",
-      ".repomixignore",
       "repomix.config.json",
       "CHANGELOG.md",
       "DESIGN.md",
