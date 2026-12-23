@@ -48,6 +48,7 @@ struct TerminalSplitContainerView: View {
                         isFocused: isFocused,
                         isSplit: isSplit,
                         config: appState.config,
+                        effectiveTheme: appState.effectiveTheme,
                         isOverlayActive: isOverlayActive,
                         isSearchOpen: isFocused && appState.isTerminalSearchOpen,
                         searchCommandRequest: isFocused ? appState.searchCommandRequest : nil,

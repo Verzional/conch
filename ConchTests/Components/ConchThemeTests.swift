@@ -92,4 +92,87 @@ struct ConchThemeTests {
         #expect(!field.attemptPendingFocusIfReady())
         #expect(!field.hasPendingFocusRequest)
     }
+
+    @Test @MainActor func systemAppearanceObserverNotifiesOnlyOnPolarityFlip() {
+        let observer = SystemAppearanceObserver(
+            initialIsDarkMode: true,
+            observeSystemChanges: false
+        )
+        var transitions: [Bool] = []
+        observer.onChange = { transitions.append($0) }
+
+        #expect(observer.isDarkMode == true)
+        observer.updateForTesting(isDarkMode: true)
+        #expect(transitions.isEmpty)
+
+        observer.updateForTesting(isDarkMode: false)
+        #expect(observer.isDarkMode == false)
+        #expect(transitions == [false])
+
+        observer.updateForTesting(isDarkMode: false)
+        #expect(transitions == [false])
+
+        observer.updateForTesting(isDarkMode: true)
+        #expect(observer.isDarkMode == true)
+        #expect(transitions == [false, true])
+    }
+
+    @Test @MainActor func coordinatorPropagatesSystemAppearanceAcrossAllWindows() throws {
+        let root = try TestFixtures.makeTempDirectory(prefix: "conch-appearance-sync")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "com.conch.tests.appearance"
+        )
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let observer = SystemAppearanceObserver(
+            initialIsDarkMode: true,
+            observeSystemChanges: false
+        )
+        let coordinator = AppWindowCoordinator(
+            userDefaults: defaults,
+            configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false,
+            systemAppearanceObserver: observer
+        )
+
+        let primary = coordinator.makeWindowState(windowID: UUID())
+        let secondary = coordinator.makeWindowState(windowID: UUID())
+
+        // Manual mode (default): system appearance changes do not alter effectiveTheme.
+        #expect(coordinator.resolvedTheme == .conchAbyss)
+        #expect(primary.effectiveTheme == .conchAbyss)
+        #expect(secondary.effectiveTheme == .conchAbyss)
+
+        observer.updateForTesting(isDarkMode: false)
+        #expect(coordinator.isSystemDarkMode == false)
+        #expect(coordinator.resolvedTheme == .conchAbyss)
+        #expect(primary.effectiveTheme == .conchAbyss)
+        #expect(secondary.effectiveTheme == .conchAbyss)
+
+        // Enable Follow System with Tokyo Night pair: Light macOS resolves to Tokyo Night Day.
+        var updated = coordinator.config
+        updated.theme = .tokyoNight
+        updated.followSystemAppearance = true
+        coordinator.updateConfig(updated)
+
+        #expect(coordinator.resolvedTheme == .tokyoNightDay)
+        #expect(primary.effectiveTheme == .tokyoNightDay)
+        #expect(secondary.effectiveTheme == .tokyoNightDay)
+
+        // Flip macOS back to Dark: both windows resolve to Tokyo Night.
+        observer.updateForTesting(isDarkMode: true)
+        #expect(coordinator.resolvedTheme == .tokyoNight)
+        #expect(primary.effectiveTheme == .tokyoNight)
+        #expect(secondary.effectiveTheme == .tokyoNight)
+
+        // Newly opened windows inherit the coordinator's current system appearance immediately.
+        observer.updateForTesting(isDarkMode: false)
+        let third = coordinator.makeWindowState(windowID: UUID())
+        #expect(third.effectiveTheme == .tokyoNightDay)
+        #expect(NSApp?.appearance == nil)
+    }
 }

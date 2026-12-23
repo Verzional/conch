@@ -340,14 +340,24 @@ struct TerminalConfigAdapterTests {
             #expect(resolved.fontName != NSFont.systemFont(ofSize: 14).fontName)
         }
 
-        // Menlo is bundled on every macOS machine and must resolve to Menlo directly.
-        var menloConfig = ConchConfig.default
-        menloConfig.fontFamily = "Menlo"
-        menloConfig.fontSize = 15
-        let menlo = TerminalConfigAdapter.monospacedNSFont(for: menloConfig)
-        #expect(menlo.isFixedPitch)
-        #expect(menlo.familyName?.localizedCaseInsensitiveContains("Menlo") == true)
-        #expect(abs(menlo.pointSize - 15) < 0.01)
+        // Menlo and Courier New are bundled on every macOS machine and must resolve to their families.
+        for builtInFamily in ["Menlo", "Courier New"] {
+            var builtInConfig = ConchConfig.default
+            builtInConfig.fontFamily = builtInFamily
+            builtInConfig.fontSize = 15
+            let font = TerminalConfigAdapter.monospacedNSFont(for: builtInConfig)
+            #expect(font.isFixedPitch)
+            #expect(font.familyName?.localizedCaseInsensitiveContains(builtInFamily) == true)
+            #expect(abs(font.pointSize - 15) < 0.01)
+        }
+
+        // SF Mono must resolve via `NSFont.monospacedSystemFont`, never `NSFont(name:)`.
+        var sfMonoConfig = ConchConfig.default
+        sfMonoConfig.fontFamily = "SF Mono"
+        sfMonoConfig.fontSize = 14
+        let sfMono = TerminalConfigAdapter.monospacedNSFont(for: sfMonoConfig)
+        let expectedSystemMono = NSFont.monospacedSystemFont(ofSize: 14, weight: .regular)
+        #expect(sfMono.fontName == expectedSystemMono.fontName)
     }
 
     @Test func bootStateRevealsIntegratedTabAfterShellReadySignal() {
@@ -523,6 +533,25 @@ struct TerminalConfigAdapterTests {
             let terminalConfig = TerminalConfigAdapter.terminalConfiguration(for: config)
             let expected = preset.isLight ? "3" : "1"
             #expect(terminalConfig.rendered.contains("minimum-contrast = \(expected)"))
+        }
+
+        // Explicit resolved theme override (Follow System) updates minimum-contrast and background.
+        var darkConfig = ConchConfig.default
+        darkConfig.theme = .conchAbyss
+        darkConfig.followSystemAppearance = true
+        let lightOverrideConfig = TerminalConfigAdapter.terminalConfiguration(
+            for: darkConfig,
+            theme: .conchPearl
+        )
+        #expect(lightOverrideConfig.rendered.contains("minimum-contrast = 3"))
+        let lightBG = TerminalConfigAdapter.backgroundNSColor(for: darkConfig, theme: .conchPearl)
+        let pearlRGB = TerminalConfigAdapter.backgroundRGB(for: .conchPearl)
+        if let srgb = lightBG.usingColorSpace(.sRGB) {
+            #expect(abs(Double(srgb.redComponent) - pearlRGB.red) < 0.001)
+            #expect(abs(Double(srgb.greenComponent) - pearlRGB.green) < 0.001)
+            #expect(abs(Double(srgb.blueComponent) - pearlRGB.blue) < 0.001)
+        } else {
+            Issue.record("Expected sRGB backgroundNSColor for conchPearl override")
         }
     }
 

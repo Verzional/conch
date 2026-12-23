@@ -9,6 +9,7 @@ struct ConchConfigTests {
         #expect(config.fontFamily == "SF Mono")
         #expect(config.fontSize == 13.0)
         #expect(config.theme == .conchAbyss)
+        #expect(config.followSystemAppearance == false)
         #expect(config.defaultShell.isEmpty)
         #expect(config.externalEditor == "")
         #expect(config.notificationsEnabled == true)
@@ -507,5 +508,80 @@ struct ConchConfigTests {
 
         let warningLines = result.warnings.map(\.line)
         #expect(warningLines == [3, 4, 6, 7, 8, 9, 10, 11, 12, 15])
+    }
+
+    @Test func followSystemAppearanceParsesSerializesRoundTripsAndEmitsLineDiagnostics() {
+        #expect(ConchConfig.parse("follow_system_appearance = true").followSystemAppearance == true)
+        #expect(ConchConfig.parse("follow-system-appearance = true").followSystemAppearance == true)
+        #expect(ConchConfig.parse("follow_system_appearance = false").followSystemAppearance == false)
+        #expect(ConchConfig.parse("follow_system_appearance = 1").followSystemAppearance == true)
+        #expect(ConchConfig.parse("follow_system_appearance = 0").followSystemAppearance == false)
+
+        let invalid = ConchConfig.parseWithDiagnostics("# comment\nfollow_system_appearance = auto\n")
+        #expect(invalid.config.followSystemAppearance == false)
+        #expect(invalid.warnings.count == 1)
+        #expect(invalid.warnings[0].line == 2)
+        #expect(invalid.warnings[0].diagnosticsSummary == "Invalid boolean value")
+
+        var enabled = ConchConfig.default
+        enabled.theme = .tokyoNight
+        enabled.followSystemAppearance = true
+        let serialized = enabled.serializedTOML()
+        let lines = serialized.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let themeIndex = lines.firstIndex { $0.hasPrefix("theme = ") }
+        let followIndex = lines.firstIndex { $0 == "follow_system_appearance = true" }
+        #expect(themeIndex != nil)
+        #expect(followIndex == themeIndex.map { $0 + 1 })
+        #expect(ConchConfig.parse(serialized) == enabled)
+    }
+
+    @Test func themePairingIsBijectiveSevenToSevenAndRespectsFollowSystemFlag() {
+        #expect(ConchThemePreset.darkPresets.count == 7)
+        #expect(ConchThemePreset.lightPresets.count == 7)
+        #expect(ConchThemePreset.darkPresets.allSatisfy { !$0.isLight })
+        #expect(ConchThemePreset.lightPresets.allSatisfy { $0.isLight })
+
+        let expectedPairs: [(dark: ConchThemePreset, light: ConchThemePreset, label: String)] = [
+            (.conchAbyss, .conchPearl, "Conch"),
+            (.ghosttyDark, .tomorrowLight, "Ghostty / Tomorrow"),
+            (.tokyoNight, .tokyoNightDay, "Tokyo Night"),
+            (.catppuccinMocha, .catppuccinLatte, "Catppuccin"),
+            (.dracula, .alucard, "Dracula / Alucard"),
+            (.nightOwl, .lightOwl, "Night / Light Owl"),
+            (.gruvboxDark, .gruvboxLight, "Gruvbox"),
+        ]
+
+        #expect(ConchThemePreset.darkPresets == expectedPairs.map(\.dark))
+        #expect(ConchThemePreset.lightPresets == expectedPairs.map(\.light))
+
+        for pair in expectedPairs {
+            #expect(pair.dark.darkVariant == pair.dark)
+            #expect(pair.dark.lightVariant == pair.light)
+            #expect(pair.dark.pairedVariant == pair.light)
+            #expect(pair.dark.resolved(forSystemIsDark: true) == pair.dark)
+            #expect(pair.dark.resolved(forSystemIsDark: false) == pair.light)
+            #expect(pair.dark.pairDisplayName == pair.label)
+
+            #expect(pair.light.darkVariant == pair.dark)
+            #expect(pair.light.lightVariant == pair.light)
+            #expect(pair.light.pairedVariant == pair.dark)
+            #expect(pair.light.resolved(forSystemIsDark: true) == pair.dark)
+            #expect(pair.light.resolved(forSystemIsDark: false) == pair.light)
+            #expect(pair.light.pairDisplayName == pair.label)
+
+            // Follow System enabled switches polarity cleanly.
+            var following = ConchConfig.default
+            following.theme = pair.dark
+            following.followSystemAppearance = true
+            #expect(following.resolvedTheme(systemIsDark: true) == pair.dark)
+            #expect(following.resolvedTheme(systemIsDark: false) == pair.light)
+
+            // Manual mode ignores system polarity.
+            var manualLight = ConchConfig.default
+            manualLight.theme = pair.light
+            manualLight.followSystemAppearance = false
+            #expect(manualLight.resolvedTheme(systemIsDark: true) == pair.light)
+            #expect(manualLight.resolvedTheme(systemIsDark: false) == pair.light)
+        }
     }
 }

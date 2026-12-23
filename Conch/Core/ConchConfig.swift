@@ -31,6 +31,61 @@ nonisolated enum ConchThemePreset: String, CaseIterable, Identifiable, Codable, 
         }
     }
 
+    static let darkPresets: [ConchThemePreset] = [
+        .conchAbyss, .ghosttyDark, .tokyoNight, .catppuccinMocha, .dracula, .nightOwl,
+        .gruvboxDark,
+    ]
+
+    static let lightPresets: [ConchThemePreset] = [
+        .conchPearl, .tomorrowLight, .tokyoNightDay, .catppuccinLatte, .alucard, .lightOwl,
+        .gruvboxLight,
+    ]
+
+    var darkVariant: ConchThemePreset {
+        switch self {
+        case .conchAbyss, .conchPearl: .conchAbyss
+        case .ghosttyDark, .tomorrowLight: .ghosttyDark
+        case .tokyoNight, .tokyoNightDay: .tokyoNight
+        case .catppuccinMocha, .catppuccinLatte: .catppuccinMocha
+        case .dracula, .alucard: .dracula
+        case .nightOwl, .lightOwl: .nightOwl
+        case .gruvboxDark, .gruvboxLight: .gruvboxDark
+        }
+    }
+
+    var lightVariant: ConchThemePreset {
+        switch self {
+        case .conchAbyss, .conchPearl: .conchPearl
+        case .ghosttyDark, .tomorrowLight: .tomorrowLight
+        case .tokyoNight, .tokyoNightDay: .tokyoNightDay
+        case .catppuccinMocha, .catppuccinLatte: .catppuccinLatte
+        case .dracula, .alucard: .alucard
+        case .nightOwl, .lightOwl: .lightOwl
+        case .gruvboxDark, .gruvboxLight: .gruvboxLight
+        }
+    }
+
+    var pairedVariant: ConchThemePreset {
+        isLight ? darkVariant : lightVariant
+    }
+
+    func resolved(forSystemIsDark isDark: Bool) -> ConchThemePreset {
+        isDark ? darkVariant : lightVariant
+    }
+
+    var pairDisplayName: String {
+        switch darkVariant {
+        case .conchAbyss: "Conch"
+        case .ghosttyDark: "Ghostty / Tomorrow"
+        case .tokyoNight: "Tokyo Night"
+        case .catppuccinMocha: "Catppuccin"
+        case .dracula: "Dracula / Alucard"
+        case .nightOwl: "Night / Light Owl"
+        case .gruvboxDark: "Gruvbox"
+        default: displayName
+        }
+    }
+
     var displayName: String {
         switch self {
         case .conchAbyss: "Conch Abyss"
@@ -108,6 +163,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var fontFamily: String = ConchConfig.fallbackFontFamily
     var fontSize: Double = ConchConfig.fallbackFontSize
     var theme: ConchThemePreset = .conchAbyss
+    var followSystemAppearance: Bool = false
     var defaultShell: String = ""
     var externalEditor: String = ""
     var notificationsEnabled: Bool = true
@@ -189,6 +245,10 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var normalizedFontFamily: String {
         let trimmed = fontFamily.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? Self.fallbackFontFamily : trimmed
+    }
+
+    func resolvedTheme(systemIsDark: Bool) -> ConchThemePreset {
+        followSystemAppearance ? theme.resolved(forSystemIsDark: systemIsDark) : theme
     }
 
     static func clampedFontSize(_ value: Double) -> Double {
@@ -321,6 +381,19 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         )
                     )
                 }
+            case "follow_system_appearance", "follow-system-appearance":
+                if let enabled = parseBool(value) {
+                    config.followSystemAppearance = enabled
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid boolean for '\(key)': '\(value)'",
+                            diagnosticsSummary: "Invalid boolean value",
+                            rawLine: rawLine
+                        )
+                    )
+                }
             case "default_shell", "default-shell":
                 config.defaultShell = value
             case "external_editor", "external-editor":
@@ -407,6 +480,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             font_family = \(TOMLLite.quote(fontFamily))
             font_size = \(TOMLLite.format(Self.clampedFontSize(fontSize)))
             theme = \(TOMLLite.quote(theme.rawValue)) # \(ConchThemePreset.allCases.map(\.rawValue).joined(separator: " | "))
+            follow_system_appearance = \(followSystemAppearance ? "true" : "false")
             default_shell = \(TOMLLite.quote(defaultShell))
             external_editor = \(TOMLLite.quote(externalEditor))
             notifications_enabled = \(notificationsEnabled ? "true" : "false")

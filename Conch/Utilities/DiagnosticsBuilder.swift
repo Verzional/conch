@@ -27,6 +27,8 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
     let shell: SupportedShell
     let shellIntegrationStaged: Bool
     let theme: ConchThemePreset
+    let followSystemAppearance: Bool
+    let effectiveTheme: ConchThemePreset
     let fontFamily: String
     let fontSize: Double
     let dockedInputBar: Bool
@@ -43,6 +45,60 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
     let activeProcessCount: Int
     let fileDescriptorSoftLimit: UInt64
     let fileDescriptorHardLimit: UInt64
+
+    init(
+        appVersion: String,
+        appBuild: String,
+        macOSVersion: String,
+        architecture: String,
+        shell: SupportedShell,
+        shellIntegrationStaged: Bool,
+        theme: ConchThemePreset,
+        followSystemAppearance: Bool = false,
+        effectiveTheme: ConchThemePreset? = nil,
+        fontFamily: String,
+        fontSize: Double,
+        dockedInputBar: Bool,
+        optionAsAlt: OptionAsAltMode,
+        notificationsEnabled: Bool,
+        notificationThresholdSeconds: Int,
+        presetCount: Int,
+        configWarnings: [DiagnosticsConfigWarning],
+        primaryWindowCount: Int,
+        secondaryWindowCount: Int,
+        workspaceCount: Int,
+        tabCount: Int,
+        paneCount: Int,
+        activeProcessCount: Int,
+        fileDescriptorSoftLimit: UInt64,
+        fileDescriptorHardLimit: UInt64
+    ) {
+        self.appVersion = appVersion
+        self.appBuild = appBuild
+        self.macOSVersion = macOSVersion
+        self.architecture = architecture
+        self.shell = shell
+        self.shellIntegrationStaged = shellIntegrationStaged
+        self.theme = theme
+        self.followSystemAppearance = followSystemAppearance
+        self.effectiveTheme = effectiveTheme ?? theme
+        self.fontFamily = fontFamily
+        self.fontSize = fontSize
+        self.dockedInputBar = dockedInputBar
+        self.optionAsAlt = optionAsAlt
+        self.notificationsEnabled = notificationsEnabled
+        self.notificationThresholdSeconds = notificationThresholdSeconds
+        self.presetCount = presetCount
+        self.configWarnings = configWarnings
+        self.primaryWindowCount = primaryWindowCount
+        self.secondaryWindowCount = secondaryWindowCount
+        self.workspaceCount = workspaceCount
+        self.tabCount = tabCount
+        self.paneCount = paneCount
+        self.activeProcessCount = activeProcessCount
+        self.fileDescriptorSoftLimit = fileDescriptorSoftLimit
+        self.fileDescriptorHardLimit = fileDescriptorHardLimit
+    }
 
     var windowCount: Int {
         primaryWindowCount + secondaryWindowCount
@@ -85,6 +141,11 @@ nonisolated enum DiagnosticsBuilder {
         let displayFontFamily =
             sanitizedFontFamily.isEmpty ? ConchConfig.fallbackFontFamily : sanitizedFontFamily
 
+        let themeLine =
+            snapshot.followSystemAppearance
+            ? "- theme: \(snapshot.theme.rawValue) (following system → \(snapshot.effectiveTheme.rawValue))"
+            : "- theme: \(snapshot.theme.rawValue)"
+
         var lines: [String] = [
             "Conch Diagnostics",
             "-----------------",
@@ -95,7 +156,8 @@ nonisolated enum DiagnosticsBuilder {
             "File Descriptors (RLIMIT_NOFILE): soft=\(snapshot.fileDescriptorSoftLimit), hard=\(fdHardText)",
             "",
             "Config:",
-            "- theme: \(snapshot.theme.rawValue)",
+            themeLine,
+            "- follow_system_appearance: \(snapshot.followSystemAppearance)",
             "- font: \(displayFontFamily) \(fontSizeText)",
             "- docked_input_bar: \(snapshot.dockedInputBar)",
             "- option_as_alt: \(snapshot.optionAsAlt.rawValue)",

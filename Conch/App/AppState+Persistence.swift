@@ -144,6 +144,7 @@ extension AppState {
                         tab: tab,
                         workingDirectory: workspace.rootURL,
                         config: config,
+                        theme: effectiveTheme,
                         isActive: isActiveWorkspace && tab.id == activeTabID
                     )
                 }

@@ -43,6 +43,7 @@ struct DiagnosticsBuilderTests {
         #expect(report.contains("Shell: zsh (integration staged: true)"))
         #expect(report.contains("File Descriptors (RLIMIT_NOFILE): soft=10240, hard=unlimited"))
         #expect(report.contains("- theme: tokyo-night"))
+        #expect(report.contains("- follow_system_appearance: false"))
         #expect(report.contains("- font: JetBrains Mono 13pt"))
         #expect(report.contains("- docked_input_bar: true"))
         #expect(report.contains("- option_as_alt: left"))
@@ -56,6 +57,37 @@ struct DiagnosticsBuilderTests {
         #expect(report.contains("- tabs: 9"))
         #expect(report.contains("- panes: 12"))
         #expect(report.contains("- active_processes: 2"))
+
+        let followingSnapshot = DiagnosticsSnapshot(
+            appVersion: "1.2.0",
+            appBuild: "42",
+            macOSVersion: "Version 15.4 (Build 24E248)",
+            architecture: "arm64",
+            shell: .zsh,
+            shellIntegrationStaged: true,
+            theme: .tokyoNight,
+            followSystemAppearance: true,
+            effectiveTheme: .tokyoNightDay,
+            fontFamily: "SF Mono",
+            fontSize: 13.0,
+            dockedInputBar: true,
+            optionAsAlt: .off,
+            notificationsEnabled: true,
+            notificationThresholdSeconds: 5,
+            presetCount: 1,
+            configWarnings: [],
+            primaryWindowCount: 1,
+            secondaryWindowCount: 0,
+            workspaceCount: 1,
+            tabCount: 1,
+            paneCount: 1,
+            activeProcessCount: 0,
+            fileDescriptorSoftLimit: 10_240,
+            fileDescriptorHardLimit: UInt64(Int64.max)
+        )
+        let followingReport = DiagnosticsBuilder.format(followingSnapshot)
+        #expect(followingReport.contains("- theme: tokyo-night (following system → tokyo-night-day)"))
+        #expect(followingReport.contains("- follow_system_appearance: true"))
     }
 
     @Test func coordinatorDiagnosticsReportExcludesWorkspacePathsAndSecrets() throws {

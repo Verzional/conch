@@ -28,7 +28,7 @@ struct ContentView: View {
     }
 
     private var palette: ConchPalette {
-        ConchTheme.palette(for: appState.config.theme)
+        ConchTheme.palette(for: appState.effectiveTheme)
     }
 
     var body: some View {
@@ -63,7 +63,10 @@ struct ContentView: View {
         )
         .background(
             WindowBackgroundSync(
-                backgroundColor: TerminalConfigAdapter.backgroundNSColor(for: appState.config),
+                backgroundColor: TerminalConfigAdapter.backgroundNSColor(
+                    for: appState.config,
+                    theme: appState.effectiveTheme
+                ),
                 appearanceName: palette.nsAppearanceName
             )
         )

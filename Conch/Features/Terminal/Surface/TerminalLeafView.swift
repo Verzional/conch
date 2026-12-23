@@ -15,6 +15,7 @@ struct TerminalLeafView: View {
     let isFocused: Bool
     let isSplit: Bool
     let config: ConchConfig
+    let effectiveTheme: ConchThemePreset
     let isOverlayActive: Bool
     let isSearchOpen: Bool
     let searchCommandRequest: AppState.SearchCommandRequest?
@@ -73,6 +74,7 @@ struct TerminalLeafView: View {
         isFocused: Bool,
         isSplit: Bool = false,
         config: ConchConfig,
+        effectiveTheme: ConchThemePreset? = nil,
         isOverlayActive: Bool,
         isSearchOpen: Bool = false,
         searchCommandRequest: AppState.SearchCommandRequest? = nil,
@@ -96,6 +98,7 @@ struct TerminalLeafView: View {
         self.isFocused = isFocused
         self.isSplit = isSplit
         self.config = config
+        self.effectiveTheme = effectiveTheme ?? config.theme
         self.isOverlayActive = isOverlayActive
         self.isSearchOpen = isSearchOpen
         self.searchCommandRequest = searchCommandRequest
@@ -211,7 +214,7 @@ struct TerminalLeafView: View {
                 .allowsHitTesting(isVisibleInTab)
 
             if isVisibleInTab && !bootState.isReady {
-                TerminalConfigAdapter.backgroundColor(for: config)
+                TerminalConfigAdapter.backgroundColor(for: config, theme: effectiveTheme)
                     .allowsHitTesting(false)
                     .transaction { $0.animation = nil }
             }
@@ -232,6 +235,7 @@ struct TerminalLeafView: View {
                 tab: tab,
                 workingDirectory: workingDirectory,
                 config: config,
+                theme: effectiveTheme,
                 isActive: isVisibleInTab
             )
             pane.wantsDockedInputBar = shouldShowInputBar
@@ -390,7 +394,18 @@ struct TerminalLeafView: View {
         }
         .onChange(of: config) { _, newConfig in
             interactionController.externalEditor = newConfig.externalEditor
-            TerminalSurfaceBootstrapper.applyAppearance(config: newConfig, to: pane)
+            TerminalSurfaceBootstrapper.applyAppearance(
+                config: newConfig,
+                theme: effectiveTheme,
+                to: pane
+            )
+        }
+        .onChange(of: effectiveTheme) { _, newTheme in
+            TerminalSurfaceBootstrapper.applyAppearance(
+                config: config,
+                theme: newTheme,
+                to: pane
+            )
         }
         .onReceive(state.$workingDirectory.dropFirst()) { pwd in
             guard let pwd, !pwd.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {

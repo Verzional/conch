@@ -100,7 +100,12 @@ struct TerminalHostView: View {
             appState.closeTerminalSearch()
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(TerminalConfigAdapter.backgroundColor(for: appState.config))
+        .background(
+            TerminalConfigAdapter.backgroundColor(
+                for: appState.config,
+                theme: appState.effectiveTheme
+            )
+        )
     }
 }
 

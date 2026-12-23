@@ -73,6 +73,7 @@ enum TerminalSurfaceBootstrapper {
         tab: TerminalTab,
         workingDirectory: URL,
         config: ConchConfig,
+        theme: ConchThemePreset? = nil,
         isActive: Bool
     ) {
         for pane in tab.allPanes {
@@ -81,6 +82,7 @@ enum TerminalSurfaceBootstrapper {
                 tab: tab,
                 workingDirectory: workingDirectory,
                 config: config,
+                theme: theme,
                 isActive: isActive
             )
         }
@@ -91,14 +93,20 @@ enum TerminalSurfaceBootstrapper {
         tab: TerminalTab,
         workingDirectory: URL,
         config: ConchConfig,
+        theme: ConchThemePreset? = nil,
         isActive: Bool
     ) {
         guard !pane.hasConfiguredSurface else { return }
         pane.hasConfiguredSurface = true
 
         let state = pane.terminalState
-        let backgroundColor = TerminalConfigAdapter.backgroundCGColor(for: config)
-        let linkUnderlineColor = ConchTheme.palette(for: config.theme).nsLinkUnderlineColor.cgColor
+        let resolvedTheme = theme ?? config.theme
+        let backgroundColor = TerminalConfigAdapter.backgroundCGColor(
+            for: config,
+            theme: resolvedTheme
+        )
+        let linkUnderlineColor =
+            ConchTheme.palette(for: resolvedTheme).nsLinkUnderlineColor.cgColor
 
         let stagedDirectory = ConchShellIntegration.preparedStagingDirectory(
             defaultShell: config.normalizedDefaultShell
@@ -126,9 +134,11 @@ enum TerminalSurfaceBootstrapper {
             }
         }
 
-        state.controller.setTheme(TerminalConfigAdapter.terminalTheme(for: config))
+        state.controller.setTheme(
+            TerminalConfigAdapter.terminalTheme(for: config, theme: resolvedTheme)
+        )
         state.controller.setTerminalConfiguration(
-            TerminalConfigAdapter.terminalConfiguration(for: config)
+            TerminalConfigAdapter.terminalConfiguration(for: config, theme: resolvedTheme)
         )
         var restoredScrollbackPath: String?
         if hasShellIntegration,
@@ -198,20 +208,35 @@ enum TerminalSurfaceBootstrapper {
         return workspaceDirectory
     }
 
-    static func applyAppearance(config: ConchConfig, to tab: TerminalTab) {
+    static func applyAppearance(
+        config: ConchConfig,
+        theme: ConchThemePreset? = nil,
+        to tab: TerminalTab
+    ) {
         for pane in tab.allPanes {
-            applyAppearance(config: config, to: pane)
+            applyAppearance(config: config, theme: theme, to: pane)
         }
     }
 
-    static func applyAppearance(config: ConchConfig, to pane: TerminalPane) {
+    static func applyAppearance(
+        config: ConchConfig,
+        theme: ConchThemePreset? = nil,
+        to pane: TerminalPane
+    ) {
         let state = pane.terminalState
-        let backgroundColor = TerminalConfigAdapter.backgroundCGColor(for: config)
-        let linkUnderlineColor = ConchTheme.palette(for: config.theme).nsLinkUnderlineColor.cgColor
+        let resolvedTheme = theme ?? config.theme
+        let backgroundColor = TerminalConfigAdapter.backgroundCGColor(
+            for: config,
+            theme: resolvedTheme
+        )
+        let linkUnderlineColor =
+            ConchTheme.palette(for: resolvedTheme).nsLinkUnderlineColor.cgColor
 
-        state.controller.setTheme(TerminalConfigAdapter.terminalTheme(for: config))
+        state.controller.setTheme(
+            TerminalConfigAdapter.terminalTheme(for: config, theme: resolvedTheme)
+        )
         state.controller.setTerminalConfiguration(
-            TerminalConfigAdapter.terminalConfiguration(for: config)
+            TerminalConfigAdapter.terminalConfiguration(for: config, theme: resolvedTheme)
         )
 
         if let terminalView = state.attachedPlatformView as? ConchTerminalView {

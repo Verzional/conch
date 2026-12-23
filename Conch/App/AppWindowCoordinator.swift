@@ -79,6 +79,7 @@ final class AppWindowCoordinator {
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
     @ObservationIgnored let notificationCoordinator: NotificationCoordinator
+    let systemAppearanceObserver: SystemAppearanceObserver
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let configURL: URL
     @ObservationIgnored private let dockedModeFileURL: URL?
@@ -124,6 +125,14 @@ final class AppWindowCoordinator {
         warnings.map { "\($0.line):\($0.message)" }.joined(separator: "\n")
     }
 
+    var isSystemDarkMode: Bool {
+        systemAppearanceObserver.isDarkMode
+    }
+
+    var resolvedTheme: ConchThemePreset {
+        config.resolvedTheme(systemIsDark: isSystemDarkMode)
+    }
+
     var openWindowCount: Int {
         sessions.count
     }
@@ -145,7 +154,8 @@ final class AppWindowCoordinator {
         dockedModeFileURL: URL? = ConchShellIntegration.defaultDockedModeFileURL(),
         databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL,
         startWatchingWorkspaces: Bool = true,
-        notificationCoordinator: NotificationCoordinator = NotificationCoordinator()
+        notificationCoordinator: NotificationCoordinator = NotificationCoordinator(),
+        systemAppearanceObserver: SystemAppearanceObserver = SystemAppearanceObserver()
     ) {
         self.userDefaults = userDefaults
         self.configURL = configURL
@@ -160,6 +170,11 @@ final class AppWindowCoordinator {
         self.configWarnings = loadResult.warnings
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.notificationCoordinator = notificationCoordinator
+        self.systemAppearanceObserver = systemAppearanceObserver
+
+        self.systemAppearanceObserver.onChange = { [weak self] isDark in
+            self?.propagateSystemAppearance(isDark: isDark)
+        }
 
         self.notificationCoordinator.onSelectTab = { [weak self] workspaceID, tabID, paneID in
             _ = self?.focusTabAcrossWindows(
@@ -203,6 +218,7 @@ final class AppWindowCoordinator {
             sessionStore: sessionStore,
             notificationCoordinator: notificationCoordinator,
             initialConfig: config,
+            initialSystemIsDarkMode: isSystemDarkMode,
             initialWorkspaceURL: seedURL,
             onConfigChange: { [weak self] updated in
                 self?.updateConfig(updated)
@@ -556,6 +572,8 @@ final class AppWindowCoordinator {
             shell: shell,
             shellIntegrationStaged: shellIntegrationStaged,
             theme: config.theme,
+            followSystemAppearance: config.followSystemAppearance,
+            effectiveTheme: resolvedTheme,
             fontFamily: config.normalizedFontFamily,
             fontSize: config.fontSize,
             dockedInputBar: config.dockedInputBar,
@@ -681,6 +699,12 @@ final class AppWindowCoordinator {
 
         for session in sessions.values {
             session.appState.applySharedConfig(sanitized)
+        }
+    }
+
+    private func propagateSystemAppearance(isDark: Bool) {
+        for session in sessions.values {
+            session.appState.applySystemAppearance(isDark: isDark)
         }
     }
 

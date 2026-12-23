@@ -22,24 +22,36 @@ enum TerminalConfigAdapter {
             return NSFont.monospacedSystemFont(ofSize: resolvedSize, weight: weight)
         }
 
-        let fontManagerWeight = weight == .regular ? 5 : 6
+        let fontManagerWeight: Int
+        switch weight {
+        case .bold, .heavy, .black: fontManagerWeight = 9
+        case .semibold: fontManagerWeight = 8
+        case .medium: fontManagerWeight = 6
+        default: fontManagerWeight = 5
+        }
         if let familyFont = NSFontManager.shared.font(
             withFamily: family,
             traits: [],
             weight: fontManagerWeight,
             size: resolvedSize
-        ), familyFont.isFixedPitch {
+        ),
+            familyFont.isFixedPitch
+                || familyFont.familyName?.caseInsensitiveCompare(family) == .orderedSame
+        {
             return familyFont
         }
 
-        if let directFont = NSFont(name: family, size: resolvedSize), directFont.isFixedPitch {
+        if let directFont = NSFont(name: family, size: resolvedSize),
+            directFont.isFixedPitch
+                || directFont.familyName?.caseInsensitiveCompare(family) == .orderedSame
+        {
             return directFont
         }
 
         let descriptor = NSFontDescriptor(fontAttributes: [.family: family])
         if let descriptorFont = NSFont(descriptor: descriptor, size: resolvedSize),
-            descriptorFont.isFixedPitch,
-            descriptorFont.familyName?.caseInsensitiveCompare(family) == .orderedSame
+            descriptorFont.familyName?.caseInsensitiveCompare(family) == .orderedSame,
+            descriptorFont.isFixedPitch
         {
             return descriptorFont
         }
@@ -74,8 +86,11 @@ enum TerminalConfigAdapter {
         rgb(fromHex: spec(for: preset).background)
     }
 
-    static func backgroundColor(for config: ConchConfig) -> Color {
-        let components = backgroundRGB(for: config.theme)
+    static func backgroundColor(
+        for config: ConchConfig,
+        theme: ConchThemePreset? = nil
+    ) -> Color {
+        let components = backgroundRGB(for: theme ?? config.theme)
         return Color(
             .sRGB,
             red: components.red,
@@ -85,8 +100,11 @@ enum TerminalConfigAdapter {
         )
     }
 
-    static func backgroundNSColor(for config: ConchConfig) -> NSColor {
-        let components = backgroundRGB(for: config.theme)
+    static func backgroundNSColor(
+        for config: ConchConfig,
+        theme: ConchThemePreset? = nil
+    ) -> NSColor {
+        let components = backgroundRGB(for: theme ?? config.theme)
         return NSColor(
             srgbRed: components.red,
             green: components.green,
@@ -95,17 +113,27 @@ enum TerminalConfigAdapter {
         )
     }
 
-    static func backgroundCGColor(for config: ConchConfig) -> CGColor {
-        backgroundNSColor(for: config).cgColor
+    static func backgroundCGColor(
+        for config: ConchConfig,
+        theme: ConchThemePreset? = nil
+    ) -> CGColor {
+        backgroundNSColor(for: config, theme: theme).cgColor
     }
 
-    static func terminalTheme(for config: ConchConfig) -> TerminalTheme {
-        let palette = paletteConfiguration(for: config.theme)
+    static func terminalTheme(
+        for config: ConchConfig,
+        theme: ConchThemePreset? = nil
+    ) -> TerminalTheme {
+        let palette = paletteConfiguration(for: theme ?? config.theme)
         return TerminalTheme(light: palette, dark: palette)
     }
 
-    static func terminalConfiguration(for config: ConchConfig) -> TerminalConfiguration {
-        TerminalConfiguration { builder in
+    static func terminalConfiguration(
+        for config: ConchConfig,
+        theme: ConchThemePreset? = nil
+    ) -> TerminalConfiguration {
+        let resolvedTheme = theme ?? config.theme
+        return TerminalConfiguration { builder in
             builder.withFontFamily(config.normalizedFontFamily)
             builder.withFontSize(Float(ConchConfig.clampedFontSize(config.fontSize)))
             builder.withWindowPaddingX(Int(windowPaddingX))
@@ -116,7 +144,7 @@ enum TerminalConfigAdapter {
             builder.withCustom("link-url", "true")
             builder.withCustom("link-previews", "true")
             builder.withCustom("macos-option-as-alt", config.optionAsAlt.rawValue)
-            builder.withCustom("minimum-contrast", config.theme.isLight ? "3" : "1")
+            builder.withCustom("minimum-contrast", resolvedTheme.isLight ? "3" : "1")
         }
     }
 

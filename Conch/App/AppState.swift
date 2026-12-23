@@ -124,6 +124,11 @@ final class AppState {
     var searchCommandRequest: SearchCommandRequest?
     var addWorkspacePickerRequestID: UUID?
     var config: ConchConfig
+    var isSystemDarkMode: Bool
+
+    var effectiveTheme: ConchThemePreset {
+        config.resolvedTheme(systemIsDark: isSystemDarkMode)
+    }
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
     @ObservationIgnored let persistsSession: Bool
@@ -175,6 +180,7 @@ final class AppState {
         sessionStore: SQLiteSessionStore? = nil,
         notificationCoordinator: NotificationCoordinator? = nil,
         initialConfig: ConchConfig? = nil,
+        initialSystemIsDarkMode: Bool = true,
         initialWorkspaceURL: URL? = nil,
         onConfigChange: ((ConchConfig) -> Void)? = nil,
         onExternalConfigReloadWithDiagnostics: ((ConchConfigLoadResult) -> Void)? = nil
@@ -190,6 +196,7 @@ final class AppState {
             ?? ConchConfig.loadOrMaterialize(from: configURL, detectFirstRun: detectFirstRun)
         Self.syncDockedMode(resolvedConfig, url: dockedModeFileURL)
         self.config = resolvedConfig
+        self.isSystemDarkMode = initialSystemIsDarkMode
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.onConfigChange = onConfigChange
         self.onExternalConfigReloadWithDiagnostics = onExternalConfigReloadWithDiagnostics
@@ -340,6 +347,7 @@ final class AppState {
                 tab: tab,
                 workingDirectory: workspace.rootURL,
                 config: config,
+                theme: effectiveTheme,
                 isActive: isActiveWorkspace && tab.id == activeTabID
             )
         }
@@ -352,6 +360,11 @@ final class AppState {
         guard sanitized != config else { return }
         Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
+    }
+
+    func applySystemAppearance(isDark: Bool) {
+        guard isDark != isSystemDarkMode else { return }
+        isSystemDarkMode = isDark
     }
 
     /// Writes the shared live mode file before SwiftUI observes the new config so every

@@ -20,6 +20,7 @@ extension AppState {
             tab: tab,
             workingDirectory: workspace.rootURL,
             config: config,
+            theme: effectiveTheme,
             isActive: workspace.id == activeWorkspace?.id
         )
         schedulePersistSession()
@@ -204,6 +205,7 @@ extension AppState {
                 tab: tab,
                 workingDirectory: workspace.rootURL,
                 config: config,
+                theme: effectiveTheme,
                 isActive: isActiveWorkspace && index == 0
             )
         }
@@ -233,6 +235,7 @@ extension AppState {
             tab: tab,
             workingDirectory: workspace.rootURL,
             config: config,
+            theme: effectiveTheme,
             isActive: true
         )
         tab.rootNode = tab.rootNode.splitting(
