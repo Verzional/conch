@@ -2,14 +2,23 @@ import AppKit
 import Sparkle
 import SwiftUI
 
+nonisolated enum ConchRuntimeEnvironment {
+    static func isRunningUnitTests(
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) -> Bool {
+        guard let configPath = environment["XCTestConfigurationFilePath"] else {
+            return false
+        }
+        return !configPath.isEmpty
+    }
+}
+
 @MainActor
 private final class ConchUpdater {
     private let controller: SPUStandardUpdaterController?
 
-    init() {
-        let isRunningTests =
-            ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
-        if isRunningTests {
+    init(isRunningUnitTests: Bool = ConchRuntimeEnvironment.isRunningUnitTests()) {
+        if isRunningUnitTests {
             controller = nil
         } else {
             controller = SPUStandardUpdaterController(
@@ -32,6 +41,7 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     private var pendingColdLaunchURLs: [URL] = []
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        guard !ConchRuntimeEnvironment.isRunningUnitTests() else { return }
         NSWindow.allowsAutomaticWindowTabbing = false
         NSApp.servicesProvider = self
     }
@@ -62,6 +72,7 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        guard !ConchRuntimeEnvironment.isRunningUnitTests() else { return }
         onWillTerminate?()
         ConchShellIntegration.cleanupStagedScrollbacks()
         ConchShellIntegration.cleanupTemporaryFileStaging()
@@ -82,17 +93,37 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
 }
 
 @main
+enum ConchEntryPoint {
+    static func main() {
+        if ConchRuntimeEnvironment.isRunningUnitTests() {
+            ProcessLimits.raiseFileDescriptorLimit()
+            ConchTestHostApp.main()
+        } else {
+            ConchApp.main()
+        }
+    }
+}
+
+struct ConchTestHostApp: App {
+    var body: some Scene {
+        WindowGroup {
+            EmptyView()
+        }
+    }
+}
+
 struct ConchApp: App {
     @NSApplicationDelegateAdaptor(ConchAppDelegate.self) private var appDelegate
     @Environment(\.openWindow) private var openWindow
     @State private var coordinator: AppWindowCoordinator
-    @State private var updater = ConchUpdater()
+    @State private var updater: ConchUpdater
 
     init() {
         ProcessLimits.raiseFileDescriptorLimit()
         ConchShellIntegration.cleanupTemporaryFileStaging()
         ConchShellIntegration.cleanupStagedScrollbacks()
         _coordinator = State(initialValue: AppWindowCoordinator())
+        _updater = State(initialValue: ConchUpdater(isRunningUnitTests: false))
     }
 
     var body: some Scene {
