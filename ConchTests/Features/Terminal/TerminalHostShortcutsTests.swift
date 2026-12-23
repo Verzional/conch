@@ -12,12 +12,54 @@ struct TerminalHostShortcutsTests {
     }
 
     @Test func commandChordsAreHostShortcuts() {
-        for key in ["t", "w", "n", "k", "b", "o", "f", "g", "d", "[", "]", "/", "q", "h", "m", ","] {
+        for key in [
+            "t", "w", "n", "k", "p", "b", "o", "f", "g", "d", "[", "]", "/", "q", "h", "m", ",",
+            "=", "+", "-", "0",
+        ] {
             #expect(isHost(key, [.command]), "⌘\(key)")
         }
         for digit in 1...9 {
             #expect(isHost("\(digit)", [.command]), "⌘\(digit)")
         }
+    }
+
+    @Test func sprintAShortcutsAreHostOwned() {
+        // Quick Switcher (⌘P) & Clear Screen & Scrollback (⌘K)
+        #expect(isHost("p", [.command]))
+        #expect(isHost("P", [.command, .capsLock]))
+        #expect(isHost("k", [.command]))
+
+        // Live Font Size Zoom (⌘=, ⌘+, ⌘-, ⌘0 — characters and ANSI hardware key codes)
+        #expect(isHost("=", [.command]))
+        #expect(isHost("+", [.command]))
+        #expect(isHost("=", keyCode: 24, [.command]))
+        #expect(isHost("", keyCode: 24, [.command]))
+        #expect(isHost("+", keyCode: 24, [.command, .shift]))
+        #expect(isHost("=", keyCode: 24, [.command, .shift]))
+        #expect(isHost("", keyCode: 24, [.command, .shift]))
+        #expect(isHost("-", [.command]))
+        #expect(isHost("", keyCode: 27, [.command]))
+        #expect(isHost("0", [.command]))
+        #expect(isHost("", keyCode: 29, [.command]))
+
+        // Split-Pane Zoom (⌘⇧↩) & Equalize Splits (⌘⌃=)
+        #expect(isHost("\r", keyCode: 36, [.command, .shift]))
+        #expect(isHost("", keyCode: 36, [.command, .shift]))
+        #expect(!isHost("", keyCode: 36, [.command]))
+        #expect(!isHost("", keyCode: 36, [.command, .shift, .option]))
+        #expect(!isHost("", keyCode: 36, [.command, .shift, .control]))
+
+        #expect(isHost("=", keyCode: 24, [.command, .control]))
+        #expect(isHost("", keyCode: 24, [.command, .control]))
+        #expect(!isHost("=", keyCode: 24, [.command, .control, .shift]))
+        #expect(!isHost("=", keyCode: 24, [.command, .control, .option]))
+
+        // Reload Configuration (⌘⇧, — raw comma, shifted `<`, and ANSI keyCode 43)
+        #expect(isHost(",", [.command, .shift]))
+        #expect(isHost("<", [.command, .shift]))
+        #expect(isHost("<", keyCode: 43, [.command, .shift]))
+        #expect(isHost("", keyCode: 43, [.command, .shift]))
+        #expect(!isHost(",", [.command, .option]))
     }
 
     @Test func shortcutCardChordIsHostOwnedWhileHelpSearchRemainsSystemOwned() {
@@ -122,9 +164,6 @@ struct TerminalHostShortcutsTests {
     @Test func terminalOwnedChordsAreNotHostShortcuts() {
         #expect(!isHost("c", [.command]))
         #expect(!isHost("v", [.command]))
-        #expect(!isHost("+", [.command]))
-        #expect(!isHost("-", [.command]))
-        #expect(!isHost("0", [.command]))
         #expect(!isHost("c", [.control]))
         #expect(!isHost("d", [.control]))
         #expect(!isHost("r", [.control]))
@@ -133,6 +172,8 @@ struct TerminalHostShortcutsTests {
         #expect(!isHost("t", []))
         #expect(!isHost("", keyCode: 126, []))
         #expect(!isHost("", keyCode: 126, [.option]))
+        #expect(!isHost("", keyCode: 126, [.command]))
+        #expect(!isHost("", keyCode: 125, [.command]))
         #expect(!isHost("t", [.command, .option]))
         #expect(!isHost("1", [.command, .option]))
         #expect(!isHost("¡", keyCode: 18, [.command, .option]))

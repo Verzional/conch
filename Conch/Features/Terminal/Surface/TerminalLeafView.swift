@@ -22,6 +22,7 @@ struct TerminalLeafView: View {
     let persistsSession: Bool
     let inputBridge: ActiveTerminalInputBridge
     let blockCopyRequest: AppState.BlockCopyRequest?
+    let clearScrollbackRequest: AppState.ClearScrollbackRequest?
     let onFocusPane: () -> Void
     let onCloseSearch: () -> Void
     let onSpawnPreset: (String?) -> Void
@@ -79,6 +80,7 @@ struct TerminalLeafView: View {
         persistsSession: Bool = true,
         inputBridge: ActiveTerminalInputBridge,
         blockCopyRequest: AppState.BlockCopyRequest? = nil,
+        clearScrollbackRequest: AppState.ClearScrollbackRequest? = nil,
         onFocusPane: @escaping () -> Void = {},
         onCloseSearch: @escaping () -> Void = {},
         onSpawnPreset: @escaping (String?) -> Void = { _ in },
@@ -101,6 +103,7 @@ struct TerminalLeafView: View {
         self.persistsSession = persistsSession
         self.inputBridge = inputBridge
         self.blockCopyRequest = blockCopyRequest
+        self.clearScrollbackRequest = clearScrollbackRequest
         self.onFocusPane = onFocusPane
         self.onCloseSearch = onCloseSearch
         self.onSpawnPreset = onSpawnPreset
@@ -483,6 +486,10 @@ struct TerminalLeafView: View {
         .onChange(of: blockCopyRequest) { _, request in
             guard isFocused, let request else { return }
             performLatestBlockCopy(mode: request.mode)
+        }
+        .onChange(of: clearScrollbackRequest) { _, request in
+            guard isFocused, let request, request.paneID == pane.id else { return }
+            performClearScrollback()
         }
         .onChange(of: isSearchOpen) { _, open in
             if open {

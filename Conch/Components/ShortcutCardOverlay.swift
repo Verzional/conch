@@ -67,7 +67,7 @@ struct ShortcutCardOverlay: View {
             entries: [
                 ShortcutEntry("Add Workspace", keycaps: [["⌘", "O"]]),
                 ShortcutEntry("Remove Workspace", keycaps: [["⌃", "⇧", "W"]]),
-                ShortcutEntry("Quick Switcher", keycaps: [["⌘", "K"]]),
+                ShortcutEntry("Quick Switcher", keycaps: [["⌘", "P"]]),
                 ShortcutEntry("Toggle Sidebar", keycaps: [["⌘", "B"]]),
                 ShortcutEntry("Unstaged Changes", keycaps: [["⌘", "⇧", "U"]]),
                 ShortcutEntry("Prev / Next", keycaps: [["⌃", "⇧", "↑"], ["⌃", "⇧", "↓"]]),
@@ -81,6 +81,7 @@ struct ShortcutCardOverlay: View {
                 ShortcutEntry("Split Down", keycaps: [["⌘", "⇧", "D"]]),
                 ShortcutEntry("Prev / Next Split", keycaps: [["⌘", "["], ["⌘", "]"]]),
                 ShortcutEntry("Focus Direction", keycaps: [["⌘", "⌥", "←", "↑", "↓", "→"]]),
+                ShortcutEntry("Zoom / Equalize", keycaps: [["⌘", "⇧", "↩"], ["⌘", "⌃", "="]]),
             ]
         ),
     ]
@@ -99,6 +100,11 @@ struct ShortcutCardOverlay: View {
         ShortcutSection(
             "TERMINAL & APP",
             entries: [
+                ShortcutEntry("Clear Screen", keycaps: [["⌘", "K"]]),
+                ShortcutEntry(
+                    "Font Size",
+                    keycaps: [["⌘", "+"], ["⌘", "-"], ["⌘", "0"]]
+                ),
                 ShortcutEntry(
                     "Find / Next / Prev",
                     keycaps: [["⌘", "F"], ["⌘", "G"], ["⌘", "⇧", "G"]]
@@ -106,7 +112,7 @@ struct ShortcutCardOverlay: View {
                 ShortcutEntry("History Search", keycaps: [["⌃", "R"]]),
                 ShortcutEntry("Copy Last Block", keycaps: [["⌘", "⇧", "C"]]),
                 ShortcutEntry("New / Close Window", keycaps: [["⌘", "N"], ["⌘", "⇧", "W"]]),
-                ShortcutEntry("Settings", keycaps: [["⌘", ","]]),
+                ShortcutEntry("Settings / Reload", keycaps: [["⌘", ","], ["⌘", "⇧", ","]]),
             ]
         ),
     ]

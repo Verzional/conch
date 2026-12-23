@@ -8,8 +8,8 @@ import QuartzCore
 /// Pure classification of key chords that Conch's menu bar owns and the terminal must not swallow.
 nonisolated enum TerminalHostShortcuts {
     private static let commandCharacters: Set<String> = [
-        "t", "w", "n", "k", "b", "o", "f", "g", "d", "[", "]", "/", "q", "h", "m", ",", "1", "2",
-        "3", "4", "5", "6", "7", "8", "9",
+        "t", "w", "n", "k", "p", "b", "o", "f", "g", "d", "[", "]", "/", "q", "h", "m", ",",
+        "=", "+", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
     private static let digitCharacters: Set<String> = [
         "1", "2", "3", "4", "5", "6", "7", "8", "9",
@@ -22,6 +22,16 @@ nonisolated enum TerminalHostShortcuts {
     private static let verticalArrowKeyCodes: Set<UInt16> = [125, 126]
     /// Hardware key codes for `[`/`{` (33) and `]`/`}` (30) (⌘⇧[/] tab switching).
     private static let bracketKeyCodes: Set<UInt16> = [33, 30]
+    /// Hardware key code for ANSI `=` / `+` (⌘=, ⌘+, ⌘⌃=).
+    private static let plusEqualsKeyCode: UInt16 = 24
+    /// Hardware key code for ANSI `-` / `_` (⌘-).
+    private static let minusKeyCode: UInt16 = 27
+    /// Hardware key code for ANSI `0` / `)` (⌘0).
+    private static let zeroKeyCode: UInt16 = 29
+    /// Hardware key code for ANSI Return (⌘⇧↩ split zoom).
+    private static let returnKeyCode: UInt16 = 36
+    /// Hardware key code for ANSI `,` / `<` (⌘⇧, reload config).
+    private static let commaKeyCode: UInt16 = 43
 
     static func isHostShortcut(
         charactersIgnoringModifiers: String?,
@@ -35,14 +45,21 @@ nonisolated enum TerminalHostShortcuts {
         switch mods {
         case [.command]:
             return commandCharacters.contains(chars)
+                || keyCode == plusEqualsKeyCode
+                || keyCode == minusKeyCode
+                || keyCode == zeroKeyCode
         case [.command, .shift]:
             return chars == "d" || chars == "u" || chars == "c" || chars == "g" || chars == "w"
                 || chars == "[" || chars == "]" || chars == "{" || chars == "}"
+                || chars == "+" || chars == "=" || chars == "," || chars == "<" || chars == "\r"
                 || bracketKeyCodes.contains(keyCode)
+                || keyCode == plusEqualsKeyCode
+                || keyCode == returnKeyCode
+                || keyCode == commaKeyCode
         case [.command, .option]:
             return chars == "h" || arrowKeyCodes.contains(keyCode)
         case [.command, .control]:
-            return chars == "f"
+            return chars == "f" || chars == "=" || keyCode == plusEqualsKeyCode
         case [.control, .shift]:
             return chars == "w"
                 || digitCharacters.contains(chars)

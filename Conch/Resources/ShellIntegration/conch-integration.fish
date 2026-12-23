@@ -69,6 +69,17 @@ function clear --wraps clear
     end
 end
 
+function _conch_clear_anchor
+    if _conch_is_docked
+        set -g _CONCH_AT_RESTORED_ANCHOR 0
+        set -g _conch_restored_line_lens
+        set -g _CONCH_AT_INITIAL_ANCHOR 1
+        printf '\e[999;1H\e[?25l'
+    else
+        commandline -f clear-screen
+    end
+end
+
 function _conch_term_rows
     set -l _sz (command stty size 2>/dev/null)
     if test -z "$_sz"
@@ -206,6 +217,9 @@ function _conch_precmd --on-event fish_prompt
     # One-shot initialization AFTER `~/.config/fish/config.fish` has configured PATH & themes.
     if test "$_conch_initialized" != "1"
         set -g _conch_initialized 1
+        bind \cl _conch_clear_anchor 2>/dev/null; or true
+        bind -M insert \cl _conch_clear_anchor 2>/dev/null; or true
+        bind -M default \cl _conch_clear_anchor 2>/dev/null; or true
 
         if not set -q CONCH_INITIAL_COMMAND; or test -z "$CONCH_INITIAL_COMMAND"
             if set -q CONCH_RESTORE_SCROLLBACK_FILE; and test -n "$CONCH_RESTORE_SCROLLBACK_FILE"; and test -f "$CONCH_RESTORE_SCROLLBACK_FILE"; and not test -L "$CONCH_RESTORE_SCROLLBACK_FILE"; and test -r "$CONCH_RESTORE_SCROLLBACK_FILE"; and string match -q '*.ansi' -- "$CONCH_RESTORE_SCROLLBACK_FILE"

@@ -205,6 +205,12 @@ final class TerminalInteractionController {
         _ = state.performBindingAction("end_search")
     }
 
+    @discardableResult
+    func clearScreenAndScrollback() -> Bool {
+        guard let state, state.surface != nil else { return false }
+        return state.performBindingAction("clear_screen")
+    }
+
     func cancelPendingHoverCapture() {
         pendingHoverCaptureTask?.cancel()
         pendingHoverCaptureTask = nil

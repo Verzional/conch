@@ -43,6 +43,11 @@ final class AppState {
         let mode: BlockCopyMode
     }
 
+    struct ClearScrollbackRequest: Equatable, Sendable {
+        let id: UUID
+        let paneID: UUID
+    }
+
     struct SearchCommandRequest: Equatable, Sendable {
         enum Action: Equatable, Sendable {
             case open
@@ -115,6 +120,7 @@ final class AppState {
         }
     }
     var blockCopyRequest: BlockCopyRequest?
+    var clearScrollbackRequest: ClearScrollbackRequest?
     var searchCommandRequest: SearchCommandRequest?
     var addWorkspacePickerRequestID: UUID?
     var config: ConchConfig
@@ -428,6 +434,11 @@ final class AppState {
         blockCopyRequest = BlockCopyRequest(id: UUID(), mode: mode)
     }
 
+    func requestClearScrollback() {
+        guard let pane = activeWorkspace?.activeTab?.focusedPane else { return }
+        clearScrollbackRequest = ClearScrollbackRequest(id: UUID(), paneID: pane.id)
+    }
+
     func openTerminalSearch() {
         guard activeWorkspace?.activeTab != nil else { return }
         isTerminalSearchOpen = true
@@ -479,6 +490,7 @@ final class AppState {
             tab.rootNode.pane(id: paneID) != nil,
             tab.focusedPaneID != paneID
         {
+            tab.zoomedPaneID = nil
             tab.focusedPaneID = paneID
             didChange = true
         }

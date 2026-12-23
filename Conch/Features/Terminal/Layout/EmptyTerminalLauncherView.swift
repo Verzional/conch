@@ -98,7 +98,7 @@ struct EmptyTerminalCanvasView: View {
                 }
 
                 if recentItems.isEmpty {
-                    Text("Drag a folder from Finder, or press ⌘K once workspaces are open")
+                    Text("Drag a folder from Finder, or press ⌘P once workspaces are open")
                         .font(.system(size: 11, weight: .regular))
                         .foregroundStyle(palette.textMuted)
                         .padding(.leading, 10)

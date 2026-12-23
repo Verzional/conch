@@ -184,6 +184,71 @@ extension TerminalLeafView {
         interactionController.copyBlock(block, mode: mode) != nil
     }
 
+    func performClearScrollback() {
+        _ = interactionController.clearScreenAndScrollback()
+        interactionController.invalidateBlockCache(clearHover: true)
+        if isSearchOpen || searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
+            teardownSearchSession()
+        }
+
+        // In docked mode on an idle shell, re-anchor the cursor to the bottom row without
+        // emitting a `❯ clear` header or polluting command history.
+        if shouldShowInputBar,
+            usesShellIntegration,
+            pane.kind == .shell,
+            pane.hasCompletedInitialBoot,
+            !executionVisibility.isCommandInFlight,
+            !executionVisibility.isBarHidden,
+            !pane.terminalState.isMouseCaptured,
+            !(pane.terminalState.surface?.isMouseCaptured ?? false)
+        {
+            _ = pane.terminalState.sendKey(.l, modifiers: .ctrl)
+        }
+
+        scrollbackSaveTask?.cancel()
+        scrollbackSaveTask = nil
+        let targetPane = pane
+        let tabID = tab.id
+        let store = sessionStore
+        let shouldPersist = persistsSession
+        let generation = Self.preparePaneForClearedScrollback(targetPane)
+        guard shouldPersist else { return }
+
+        scrollbackSaveTask = Task {
+            let persisted = await store.savePaneScrollback(nil, paneID: targetPane.id, tabID: tabID)
+            guard persisted, !Task.isCancelled else { return }
+            targetPane.markScrollbackPersisted(generation: generation)
+        }
+    }
+
+    /// Marks the pane dirty and clears cached restored scrollback before persisting `nil` to SQLite.
+    /// Returns the `scrollbackGeneration` to pass to `markScrollbackPersisted(generation:)`.
+    @discardableResult
+    static func preparePaneForClearedScrollback(_ pane: TerminalPane) -> Int {
+        pane.restoredScrollback = nil
+        pane.hasUserCommandActivity = true
+        pane.markScrollbackDirty()
+        return pane.scrollbackGeneration
+    }
+
+    /// Persists a cleared (`nil`) scrollback for `pane` when `persistsSession` is `true`, leaving
+    /// scratch windows (`!persistsSession`) completely non-writing (LP-005 / LP-006).
+    @discardableResult
+    static func clearPersistedScrollback(
+        for pane: TerminalPane,
+        tabID: UUID,
+        sessionStore: SQLiteSessionStore,
+        persistsSession: Bool
+    ) async -> Bool {
+        let generation = preparePaneForClearedScrollback(pane)
+        guard persistsSession else { return false }
+        let persisted = await sessionStore.savePaneScrollback(nil, paneID: pane.id, tabID: tabID)
+        if persisted {
+            pane.markScrollbackPersisted(generation: generation)
+        }
+        return persisted
+    }
+
     // MARK: - Scrollback Persistence
 
     func scheduleScrollbackSnapshotSave() {

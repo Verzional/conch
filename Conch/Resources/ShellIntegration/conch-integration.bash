@@ -51,6 +51,18 @@ clear() {
   fi
 }
 
+_conch_readline_clear_anchor() {
+  if _conch_is_docked; then
+    _CONCH_AT_RESTORED_ANCHOR=0
+    _conch_restored_line_lens=""
+    _CONCH_AT_INITIAL_ANCHOR=1
+    builtin printf '\e[999;1H\e[?25l'
+  else
+    builtin printf '\e[H\e[2J'
+  fi
+}
+bind -x '"\C-l": _conch_readline_clear_anchor' 2>/dev/null || true
+
 _conch_term_size() {
   local _sz="" _r="" _c=""
   _sz="$(command stty size 2>/dev/null)" || _sz="$(command stty size </dev/tty 2>/dev/null)" || _sz=""

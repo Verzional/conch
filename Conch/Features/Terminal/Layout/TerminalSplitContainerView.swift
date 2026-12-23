@@ -22,13 +22,21 @@ struct TerminalSplitContainerView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let layout = TerminalSplitLayout.compute(node: tab.rootNode, in: proxy.size)
+            let activeZoomedPaneID = tab.isZoomed ? tab.zoomedPaneID : nil
+            let layout = TerminalSplitLayout.compute(
+                node: tab.rootNode,
+                in: proxy.size,
+                zoomedPaneID: activeZoomedPaneID
+            )
             let isSplit = tab.isSplit
 
             ZStack(alignment: .topLeading) {
                 ForEach(tab.allPanes) { pane in
                     let frame = layout.paneFrames[pane.id] ?? .zero
                     let isFocused = isTabActive && pane.id == tab.focusedPaneID
+                    let isZoomedPane = activeZoomedPaneID == pane.id
+                    let isHiddenByZoom = activeZoomedPaneID != nil && !isZoomedPane
+                    let isPaneVisible = isTabActive && !isHiddenByZoom
 
                     TerminalLeafView(
                         pane: pane,
@@ -36,7 +44,7 @@ struct TerminalSplitContainerView: View {
                         workspaceID: workspace.id,
                         workspaceName: workspace.name,
                         workingDirectory: workspace.rootURL,
-                        isVisibleInTab: isTabActive,
+                        isVisibleInTab: isPaneVisible,
                         isFocused: isFocused,
                         isSplit: isSplit,
                         config: appState.config,
@@ -47,6 +55,7 @@ struct TerminalSplitContainerView: View {
                         persistsSession: appState.persistsSession,
                         inputBridge: inputBridge,
                         blockCopyRequest: isFocused ? appState.blockCopyRequest : nil,
+                        clearScrollbackRequest: isFocused ? appState.clearScrollbackRequest : nil,
                         onFocusPane: {
                             appState.focusPane(id: pane.id, in: tab, workspace: workspace)
                         },
@@ -90,6 +99,9 @@ struct TerminalSplitContainerView: View {
                     )
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
+                    .opacity(isHiddenByZoom ? 0 : 1)
+                    .allowsHitTesting(!isHiddenByZoom)
+                    .zIndex(isZoomedPane ? 1 : 0)
                     .transaction { $0.animation = nil }
                 }
 
@@ -141,6 +153,9 @@ private struct SplitDividerView: View {
                 .onHover { hovering in
                     isHovered = hovering
                     updateCursorState()
+                }
+                .onTapGesture(count: 2) {
+                    onRatioChange(divider.id, 0.5, true)
                 }
                 .gesture(
                     DragGesture(minimumDistance: 1, coordinateSpace: .named("splitContainer"))

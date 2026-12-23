@@ -248,6 +248,212 @@ struct TerminalPaneTreeTests {
         }
     }
 
+    @Test func equalizingRatiosResetsNestedThreeAndFourPaneTreesPreservingStructure() {
+        let paneA = TerminalPane()
+        let paneB = TerminalPane()
+        let paneC = TerminalPane()
+        let paneD = TerminalPane()
+
+        let threePane = TerminalSplitNode.leaf(paneA)
+            .splitting(paneID: paneA.id, axis: .horizontal, newPane: paneB, ratio: 0.25)
+            .splitting(paneID: paneB.id, axis: .vertical, newPane: paneC, ratio: 0.78)
+        let fourPane = threePane.splitting(
+            paneID: paneA.id, axis: .vertical, newPane: paneD, ratio: 0.31
+        )
+
+        func collectSplits(_ node: TerminalSplitNode) -> [(id: UUID, axis: SplitAxis, ratio: CGFloat)] {
+            switch node {
+            case .leaf:
+                return []
+            case .split(let id, let axis, let ratio, let first, let second):
+                return [(id, axis, ratio)] + collectSplits(first) + collectSplits(second)
+            }
+        }
+
+        let beforeThree = collectSplits(threePane)
+        let equalizedThree = threePane.equalizingRatios()
+        let afterThree = collectSplits(equalizedThree)
+        #expect(equalizedThree.allPanes.map(\.id) == [paneA.id, paneB.id, paneC.id])
+        #expect(beforeThree.map(\.id) == afterThree.map(\.id))
+        #expect(beforeThree.map(\.axis) == afterThree.map(\.axis))
+        #expect(afterThree.allSatisfy { abs($0.ratio - 0.5) < 1e-6 })
+
+        let beforeFour = collectSplits(fourPane)
+        let equalizedFour = fourPane.equalizingRatios()
+        let afterFour = collectSplits(equalizedFour)
+        #expect(equalizedFour.allPanes.map(\.id) == [paneA.id, paneD.id, paneB.id, paneC.id])
+        #expect(beforeFour.map(\.id) == afterFour.map(\.id))
+        #expect(beforeFour.map(\.axis) == afterFour.map(\.axis))
+        #expect(afterFour.allSatisfy { abs($0.ratio - 0.5) < 1e-6 })
+    }
+
+    @Test func splitZoomToggleAutoUnzoomInvariantsAndEqualize() throws {
+        let tempDir = try TestFixtures.makeTempDirectory(prefix: "conch-zoom-tests")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let workspaceDir = tempDir.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspaceDir, withIntermediateDirectories: true)
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(prefix: "conch.test.zoom")
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let appState = AppState(
+            userDefaults: defaults,
+            configURL: tempDir.appendingPathComponent("config.toml"),
+            dockedModeFileURL: nil,
+            databaseURL: tempDir.appendingPathComponent("session.sqlite"),
+            loadPersistedWorkspaces: false,
+            startWatchingWorkspaces: false,
+            persistsSession: false,
+            initialConfig: .default,
+            initialWorkspaceURL: workspaceDir
+        )
+
+        let workspace = try #require(appState.activeWorkspace)
+        let tab = try #require(workspace.activeTab)
+        let paneA = tab.focusedPane
+
+        // Single-pane tab: toggleZoomFocusedPane is a no-op.
+        appState.toggleZoomFocusedPane()
+        #expect(tab.zoomedPaneID == nil)
+        #expect(!tab.isZoomed)
+
+        // Split tab: toggle zoom on and off.
+        appState.splitFocusedPane(axis: .horizontal)
+        let paneB = tab.focusedPane
+        #expect(tab.isSplit)
+
+        appState.toggleZoomFocusedPane()
+        #expect(tab.zoomedPaneID == paneB.id)
+        #expect(tab.isZoomed)
+
+        appState.toggleZoomFocusedPane()
+        #expect(tab.zoomedPaneID == nil)
+        #expect(!tab.isZoomed)
+
+        // Auto-unzoom on focusAdjacentPane.
+        appState.toggleZoomFocusedPane()
+        #expect(tab.isZoomed)
+        appState.focusAdjacentPane(offset: -1)
+        #expect(tab.focusedPaneID == paneA.id)
+        #expect(tab.zoomedPaneID == nil)
+
+        // Auto-unzoom on focusPane(direction:).
+        appState.toggleZoomFocusedPane()
+        #expect(tab.zoomedPaneID == paneA.id)
+        appState.focusPane(direction: .right)
+        #expect(tab.focusedPaneID == paneB.id)
+        #expect(tab.zoomedPaneID == nil)
+
+        // Auto-unzoom on focusPane(id:in:workspace:).
+        appState.toggleZoomFocusedPane()
+        #expect(tab.zoomedPaneID == paneB.id)
+        appState.focusPane(id: paneA.id, in: tab, workspace: workspace)
+        #expect(tab.focusedPaneID == paneA.id)
+        #expect(tab.zoomedPaneID == nil)
+
+        // Auto-unzoom on focusTab(..., paneID:).
+        appState.toggleZoomFocusedPane()
+        #expect(tab.zoomedPaneID == paneA.id)
+        appState.focusTab(workspaceID: workspace.id, tabID: tab.id, paneID: paneB.id)
+        #expect(tab.focusedPaneID == paneB.id)
+        #expect(tab.zoomedPaneID == nil)
+
+        // Auto-unzoom on splitFocusedPane.
+        appState.toggleZoomFocusedPane()
+        #expect(tab.zoomedPaneID == paneB.id)
+        appState.splitFocusedPane(axis: .vertical)
+        #expect(tab.allPanes.count == 3)
+        #expect(tab.zoomedPaneID == nil)
+
+        // Equalize resets custom ratios back to 0.5.
+        if case .split(let rootID, _, _, _, _) = tab.rootNode {
+            appState.updateSplitRatio(splitID: rootID, ratio: 0.25, in: tab, persist: false)
+        }
+        appState.equalizeSplitsInActiveTab()
+        if case .split(_, _, let rootRatio, _, _) = tab.rootNode {
+            #expect(abs(rootRatio - 0.5) < 1e-6)
+        } else {
+            Issue.record("Expected split root node after equalize")
+        }
+
+        // Auto-unzoom on closeFocusedPane.
+        appState.toggleZoomFocusedPane()
+        #expect(tab.isZoomed)
+        appState.closeFocusedPane()
+        #expect(tab.allPanes.count == 2)
+        #expect(tab.zoomedPaneID == nil)
+    }
+
+    @Test func clearScrollbackPersistsNilOnPrimaryAndSkipsScratchWindows() async throws {
+        let tempDir = try TestFixtures.makeTempDirectory(prefix: "conch-clear-scrollback")
+        defer { try? FileManager.default.removeItem(at: tempDir) }
+
+        let workspaceDir = tempDir.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: workspaceDir, withIntermediateDirectories: true)
+        let dbURL = tempDir.appendingPathComponent("session.sqlite")
+        let store = SQLiteSessionStore(databaseURL: dbURL)
+
+        let workspace = Workspace(rootURL: workspaceDir)
+        let tab = try #require(workspace.activeTab)
+        let pane = tab.focusedPane
+        pane.restoredScrollback = "old scrollback line"
+
+        let snapshot = SessionSnapshot(
+            workspaces: [
+                PersistedWorkspaceSnapshot(
+                    id: workspace.id,
+                    path: workspace.rootURL.path,
+                    sortOrder: 0,
+                    activeTabID: tab.id,
+                    tabs: [
+                        PersistedTabSnapshot(
+                            id: tab.id,
+                            name: tab.name,
+                            kind: tab.kind,
+                            initialCommand: nil,
+                            lastWorkingDirectory: workspace.rootURL.path,
+                            sortOrder: 0,
+                            splitLayout: tab.rootNode.toPersisted(),
+                            focusedPaneID: pane.id
+                        )
+                    ]
+                )
+            ],
+            activeWorkspaceID: workspace.id
+        )
+        store.saveSessionAndScrollbacksSync(
+            snapshot: snapshot,
+            paneScrollbacks: [pane.id: (tabID: tab.id, content: "persisted output")]
+        )
+        let beforeClear = await store.loadSnapshot()
+        #expect(beforeClear.workspaces.first?.tabs.first?.paneScrollbacks[pane.id] == "persisted output")
+
+        // Scratch window (`persistsSession == false`) must NOT write to SQLite.
+        let scratchWrote = await TerminalLeafView.clearPersistedScrollback(
+            for: pane,
+            tabID: tab.id,
+            sessionStore: store,
+            persistsSession: false
+        )
+        #expect(!scratchWrote)
+        #expect(pane.restoredScrollback == nil)
+        #expect(pane.hasUserCommandActivity)
+        let afterScratch = await store.loadSnapshot()
+        #expect(afterScratch.workspaces.first?.tabs.first?.paneScrollbacks[pane.id] == "persisted output")
+
+        // Primary window (`persistsSession == true`) deletes persisted scrollback and marks clean.
+        let primaryWrote = await TerminalLeafView.clearPersistedScrollback(
+            for: pane,
+            tabID: tab.id,
+            sessionStore: store,
+            persistsSession: true
+        )
+        #expect(primaryWrote)
+        #expect(!pane.hasPendingScrollbackCapture)
+        let afterPrimary = await store.loadSnapshot()
+        #expect(afterPrimary.workspaces.first?.tabs.first?.paneScrollbacks[pane.id] == nil)
+    }
+
     @Test func appStateFocusNavigationAndCloseFocusedPaneBehavior() throws {
         let tempDir = try TestFixtures.makeTempDirectory(prefix: "conch-split-tests")
         defer { try? FileManager.default.removeItem(at: tempDir) }

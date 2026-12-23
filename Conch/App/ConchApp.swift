@@ -236,6 +236,13 @@ private struct ConchCommands: Commands {
             }
         }
 
+        CommandGroup(after: .appSettings) {
+            Button("Reload Configuration") {
+                coordinator.reloadConfigFromDisk()
+            }
+            .keyboardShortcut(",", modifiers: [.command, .shift])
+        }
+
         CommandGroup(replacing: .sidebar) {
             Button((activeAppState?.isSidebarVisible ?? true) ? "Hide Sidebar" : "Show Sidebar") {
                 guard let appState = activeAppState else { return }
@@ -245,6 +252,23 @@ private struct ConchCommands: Commands {
                 }
             }
             .keyboardShortcut("b", modifiers: .command)
+
+            Divider()
+
+            Button("Increase Font Size") {
+                coordinator.adjustFontSize(by: 1.0)
+            }
+            .keyboardShortcut("+", modifiers: .command)
+
+            Button("Decrease Font Size") {
+                coordinator.adjustFontSize(by: -1.0)
+            }
+            .keyboardShortcut("-", modifiers: .command)
+
+            Button("Actual Size") {
+                coordinator.resetFontSize()
+            }
+            .keyboardShortcut("0", modifiers: .command)
         }
 
         CommandGroup(replacing: .newItem) {
@@ -296,6 +320,14 @@ private struct ConchCommands: Commands {
                 activeAppState?.findPreviousInTerminal()
             }
             .keyboardShortcut("g", modifiers: [.command, .shift])
+
+            Divider()
+
+            Button("Clear Screen & Scrollback") {
+                activeAppState?.requestClearScrollback()
+            }
+            .keyboardShortcut("k", modifiers: .command)
+            .disabled(activeAppState?.activeWorkspace?.activeTab == nil)
         }
 
         CommandMenu("Workspaces") {
@@ -314,7 +346,7 @@ private struct ConchCommands: Commands {
             Divider()
 
             Button("Quick Switcher...") { activeAppState?.toggleQuickSwitcher() }
-                .keyboardShortcut("k", modifiers: .command)
+                .keyboardShortcut("p", modifiers: .command)
 
             Button("Unstaged Changes") { activeAppState?.toggleUnstagedPopover() }
                 .keyboardShortcut("u", modifiers: [.command, .shift])
@@ -403,6 +435,21 @@ private struct ConchCommands: Commands {
                 activeAppState?.focusPane(direction: .down)
             }
             .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .disabled(!isSplitTab)
+
+            Divider()
+
+            let isZoomedSplit = activeAppState?.activeWorkspace?.activeTab?.isZoomed == true
+            Button(isZoomedSplit ? "Unzoom Split" : "Zoom Split") {
+                activeAppState?.toggleZoomFocusedPane()
+            }
+            .keyboardShortcut(.return, modifiers: [.command, .shift])
+            .disabled(!isSplitTab)
+
+            Button("Equalize Splits") {
+                activeAppState?.equalizeSplitsInActiveTab()
+            }
+            .keyboardShortcut("=", modifiers: [.command, .control])
             .disabled(!isSplitTab)
 
             Divider()
