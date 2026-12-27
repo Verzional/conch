@@ -43,6 +43,7 @@ struct DiagnosticsBuilderTests {
         #expect(report.contains("Shell: zsh (integration staged: true)"))
         #expect(report.contains("File Descriptors (RLIMIT_NOFILE): soft=10240, hard=unlimited"))
         #expect(report.contains("- theme: tokyo-night"))
+        #expect(report.contains("- custom_themes_loaded: 0"))
         #expect(report.contains("- follow_system_appearance: false"))
         #expect(report.contains("- font: JetBrains Mono 13pt"))
         #expect(report.contains("- docked_input_bar: true"))

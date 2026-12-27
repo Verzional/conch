@@ -143,15 +143,15 @@ struct ConchThemeTests {
         let secondary = coordinator.makeWindowState(windowID: UUID())
 
         // Manual mode (default): system appearance changes do not alter effectiveTheme.
-        #expect(coordinator.resolvedTheme == .conchAbyss)
-        #expect(primary.effectiveTheme == .conchAbyss)
-        #expect(secondary.effectiveTheme == .conchAbyss)
+        #expect(coordinator.resolvedTheme == .builtIn(.conchAbyss))
+        #expect(primary.effectiveTheme == .builtIn(.conchAbyss))
+        #expect(secondary.effectiveTheme == .builtIn(.conchAbyss))
 
         observer.updateForTesting(isDarkMode: false)
         #expect(coordinator.isSystemDarkMode == false)
-        #expect(coordinator.resolvedTheme == .conchAbyss)
-        #expect(primary.effectiveTheme == .conchAbyss)
-        #expect(secondary.effectiveTheme == .conchAbyss)
+        #expect(coordinator.resolvedTheme == .builtIn(.conchAbyss))
+        #expect(primary.effectiveTheme == .builtIn(.conchAbyss))
+        #expect(secondary.effectiveTheme == .builtIn(.conchAbyss))
 
         // Enable Follow System with Tokyo Night pair: Light macOS resolves to Tokyo Night Day.
         var updated = coordinator.config
@@ -159,20 +159,129 @@ struct ConchThemeTests {
         updated.followSystemAppearance = true
         coordinator.updateConfig(updated)
 
-        #expect(coordinator.resolvedTheme == .tokyoNightDay)
-        #expect(primary.effectiveTheme == .tokyoNightDay)
-        #expect(secondary.effectiveTheme == .tokyoNightDay)
+        #expect(coordinator.resolvedTheme == .builtIn(.tokyoNightDay))
+        #expect(primary.effectiveTheme == .builtIn(.tokyoNightDay))
+        #expect(secondary.effectiveTheme == .builtIn(.tokyoNightDay))
 
         // Flip macOS back to Dark: both windows resolve to Tokyo Night.
         observer.updateForTesting(isDarkMode: true)
-        #expect(coordinator.resolvedTheme == .tokyoNight)
-        #expect(primary.effectiveTheme == .tokyoNight)
-        #expect(secondary.effectiveTheme == .tokyoNight)
+        #expect(coordinator.resolvedTheme == .builtIn(.tokyoNight))
+        #expect(primary.effectiveTheme == .builtIn(.tokyoNight))
+        #expect(secondary.effectiveTheme == .builtIn(.tokyoNight))
 
         // Newly opened windows inherit the coordinator's current system appearance immediately.
         observer.updateForTesting(isDarkMode: false)
         let third = coordinator.makeWindowState(windowID: UUID())
-        #expect(third.effectiveTheme == .tokyoNightDay)
+        #expect(third.effectiveTheme == .builtIn(.tokyoNightDay))
+        #expect(NSApp?.appearance == nil)
+    }
+
+    @Test func derivedPaletteSupportsDarkAndLightCustomThemes() throws {
+        let darkCustom = try #require(
+            CustomThemeLoader.parse(
+                """
+                background = #191724
+                foreground = #e0def4
+                palette = 1=#eb6f92
+                palette = 2=#31748f
+                """,
+                name: "rose-pine"
+            )
+        )
+        let darkPalette = ConchPalette.derived(from: darkCustom)
+        #expect(darkPalette == ConchTheme.palette(for: .custom(darkCustom)))
+        #expect(darkPalette.colorScheme == .dark)
+        #expect(darkPalette.nsAppearanceName == .darkAqua)
+        #expect(darkPalette.elevated != darkPalette.canvas)
+        #expect(darkPalette.sidebar != darkPalette.canvas)
+
+        let darkCanvas = try #require(SRGBKey(color: darkPalette.nsCanvas))
+        let darkText = try #require(SRGBKey(color: darkPalette.nsTextPrimary))
+        let darkUnderline = try #require(SRGBKey(color: darkPalette.nsLinkUnderlineColor))
+        let expectedDarkCanvas = SRGBKey(
+            color: NSColor(srgbRed: 25 / 255, green: 23 / 255, blue: 36 / 255, alpha: 1)
+        )
+        #expect(darkCanvas == expectedDarkCanvas)
+        #expect(darkText.a > 0)
+        #expect(darkUnderline.a > 0)
+
+        let lightCustom = try #require(
+            CustomThemeLoader.parse(
+                """
+                background #faf4ed
+                foreground #575279
+                color1 #b4637a
+                color2 #286983
+                """,
+                name: "rose-pine-dawn"
+            )
+        )
+        let lightPalette = ConchPalette.derived(from: lightCustom)
+        #expect(lightPalette == ConchTheme.palette(for: .custom(lightCustom)))
+        #expect(lightPalette.colorScheme == .light)
+        #expect(lightPalette.nsAppearanceName == .aqua)
+        #expect(lightPalette.elevated != lightPalette.canvas)
+        #expect(lightPalette.sidebar != lightPalette.canvas)
+
+        let lightCanvas = try #require(SRGBKey(color: lightPalette.nsCanvas))
+        let lightText = try #require(SRGBKey(color: lightPalette.nsTextPrimary))
+        #expect(lightCanvas.a == 255)
+        #expect(lightText.a > 0)
+    }
+
+    @Test @MainActor func coordinatorLiveReloadsEditedCustomThemeAcrossAllWindows() throws {
+        let root = try TestFixtures.makeTempDirectory(prefix: "conch-custom-reload")
+        defer { try? FileManager.default.removeItem(at: root) }
+        let (defaults, suiteName) = TestFixtures.makeIsolatedUserDefaults(
+            prefix: "com.conch.tests.custom-reload"
+        )
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let themesDir = root.appendingPathComponent("themes", isDirectory: true)
+        try FileManager.default.createDirectory(at: themesDir, withIntermediateDirectories: true)
+        let themeFile = themesDir.appendingPathComponent("rose-pine.conf")
+        try "background = #191724\nforeground = #e0def4\n".write(
+            to: themeFile,
+            atomically: true,
+            encoding: .utf8
+        )
+
+        let configURL = root.appendingPathComponent("config.toml")
+        try "theme = \"rose-pine\"\n".write(to: configURL, atomically: true, encoding: .utf8)
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: defaults,
+            configURL: configURL,
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+        let primary = coordinator.makeWindowState(windowID: UUID())
+        let secondary = coordinator.makeWindowState(windowID: UUID())
+
+        #expect(coordinator.customThemes.count == 1)
+        if case .custom(let loaded) = primary.effectiveTheme {
+            #expect(loaded.background == "#191724")
+        } else {
+            Issue.record("Expected custom theme on primary window")
+        }
+        #expect(secondary.effectiveTheme == primary.effectiveTheme)
+
+        // Edit the theme file on disk without changing config.toml and reload (⌘⇧,).
+        try "background = #232136\nforeground = #e0def4\n".write(
+            to: themeFile,
+            atomically: true,
+            encoding: .utf8
+        )
+        coordinator.reloadConfigFromDisk()
+
+        if case .custom(let updated) = primary.effectiveTheme {
+            #expect(updated.background == "#232136")
+        } else {
+            Issue.record("Expected updated custom theme on primary window after reload")
+        }
+        #expect(secondary.effectiveTheme == primary.effectiveTheme)
         #expect(NSApp?.appearance == nil)
     }
 }

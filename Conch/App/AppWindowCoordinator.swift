@@ -72,6 +72,7 @@ final class AppWindowCoordinator {
     }
 
     var config: ConchConfig
+    var customThemes: [CustomTheme]
     var configWarnings: [ConfigDiagnostic]
     var dismissedWarningsFingerprint: String?
     var diagnosticsToastWindowID: UUID?
@@ -130,8 +131,8 @@ final class AppWindowCoordinator {
         systemAppearanceObserver.isDarkMode
     }
 
-    var resolvedTheme: ConchThemePreset {
-        config.resolvedTheme(systemIsDark: isSystemDarkMode)
+    var resolvedTheme: ResolvedConchTheme {
+        config.resolvedTheme(systemIsDark: isSystemDarkMode, customThemes: customThemes)
     }
 
     var openWindowCount: Int {
@@ -169,6 +170,7 @@ final class AppWindowCoordinator {
         )
         Self.syncDockedMode(loadResult.config, url: dockedModeFileURL)
         self.config = loadResult.config
+        self.customThemes = loadResult.customThemes
         self.configWarnings = loadResult.warnings
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.notificationCoordinator = notificationCoordinator
@@ -222,13 +224,18 @@ final class AppWindowCoordinator {
             sessionStore: sessionStore,
             notificationCoordinator: notificationCoordinator,
             initialConfig: config,
+            initialCustomThemes: customThemes,
             initialSystemIsDarkMode: isSystemDarkMode,
             initialWorkspaceURL: seedURL,
             onConfigChange: { [weak self] updated in
                 self?.updateConfig(updated)
             },
             onExternalConfigReloadWithDiagnostics: { [weak self] loadResult in
-                self?.applyReloadedConfig(loadResult.config, warnings: loadResult.warnings)
+                self?.applyReloadedConfig(
+                    loadResult.config,
+                    warnings: loadResult.warnings,
+                    customThemes: loadResult.customThemes
+                )
             }
         )
 
@@ -523,6 +530,16 @@ final class AppWindowCoordinator {
         dismissedWarningsFingerprint = configWarningsFingerprint
     }
 
+    var themesDirectoryURL: URL {
+        ConchConfig.themesDirectoryURL(forConfigURL: configURL)
+    }
+
+    func openThemesDirectory() {
+        let url = themesDirectoryURL
+        CustomThemeLoader.ensureThemesDirectoryExists(at: url)
+        NSWorkspace.shared.open(url)
+    }
+
     func openConfigAtLine(_ line: Int?) {
         let url = configURL
         if !FileManager.default.fileExists(atPath: url.path) {
@@ -576,8 +593,11 @@ final class AppWindowCoordinator {
             shell: shell,
             shellIntegrationStaged: shellIntegrationStaged,
             theme: config.theme,
+            themeName: config.activeThemeName,
             followSystemAppearance: config.followSystemAppearance,
-            effectiveTheme: resolvedTheme,
+            effectiveTheme: config.resolvedTheme(systemIsDark: isSystemDarkMode),
+            effectiveThemeName: resolvedTheme.id,
+            customThemesLoaded: customThemes.count,
             fontFamily: config.normalizedFontFamily,
             fontSize: config.fontSize,
             dockedInputBar: config.dockedInputBar,
@@ -643,7 +663,7 @@ final class AppWindowCoordinator {
         config = sanitized
 
         for session in sessions.values {
-            session.appState.applySharedConfig(sanitized)
+            session.appState.applySharedConfig(sanitized, customThemes: customThemes)
         }
 
         let url = configURL
@@ -672,20 +692,25 @@ final class AppWindowCoordinator {
         updateConfig(updated)
     }
 
-    /// Reloads `config.toml` from disk, resets warning banner dismissal so any remaining or new
-    /// diagnostics visibly resurface, and broadcasts the updated config across all open windows
-    /// without rewriting `config.toml`.
+    /// Reloads `config.toml` and `~/.config/conch/themes/` from disk, resets warning banner
+    /// dismissal so any remaining or new diagnostics visibly resurface, and broadcasts the
+    /// updated config and custom themes across all open windows without rewriting `config.toml`.
     func reloadConfigFromDisk() {
         let loadResult = ConchConfig.loadWithDiagnostics(from: configURL)
         dismissedWarningsFingerprint = nil
-        applyReloadedConfig(loadResult.config, warnings: loadResult.warnings)
+        applyReloadedConfig(
+            loadResult.config,
+            warnings: loadResult.warnings,
+            customThemes: loadResult.customThemes
+        )
     }
 
-    /// Broadcasts a `ConchConfig` reloaded externally from disk across the coordinator and
-    /// every open window without writing back to `config.toml`.
+    /// Broadcasts a `ConchConfig` (and optionally refreshed custom themes) reloaded externally
+    /// from disk across the coordinator and every open window without writing back to `config.toml`.
     func applyReloadedConfig(
         _ reloadedConfig: ConchConfig,
-        warnings: [ConfigDiagnostic] = []
+        warnings: [ConfigDiagnostic] = [],
+        customThemes reloadedCustomThemes: [CustomTheme]? = nil
     ) {
         if configWarnings != warnings {
             configWarnings = warnings
@@ -693,17 +718,25 @@ final class AppWindowCoordinator {
         if warnings.isEmpty {
             dismissedWarningsFingerprint = nil
         }
+        let didCustomThemesChange =
+            reloadedCustomThemes.map { $0 != self.customThemes } ?? false
+        if let reloadedCustomThemes, didCustomThemesChange {
+            self.customThemes = reloadedCustomThemes
+        }
         var sanitized = reloadedConfig
         sanitized.fontSize = ConchConfig.clampedFontSize(reloadedConfig.fontSize)
         sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
             reloadedConfig.notificationThresholdSeconds
         )
-        guard sanitized != config else { return }
-        Self.syncDockedMode(sanitized, url: dockedModeFileURL)
-        config = sanitized
+        let didConfigChange = sanitized != config
+        guard didConfigChange || didCustomThemesChange else { return }
+        if didConfigChange {
+            Self.syncDockedMode(sanitized, url: dockedModeFileURL)
+            config = sanitized
+        }
 
         for session in sessions.values {
-            session.appState.applySharedConfig(sanitized)
+            session.appState.applySharedConfig(sanitized, customThemes: self.customThemes)
         }
     }
 

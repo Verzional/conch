@@ -27,8 +27,11 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
     let shell: SupportedShell
     let shellIntegrationStaged: Bool
     let theme: ConchThemePreset
+    let themeName: String
     let followSystemAppearance: Bool
     let effectiveTheme: ConchThemePreset
+    let effectiveThemeName: String
+    let customThemesLoaded: Int
     let fontFamily: String
     let fontSize: Double
     let dockedInputBar: Bool
@@ -55,8 +58,11 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         shell: SupportedShell,
         shellIntegrationStaged: Bool,
         theme: ConchThemePreset,
+        themeName: String? = nil,
         followSystemAppearance: Bool = false,
         effectiveTheme: ConchThemePreset? = nil,
+        effectiveThemeName: String? = nil,
+        customThemesLoaded: Int = 0,
         fontFamily: String,
         fontSize: Double,
         dockedInputBar: Bool,
@@ -82,8 +88,11 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         self.shell = shell
         self.shellIntegrationStaged = shellIntegrationStaged
         self.theme = theme
+        self.themeName = themeName ?? theme.rawValue
         self.followSystemAppearance = followSystemAppearance
         self.effectiveTheme = effectiveTheme ?? theme
+        self.effectiveThemeName = effectiveThemeName ?? (effectiveTheme ?? theme).rawValue
+        self.customThemesLoaded = customThemesLoaded
         self.fontFamily = fontFamily
         self.fontSize = fontSize
         self.dockedInputBar = dockedInputBar
@@ -144,10 +153,19 @@ nonisolated enum DiagnosticsBuilder {
         let displayFontFamily =
             sanitizedFontFamily.isEmpty ? ConchConfig.fallbackFontFamily : sanitizedFontFamily
 
+        let sanitizedThemeName = Self.sanitizeSingleLine(
+            snapshot.themeName,
+            fallback: snapshot.theme.rawValue
+        )
+        let sanitizedEffectiveThemeName = Self.sanitizeSingleLine(
+            snapshot.effectiveThemeName,
+            fallback: snapshot.effectiveTheme.rawValue
+        )
+
         let themeLine =
-            snapshot.followSystemAppearance
-            ? "- theme: \(snapshot.theme.rawValue) (following system → \(snapshot.effectiveTheme.rawValue))"
-            : "- theme: \(snapshot.theme.rawValue)"
+            (snapshot.followSystemAppearance && sanitizedThemeName != sanitizedEffectiveThemeName)
+            ? "- theme: \(sanitizedThemeName) (following system → \(sanitizedEffectiveThemeName))"
+            : "- theme: \(sanitizedThemeName)"
 
         var lines: [String] = [
             "Conch Diagnostics",
@@ -160,6 +178,7 @@ nonisolated enum DiagnosticsBuilder {
             "",
             "Config:",
             themeLine,
+            "- custom_themes_loaded: \(snapshot.customThemesLoaded)",
             "- follow_system_appearance: \(snapshot.followSystemAppearance)",
             "- font: \(displayFontFamily) \(fontSizeText)",
             "- docked_input_bar: \(snapshot.dockedInputBar)",
@@ -185,5 +204,15 @@ nonisolated enum DiagnosticsBuilder {
         ])
 
         return lines.joined(separator: "\n")
+    }
+
+    private static func sanitizeSingleLine(_ value: String, fallback: String) -> String {
+        let cleaned = String(
+            value.unicodeScalars.filter {
+                !CharacterSet.controlCharacters.contains($0)
+                    && !CharacterSet.newlines.contains($0)
+            }
+        ).trimmingCharacters(in: .whitespaces)
+        return cleaned.isEmpty ? fallback : cleaned
     }
 }

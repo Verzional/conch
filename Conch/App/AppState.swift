@@ -124,10 +124,11 @@ final class AppState {
     var searchCommandRequest: SearchCommandRequest?
     var addWorkspacePickerRequestID: UUID?
     var config: ConchConfig
+    var customThemes: [CustomTheme]
     var isSystemDarkMode: Bool
 
-    var effectiveTheme: ConchThemePreset {
-        config.resolvedTheme(systemIsDark: isSystemDarkMode)
+    var effectiveTheme: ResolvedConchTheme {
+        config.resolvedTheme(systemIsDark: isSystemDarkMode, customThemes: customThemes)
     }
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
@@ -180,6 +181,7 @@ final class AppState {
         sessionStore: SQLiteSessionStore? = nil,
         notificationCoordinator: NotificationCoordinator? = nil,
         initialConfig: ConchConfig? = nil,
+        initialCustomThemes: [CustomTheme]? = nil,
         initialSystemIsDarkMode: Bool = true,
         initialWorkspaceURL: URL? = nil,
         onConfigChange: ((ConchConfig) -> Void)? = nil,
@@ -191,11 +193,22 @@ final class AppState {
         self.sessionStore = sessionStore ?? SQLiteSessionStore(databaseURL: databaseURL)
         self.notificationCoordinator = notificationCoordinator
         self.dockedModeFileURL = dockedModeFileURL
-        let resolvedConfig =
-            initialConfig
-            ?? ConchConfig.loadOrMaterialize(from: configURL, detectFirstRun: detectFirstRun)
+        let resolvedConfig: ConchConfig
+        let resolvedCustomThemes: [CustomTheme]
+        if let initialConfig {
+            resolvedConfig = initialConfig
+            resolvedCustomThemes = initialCustomThemes ?? []
+        } else {
+            let loadResult = ConchConfig.loadOrMaterializeWithDiagnostics(
+                from: configURL,
+                detectFirstRun: detectFirstRun
+            )
+            resolvedConfig = loadResult.config
+            resolvedCustomThemes = initialCustomThemes ?? loadResult.customThemes
+        }
         Self.syncDockedMode(resolvedConfig, url: dockedModeFileURL)
         self.config = resolvedConfig
+        self.customThemes = resolvedCustomThemes
         self.isSystemDarkMode = initialSystemIsDarkMode
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.onConfigChange = onConfigChange
@@ -356,7 +369,10 @@ final class AppState {
 
     // MARK: Configuration
 
-    func applySharedConfig(_ sanitized: ConchConfig) {
+    func applySharedConfig(_ sanitized: ConchConfig, customThemes: [CustomTheme]? = nil) {
+        if let customThemes, self.customThemes != customThemes {
+            self.customThemes = customThemes
+        }
         guard sanitized != config else { return }
         Self.syncDockedMode(sanitized, url: dockedModeFileURL)
         config = sanitized
@@ -402,8 +418,8 @@ final class AppState {
         let loadResult = ConchConfig.loadWithDiagnostics(from: configURL)
         if let onExternalConfigReloadWithDiagnostics {
             onExternalConfigReloadWithDiagnostics(loadResult)
-        } else if loadResult.config != config {
-            applySharedConfig(loadResult.config)
+        } else {
+            applySharedConfig(loadResult.config, customThemes: loadResult.customThemes)
         }
     }
 

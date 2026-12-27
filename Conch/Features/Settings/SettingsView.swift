@@ -17,6 +17,12 @@ struct SettingsView: View {
 
     private var config: ConchConfig { coordinator.config }
     private var palette: ConchPalette { ConchTheme.palette(for: coordinator.resolvedTheme) }
+    private var isCustomThemeActive: Bool {
+        if case .custom = coordinator.resolvedTheme {
+            return true
+        }
+        return false
+    }
 
     private var fontOptions: [String] {
         FixedPitchFontCatalog.buildFontOptions(
@@ -31,43 +37,24 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 16) {
             section("APPEARANCE") {
                 row("Follow System") {
-                    MonochromeToggle(
-                        label: "Follow System",
-                        isOn: followSystemAppearanceBinding
-                    )
+                    HStack(spacing: 8) {
+                        if isCustomThemeActive {
+                            Text("Built-in only")
+                                .font(.system(size: 11))
+                                .foregroundStyle(palette.textMuted)
+                        }
+                        MonochromeToggle(
+                            label: "Follow System",
+                            isOn: followSystemAppearanceBinding
+                        )
+                        .disabled(isCustomThemeActive)
+                        .opacity(isCustomThemeActive ? 0.45 : 1)
+                    }
                     .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
                 }
 
                 row("Theme") {
-                    if config.followSystemAppearance {
-                        let pairs = ConchThemePreset.darkPresets
-                        MonochromePopUpMenu(
-                            options: pairs.map(\.pairDisplayName),
-                            selectedIndex: pairs.firstIndex(of: config.theme.darkVariant) ?? 0,
-                            width: Self.controlWidth,
-                            height: Self.rowHeight
-                        ) { index in
-                            guard pairs.indices.contains(index) else { return }
-                            var updated = coordinator.config
-                            updated.theme = pairs[index]
-                            coordinator.updateConfig(updated)
-                        }
-                    } else {
-                        let presets = ConchThemePreset.allCases
-                        let firstLightIndex = presets.firstIndex(where: \.isLight)
-                        MonochromePopUpMenu(
-                            options: presets.map(\.displayName),
-                            selectedIndex: presets.firstIndex(of: config.theme) ?? 0,
-                            separatorBeforeIndices: firstLightIndex.map { [$0] } ?? [],
-                            width: Self.controlWidth,
-                            height: Self.rowHeight
-                        ) { index in
-                            guard presets.indices.contains(index) else { return }
-                            var updated = coordinator.config
-                            updated.theme = presets[index]
-                            coordinator.updateConfig(updated)
-                        }
-                    }
+                    themeControl
                 }
 
                 row("Font") {
@@ -240,16 +227,87 @@ struct SettingsView: View {
 
     // MARK: Layout Sections
 
+    @ViewBuilder
+    private var themeControl: some View {
+        if config.followSystemAppearance && !isCustomThemeActive {
+            let pairs = ConchThemePreset.darkPresets
+            MonochromePopUpMenu(
+                options: pairs.map(\.pairDisplayName),
+                selectedIndex: pairs.firstIndex(of: config.theme.darkVariant) ?? 0,
+                width: Self.controlWidth,
+                height: Self.rowHeight
+            ) { index in
+                guard pairs.indices.contains(index) else { return }
+                var updated = coordinator.config
+                updated.theme = pairs[index]
+                updated.customThemeName = nil
+                coordinator.updateConfig(updated)
+            }
+        } else {
+            let menuModel = buildFullThemeMenuModel()
+            MonochromePopUpMenu(
+                options: menuModel.options,
+                selectedIndex: menuModel.selectedIndex,
+                separatorBeforeIndices: menuModel.separatorBeforeIndices,
+                width: Self.controlWidth,
+                height: Self.rowHeight
+            ) { index in
+                selectFullThemeOption(at: index)
+            }
+        }
+    }
+
+    private func buildFullThemeMenuModel() -> (
+        options: [String],
+        selectedIndex: Int,
+        separatorBeforeIndices: Set<Int>
+    ) {
+        let presets = ConchThemePreset.allCases
+        let customThemes = coordinator.customThemes
+        let options = presets.map(\.displayName) + customThemes.map(\.displayName)
+        var separators: Set<Int> = []
+        if let firstLightIndex = presets.firstIndex(where: \.isLight) {
+            separators.insert(firstLightIndex)
+        }
+        if !customThemes.isEmpty {
+            separators.insert(presets.count)
+        }
+        let selectedIndex: Int
+        if case .custom(let activeCustom) = coordinator.resolvedTheme,
+            let customIndex = customThemes.firstIndex(where: { $0.id == activeCustom.id })
+        {
+            selectedIndex = presets.count + customIndex
+        } else {
+            selectedIndex = presets.firstIndex(of: config.theme) ?? 0
+        }
+        return (options, selectedIndex, separators)
+    }
+
+    private func selectFullThemeOption(at index: Int) {
+        let presets = ConchThemePreset.allCases
+        let customThemes = coordinator.customThemes
+        var updated = coordinator.config
+        if presets.indices.contains(index) {
+            updated.theme = presets[index]
+            updated.customThemeName = nil
+        } else {
+            let customIndex = index - presets.count
+            guard customThemes.indices.contains(customIndex) else { return }
+            updated.customThemeName = customThemes[customIndex].id
+        }
+        coordinator.updateConfig(updated)
+    }
+
     private var footer: some View {
         HStack(spacing: 8) {
-            Text("~/.config/conch/config.toml")
-                .font(.system(size: 10.5, design: .monospaced))
-                .foregroundStyle(palette.textMuted)
+            MonochromeActionButton(title: "Reset Defaults", action: resetDefaults)
 
             Spacer()
 
-            MonochromeActionButton(title: "Open", action: openConfig)
-            MonochromeActionButton(title: "Reset Defaults", action: resetDefaults)
+            MonochromeActionButton(title: "Themes Folder") {
+                coordinator.openThemesDirectory()
+            }
+            MonochromeActionButton(title: "Open Config", action: openConfig)
         }
     }
 

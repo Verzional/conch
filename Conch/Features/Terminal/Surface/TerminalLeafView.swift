@@ -15,7 +15,7 @@ struct TerminalLeafView: View {
     let isFocused: Bool
     let isSplit: Bool
     let config: ConchConfig
-    let effectiveTheme: ConchThemePreset
+    let effectiveTheme: ResolvedConchTheme
     let isOverlayActive: Bool
     let isSearchOpen: Bool
     let searchCommandRequest: AppState.SearchCommandRequest?
@@ -78,7 +78,7 @@ struct TerminalLeafView: View {
         isFocused: Bool,
         isSplit: Bool = false,
         config: ConchConfig,
-        effectiveTheme: ConchThemePreset? = nil,
+        effectiveTheme: ResolvedConchTheme? = nil,
         isOverlayActive: Bool,
         isSearchOpen: Bool = false,
         searchCommandRequest: AppState.SearchCommandRequest? = nil,
@@ -106,7 +106,7 @@ struct TerminalLeafView: View {
         self.isFocused = isFocused
         self.isSplit = isSplit
         self.config = config
-        self.effectiveTheme = effectiveTheme ?? config.theme
+        self.effectiveTheme = effectiveTheme ?? .builtIn(config.theme)
         self.isOverlayActive = isOverlayActive
         self.isSearchOpen = isSearchOpen
         self.searchCommandRequest = searchCommandRequest
@@ -206,7 +206,7 @@ struct TerminalLeafView: View {
 
     private struct AppearanceKey: Equatable {
         let config: ConchConfig
-        let effectiveTheme: ConchThemePreset
+        let effectiveTheme: ResolvedConchTheme
     }
 
     private var appearanceKey: AppearanceKey {

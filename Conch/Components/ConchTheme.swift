@@ -444,6 +444,95 @@ nonisolated struct ConchPalette: Equatable, Sendable {
         nsLinkUnderlineColor: NSColor(
             srgbRed: 60 / 255, green: 56 / 255, blue: 54 / 255, alpha: 0.55)
     )
+
+    // MARK: - Automatic Custom Theme Derivation
+
+    static func derived(from theme: CustomTheme) -> ConchPalette {
+        typealias RGB = (red: Double, green: Double, blue: Double)
+        let isLight = theme.isLight
+        let fallbackBG: RGB =
+            isLight
+            ? (250.0 / 255.0, 248.0 / 255.0, 246.0 / 255.0)
+            : (22.0 / 255.0, 21.0 / 255.0, 32.0 / 255.0)
+        let fallbackFG: RGB =
+            isLight
+            ? (35.0 / 255.0, 31.0 / 255.0, 48.0 / 255.0)
+            : (230.0 / 255.0, 228.0 / 255.0, 240.0 / 255.0)
+        let fallbackRed: RGB =
+            isLight
+            ? (196.0 / 255.0, 61.0 / 255.0, 103.0 / 255.0)
+            : (244.0 / 255.0, 106.0 / 255.0, 155.0 / 255.0)
+        let fallbackGreen: RGB =
+            isLight
+            ? (31.0 / 255.0, 124.0 / 255.0, 90.0 / 255.0)
+            : (124.0 / 255.0, 224.0 / 255.0, 184.0 / 255.0)
+
+        let bg: RGB = CustomTheme.rgbComponents(fromHex: theme.background) ?? fallbackBG
+        let fg: RGB = CustomTheme.rgbComponents(fromHex: theme.foreground) ?? fallbackFG
+        let ansiRed: RGB =
+            (theme.ansi.indices.contains(1) ? CustomTheme.rgbComponents(fromHex: theme.ansi[1]) : nil)
+            ?? fallbackRed
+        let ansiGreen: RGB =
+            (theme.ansi.indices.contains(2) ? CustomTheme.rgbComponents(fromHex: theme.ansi[2]) : nil)
+            ?? fallbackGreen
+
+        func mix(_ a: RGB, _ b: RGB, _ t: Double) -> RGB {
+            (
+                red: min(max(a.red + (b.red - a.red) * t, 0), 1),
+                green: min(max(a.green + (b.green - a.green) * t, 0), 1),
+                blue: min(max(a.blue + (b.blue - a.blue) * t, 0), 1)
+            )
+        }
+
+        func swiftColor(_ rgb: RGB, opacity: Double = 1) -> Color {
+            Color(.sRGB, red: rgb.red, green: rgb.green, blue: rgb.blue, opacity: opacity)
+        }
+
+        let bgLuminance = CustomTheme.relativeLuminance(hex: theme.background)
+        let sidebarRGB: RGB
+        let elevatedRGB: RGB
+
+        if isLight {
+            sidebarRGB = mix(bg, fg, 0.06)
+            if bgLuminance > 0.95 {
+                elevatedRGB = mix(bg, fg, 0.04)
+            } else {
+                elevatedRGB = mix(bg, (1, 1, 1), 0.45)
+            }
+        } else {
+            if bgLuminance < 0.005 {
+                sidebarRGB = mix(bg, fg, 0.035)
+            } else {
+                sidebarRGB = mix(bg, (0, 0, 0), 0.22)
+            }
+            elevatedRGB = mix(bg, fg, 0.075)
+        }
+
+        return ConchPalette(
+            colorScheme: isLight ? .light : .dark,
+            nsAppearanceName: isLight ? .aqua : .darkAqua,
+            dragShadowOpacity: isLight ? 0.14 : 0.35,
+            popoverShadowOpacity: isLight ? 0.14 : 0.45,
+            canvas: swiftColor(bg),
+            sidebar: swiftColor(sidebarRGB),
+            elevated: swiftColor(elevatedRGB),
+            hairline: swiftColor(fg, opacity: isLight ? 0.12 : 0.085),
+            hairlineElevated: swiftColor(fg, opacity: isLight ? 0.22 : 0.15),
+            activeRow: swiftColor(fg, opacity: isLight ? 0.085 : 0.08),
+            hoverRow: swiftColor(fg, opacity: 0.045),
+            textPrimary: swiftColor(fg, opacity: isLight ? 0.96 : 0.95),
+            textSecondary: swiftColor(fg, opacity: isLight ? 0.76 : 0.72),
+            textMuted: swiftColor(fg, opacity: isLight ? 0.56 : 0.46),
+            errorRose: swiftColor(ansiRed),
+            diffGreen: swiftColor(ansiGreen, opacity: 0.95),
+            diffRed: swiftColor(ansiRed, opacity: 0.95),
+            nsCanvas: NSColor(srgbRed: bg.red, green: bg.green, blue: bg.blue, alpha: 1),
+            nsTextPrimary: NSColor(
+                srgbRed: fg.red, green: fg.green, blue: fg.blue, alpha: isLight ? 0.96 : 0.95),
+            nsLinkUnderlineColor: NSColor(
+                srgbRed: fg.red, green: fg.green, blue: fg.blue, alpha: isLight ? 0.55 : 0.70)
+        )
+    }
 }
 
 // MARK: - Environment
@@ -488,6 +577,13 @@ enum ConchTheme {
         case .alucard: .alucard
         case .lightOwl: .lightOwl
         case .gruvboxLight: .gruvboxLight
+        }
+    }
+
+    nonisolated static func palette(for resolved: ResolvedConchTheme) -> ConchPalette {
+        switch resolved {
+        case .builtIn(let preset): palette(for: preset)
+        case .custom(let custom): .derived(from: custom)
         }
     }
 }

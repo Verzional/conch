@@ -555,6 +555,59 @@ struct TerminalConfigAdapterTests {
         }
     }
 
+    @Test func customThemeMapsColorsAndContrastIntoTerminalConfiguration() throws {
+        let custom = try #require(
+            CustomThemeLoader.parse(
+                """
+                background = #191724
+                foreground = #e0def4
+                cursor-color = #524f67
+                selection-background = #403d52
+                selection-foreground = #e0def4
+                palette = 0=#26233a
+                palette = 1=#eb6f92
+                palette = 15=#f4f3fa
+                """,
+                name: "rose-pine"
+            )
+        )
+        let resolved = ResolvedConchTheme.custom(custom)
+        let config = ConchConfig.default
+
+        #expect(TerminalConfigAdapter.backgroundHex(for: resolved) == "191724")
+        let bg = TerminalConfigAdapter.backgroundNSColor(for: config, theme: resolved)
+        let srgb = try #require(bg.usingColorSpace(.sRGB))
+        #expect(abs(Double(srgb.redComponent) - 25.0 / 255.0) < 0.001)
+        #expect(abs(Double(srgb.greenComponent) - 23.0 / 255.0) < 0.001)
+        #expect(abs(Double(srgb.blueComponent) - 36.0 / 255.0) < 0.001)
+
+        let terminalTheme = TerminalConfigAdapter.terminalTheme(for: config, theme: resolved)
+        let renderedPalette = terminalTheme.dark.rendered
+        #expect(renderedPalette.contains("background = 191724"))
+        #expect(renderedPalette.contains("foreground = E0DEF4"))
+        #expect(renderedPalette.contains("cursor-color = 524F67"))
+        #expect(renderedPalette.contains("selection-background = 403D52"))
+        #expect(renderedPalette.contains("selection-foreground = #E0DEF4"))
+        #expect(renderedPalette.contains("palette = 0=#26233A"))
+        #expect(renderedPalette.contains("palette = 1=#EB6F92"))
+        #expect(renderedPalette.contains("palette = 15=#F4F3FA"))
+
+        let darkConfig = TerminalConfigAdapter.terminalConfiguration(for: config, theme: resolved)
+        #expect(darkConfig.rendered.contains("minimum-contrast = 1"))
+
+        let lightCustom = try #require(
+            CustomThemeLoader.parse(
+                "background #faf4ed\nforeground #575279\n",
+                name: "rose-pine-dawn"
+            )
+        )
+        let lightConfig = TerminalConfigAdapter.terminalConfiguration(
+            for: config,
+            theme: .custom(lightCustom)
+        )
+        #expect(lightConfig.rendered.contains("minimum-contrast = 3"))
+    }
+
     @Test func restoredScrollbackStaysBottomAnchoredAcrossVerticalGrowAndShrink() async throws {
         func readNonEmptyRows(from state: TerminalViewState) -> (rows: Int, lines: [(row: Int, text: String)]) {
             guard let surface = state.surface, let metrics = state.surfaceSize else {

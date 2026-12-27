@@ -80,17 +80,39 @@ enum TerminalConfigAdapter {
         spec(for: preset).background
     }
 
+    static func backgroundHex(for resolved: ResolvedConchTheme) -> String {
+        switch resolved {
+        case .builtIn(let preset):
+            return backgroundHex(for: preset)
+        case .custom(let custom):
+            return stripLeadingHash(custom.background)
+        }
+    }
+
     static func backgroundRGB(for preset: ConchThemePreset) -> (
         red: Double, green: Double, blue: Double
     ) {
         rgb(fromHex: spec(for: preset).background)
     }
 
+    static func backgroundRGB(for resolved: ResolvedConchTheme) -> (
+        red: Double, green: Double, blue: Double
+    ) {
+        rgb(fromHex: backgroundHex(for: resolved))
+    }
+
     static func backgroundColor(
         for config: ConchConfig,
         theme: ConchThemePreset? = nil
     ) -> Color {
-        let components = backgroundRGB(for: theme ?? config.theme)
+        backgroundColor(for: config, theme: .builtIn(theme ?? config.theme))
+    }
+
+    static func backgroundColor(
+        for config: ConchConfig,
+        theme: ResolvedConchTheme
+    ) -> Color {
+        let components = backgroundRGB(for: theme)
         return Color(
             .sRGB,
             red: components.red,
@@ -104,7 +126,14 @@ enum TerminalConfigAdapter {
         for config: ConchConfig,
         theme: ConchThemePreset? = nil
     ) -> NSColor {
-        let components = backgroundRGB(for: theme ?? config.theme)
+        backgroundNSColor(for: config, theme: .builtIn(theme ?? config.theme))
+    }
+
+    static func backgroundNSColor(
+        for config: ConchConfig,
+        theme: ResolvedConchTheme
+    ) -> NSColor {
+        let components = backgroundRGB(for: theme)
         return NSColor(
             srgbRed: components.red,
             green: components.green,
@@ -120,11 +149,25 @@ enum TerminalConfigAdapter {
         backgroundNSColor(for: config, theme: theme).cgColor
     }
 
+    static func backgroundCGColor(
+        for config: ConchConfig,
+        theme: ResolvedConchTheme
+    ) -> CGColor {
+        backgroundNSColor(for: config, theme: theme).cgColor
+    }
+
     static func terminalTheme(
         for config: ConchConfig,
         theme: ConchThemePreset? = nil
     ) -> TerminalTheme {
-        let palette = paletteConfiguration(for: theme ?? config.theme)
+        terminalTheme(for: config, theme: .builtIn(theme ?? config.theme))
+    }
+
+    static func terminalTheme(
+        for config: ConchConfig,
+        theme: ResolvedConchTheme
+    ) -> TerminalTheme {
+        let palette = paletteConfiguration(for: theme)
         return TerminalTheme(light: palette, dark: palette)
     }
 
@@ -132,8 +175,14 @@ enum TerminalConfigAdapter {
         for config: ConchConfig,
         theme: ConchThemePreset? = nil
     ) -> TerminalConfiguration {
-        let resolvedTheme = theme ?? config.theme
-        return TerminalConfiguration { builder in
+        terminalConfiguration(for: config, theme: .builtIn(theme ?? config.theme))
+    }
+
+    static func terminalConfiguration(
+        for config: ConchConfig,
+        theme: ResolvedConchTheme
+    ) -> TerminalConfiguration {
+        TerminalConfiguration { builder in
             builder.withFontFamily(config.normalizedFontFamily)
             builder.withFontSize(Float(ConchConfig.clampedFontSize(config.fontSize)))
             builder.withWindowPaddingX(Int(windowPaddingX))
@@ -144,7 +193,18 @@ enum TerminalConfigAdapter {
             builder.withCustom("link-url", "true")
             builder.withCustom("link-previews", "true")
             builder.withCustom("macos-option-as-alt", config.optionAsAlt.rawValue)
-            builder.withCustom("minimum-contrast", resolvedTheme.isLight ? "3" : "1")
+            builder.withCustom("minimum-contrast", theme.isLight ? "3" : "1")
+        }
+    }
+
+    private static func paletteConfiguration(
+        for resolved: ResolvedConchTheme
+    ) -> TerminalConfiguration {
+        switch resolved {
+        case .builtIn(let preset):
+            return paletteConfiguration(for: preset)
+        case .custom(let custom):
+            return paletteConfiguration(for: custom)
         }
     }
 
@@ -159,6 +219,25 @@ enum TerminalConfigAdapter {
                 builder.withPalette(index, color: "#\(color)")
             }
         }
+    }
+
+    private static func paletteConfiguration(for custom: CustomTheme) -> TerminalConfiguration {
+        TerminalConfiguration { builder in
+            builder.withBackground(stripLeadingHash(custom.background))
+            builder.withForeground(stripLeadingHash(custom.foreground))
+            builder.withCursorColor(stripLeadingHash(custom.cursor))
+            builder.withSelectionBackground(stripLeadingHash(custom.selectionBackground))
+            if let selectionForeground = custom.selectionForeground {
+                builder.withCustom("selection-foreground", selectionForeground)
+            }
+            for (index, color) in custom.ansi.enumerated() {
+                builder.withPalette(index, color: color)
+            }
+        }
+    }
+
+    private static func stripLeadingHash(_ hex: String) -> String {
+        hex.hasPrefix("#") ? String(hex.dropFirst()) : hex
     }
 
     private static func rgb(fromHex hex: String) -> (red: Double, green: Double, blue: Double) {

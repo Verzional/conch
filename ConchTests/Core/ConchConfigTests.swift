@@ -584,4 +584,90 @@ struct ConchConfigTests {
             #expect(manualLight.resolvedTheme(systemIsDark: false) == pair.light)
         }
     }
+
+    @Test func customThemesParseSerializeRoundTripAndDiagnoseMissingTheme() throws {
+        let root = try TestFixtures.makeTempDirectory(prefix: "conch-config-custom-theme")
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let themesDir = root.appendingPathComponent("themes", isDirectory: true)
+        try FileManager.default.createDirectory(at: themesDir, withIntermediateDirectories: true)
+        try "background = #191724\nforeground = #e0def4\n".write(
+            to: themesDir.appendingPathComponent("rose-pine.conf"),
+            atomically: true,
+            encoding: .utf8
+        )
+
+        let configURL = root.appendingPathComponent("config.toml")
+        try "theme = \"ROSE-PINE\"\n".write(to: configURL, atomically: true, encoding: .utf8)
+
+        let loaded = ConchConfig.loadWithDiagnostics(from: configURL)
+        #expect(loaded.warnings.isEmpty)
+        #expect(loaded.customThemes.count == 1)
+        #expect(loaded.config.customThemeName == "rose-pine")
+        #expect(loaded.config.activeThemeName == "rose-pine")
+
+        let serialized = loaded.config.serializedTOML()
+        #expect(serialized.contains("theme = \"rose-pine\""))
+        let reparsed = ConchConfig.parseWithDiagnostics(
+            serialized,
+            availableCustomThemes: loaded.customThemes
+        )
+        #expect(reparsed.warnings.isEmpty)
+        #expect(reparsed.config == loaded.config)
+
+        // Missing custom theme emits diagnostic and falls back cleanly.
+        let missing = ConchConfig.parseWithDiagnostics(
+            "theme = \"does-not-exist\"\n",
+            availableCustomThemes: loaded.customThemes
+        )
+        #expect(missing.config.customThemeName == nil)
+        #expect(missing.config.theme == .conchAbyss)
+        #expect(missing.warnings.count == 1)
+        #expect(missing.warnings[0].diagnosticsSummary == "Unknown theme")
+        #expect(missing.warnings[0].message.contains("~/.config/conch/themes/"))
+    }
+
+    @Test func loadOrMaterializeCreatesEmptyThemesDirectoryOnFirstRunAndExistingConfig() throws {
+        // First run (no config.toml yet).
+        let firstRunRoot = try TestFixtures.makeTempDirectory(prefix: "conch-themes-first-run")
+        defer { try? FileManager.default.removeItem(at: firstRunRoot) }
+
+        let firstRunConfigURL = firstRunRoot.appendingPathComponent("config.toml")
+        let firstRunThemesURL = firstRunRoot.appendingPathComponent("themes", isDirectory: true)
+        #expect(!FileManager.default.fileExists(atPath: firstRunThemesURL.path))
+
+        _ = ConchConfig.loadOrMaterializeWithDiagnostics(from: firstRunConfigURL) { .none }
+
+        var isDir: ObjCBool = false
+        #expect(
+            FileManager.default.fileExists(atPath: firstRunThemesURL.path, isDirectory: &isDir)
+        )
+        #expect(isDir.boolValue == true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: firstRunThemesURL.path).isEmpty)
+
+        // Existing config.toml (upgrading user without themes/ directory yet).
+        let upgradeRoot = try TestFixtures.makeTempDirectory(prefix: "conch-themes-upgrade")
+        defer { try? FileManager.default.removeItem(at: upgradeRoot) }
+
+        let upgradeConfigURL = upgradeRoot.appendingPathComponent("config.toml")
+        let upgradeThemesURL = upgradeRoot.appendingPathComponent("themes", isDirectory: true)
+        try "font_family = \"Menlo\"\n".write(
+            to: upgradeConfigURL,
+            atomically: true,
+            encoding: .utf8
+        )
+        #expect(!FileManager.default.fileExists(atPath: upgradeThemesURL.path))
+
+        _ = ConchConfig.loadOrMaterializeWithDiagnostics(from: upgradeConfigURL) { .none }
+
+        var upgradeIsDir: ObjCBool = false
+        #expect(
+            FileManager.default.fileExists(
+                atPath: upgradeThemesURL.path,
+                isDirectory: &upgradeIsDir
+            )
+        )
+        #expect(upgradeIsDir.boolValue == true)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: upgradeThemesURL.path).isEmpty)
+    }
 }

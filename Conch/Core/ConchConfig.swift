@@ -145,6 +145,17 @@ nonisolated struct ConfigDiagnostic: Identifiable, Equatable, Sendable {
 nonisolated struct ConchConfigLoadResult: Equatable, Sendable {
     let config: ConchConfig
     let warnings: [ConfigDiagnostic]
+    let customThemes: [CustomTheme]
+
+    init(
+        config: ConchConfig,
+        warnings: [ConfigDiagnostic],
+        customThemes: [CustomTheme] = []
+    ) {
+        self.config = config
+        self.warnings = warnings
+        self.customThemes = customThemes
+    }
 }
 
 /// Global Conch settings and named tab presets loaded from `~/.config/conch/config.toml`.
@@ -163,6 +174,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var fontFamily: String = ConchConfig.fallbackFontFamily
     var fontSize: Double = ConchConfig.fallbackFontSize
     var theme: ConchThemePreset = .conchAbyss
+    var customThemeName: String? = nil
     var followSystemAppearance: Bool = false
     var defaultShell: String = ""
     var externalEditor: String = ""
@@ -171,6 +183,10 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var dockedInputBar: Bool = true
     var optionAsAlt: OptionAsAltMode = .off
     var presets: [String: [TabRecipe]] = ["default": ConchConfig.builtInDefaultPreset]
+
+    var activeThemeName: String {
+        customThemeName ?? theme.rawValue
+    }
 
     // MARK: Presets & Normalization
 
@@ -237,6 +253,14 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             .appendingPathComponent(".config/conch/config.toml")
     }
 
+    static var defaultThemesDirectoryURL: URL {
+        themesDirectoryURL(forConfigURL: defaultURL)
+    }
+
+    static func themesDirectoryURL(forConfigURL configURL: URL) -> URL {
+        configURL.deletingLastPathComponent().appendingPathComponent("themes", isDirectory: true)
+    }
+
     var normalizedDefaultShell: String? {
         let trimmed = defaultShell.trimmingCharacters(in: .whitespacesAndNewlines)
         return trimmed.isEmpty ? nil : trimmed
@@ -251,6 +275,37 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         followSystemAppearance ? theme.resolved(forSystemIsDark: systemIsDark) : theme
     }
 
+    func resolvedTheme(
+        systemIsDark: Bool,
+        customThemes: [CustomTheme]
+    ) -> ResolvedConchTheme {
+        if let customThemeName,
+            let matched = Self.matchCustomTheme(named: customThemeName, in: customThemes)
+        {
+            return .custom(matched)
+        }
+        return .builtIn(resolvedTheme(systemIsDark: systemIsDark))
+    }
+
+    static func matchCustomTheme(
+        named rawName: String,
+        in customThemes: [CustomTheme]
+    ) -> CustomTheme? {
+        let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        if let exact = customThemes.first(where: { $0.id == trimmed }) {
+            return exact
+        }
+        if let caseInsensitiveID = customThemes.first(where: {
+            $0.id.caseInsensitiveCompare(trimmed) == .orderedSame
+        }) {
+            return caseInsensitiveID
+        }
+        return customThemes.first(where: {
+            $0.displayName.caseInsensitiveCompare(trimmed) == .orderedSame
+        })
+    }
+
     static func clampedFontSize(_ value: Double) -> Double {
         guard value.isFinite else { return fallbackFontSize }
         return min(max(value, fontSizeRange.lowerBound), fontSizeRange.upperBound)
@@ -262,11 +317,17 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
     // MARK: Parsing & Serialization
 
-    static func parse(_ toml: String) -> ConchConfig {
-        parseWithDiagnostics(toml).config
+    static func parse(
+        _ toml: String,
+        availableCustomThemes: [CustomTheme] = []
+    ) -> ConchConfig {
+        parseWithDiagnostics(toml, availableCustomThemes: availableCustomThemes).config
     }
 
-    static func parseWithDiagnostics(_ toml: String) -> ConchConfigLoadResult {
+    static func parseWithDiagnostics(
+        _ toml: String,
+        availableCustomThemes: [CustomTheme] = []
+    ) -> ConchConfigLoadResult {
         var config = ConchConfig()
         var warnings: [ConfigDiagnostic] = []
         var parsedPresets: [String: [TabRecipe]] = [:]
@@ -371,11 +432,19 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             case "theme":
                 if let preset = ConchThemePreset(rawValue: value.lowercased()) {
                     config.theme = preset
+                    config.customThemeName = nil
+                } else if let matchedCustom = Self.matchCustomTheme(
+                    named: value,
+                    in: availableCustomThemes
+                ) {
+                    config.customThemeName = matchedCustom.id
                 } else {
+                    config.customThemeName = nil
                     warnings.append(
                         ConfigDiagnostic(
                             line: lineNumber,
-                            message: "Unknown theme '\(value)'",
+                            message:
+                                "Unknown theme '\(value)' (not found in built-in presets or ~/.config/conch/themes/)",
                             diagnosticsSummary: "Unknown theme",
                             rawLine: rawLine
                         )
@@ -471,7 +540,11 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         if sawAnyPresetSection {
             config.presets = parsedPresets
         }
-        return ConchConfigLoadResult(config: config, warnings: warnings)
+        return ConchConfigLoadResult(
+            config: config,
+            warnings: warnings,
+            customThemes: availableCustomThemes
+        )
     }
 
     func serializedTOML() -> String {
@@ -479,7 +552,7 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             # Conch global configuration
             font_family = \(TOMLLite.quote(fontFamily))
             font_size = \(TOMLLite.format(Self.clampedFontSize(fontSize)))
-            theme = \(TOMLLite.quote(theme.rawValue)) # \(ConchThemePreset.allCases.map(\.rawValue).joined(separator: " | "))
+            theme = \(TOMLLite.quote(activeThemeName)) # \(ConchThemePreset.allCases.map(\.rawValue).joined(separator: " | "))
             follow_system_appearance = \(followSystemAppearance ? "true" : "false")
             default_shell = \(TOMLLite.quote(defaultShell))
             external_editor = \(TOMLLite.quote(externalEditor))
@@ -574,17 +647,29 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
     // MARK: Disk Loading & Saving
 
-    static func loadWithDiagnostics(from url: URL = defaultURL) -> ConchConfigLoadResult {
+    static func loadWithDiagnostics(
+        from url: URL = defaultURL,
+        themesDirectoryURL: URL? = nil
+    ) -> ConchConfigLoadResult {
+        let resolvedThemesDir = themesDirectoryURL ?? Self.themesDirectoryURL(forConfigURL: url)
+        let customThemes = CustomThemeLoader.loadAll(from: resolvedThemesDir).themes
         guard let data = try? Data(contentsOf: url),
             let contents = String(data: data, encoding: .utf8)
         else {
-            return ConchConfigLoadResult(config: .default, warnings: [])
+            return ConchConfigLoadResult(
+                config: .default,
+                warnings: [],
+                customThemes: customThemes
+            )
         }
-        return parseWithDiagnostics(contents)
+        return parseWithDiagnostics(contents, availableCustomThemes: customThemes)
     }
 
-    static func load(from url: URL = defaultURL) -> ConchConfig {
-        loadWithDiagnostics(from: url).config
+    static func load(
+        from url: URL = defaultURL,
+        themesDirectoryURL: URL? = nil
+    ) -> ConchConfig {
+        loadWithDiagnostics(from: url, themesDirectoryURL: themesDirectoryURL).config
     }
 
     static let firstRunPresetTemplate = """
@@ -605,8 +690,13 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     /// Loads `config.toml` with diagnostics. Environment probing (`detectFirstRun`) runs only when the file does not exist yet.
     static func loadOrMaterializeWithDiagnostics(
         from url: URL = defaultURL,
+        themesDirectoryURL: URL? = nil,
         detectFirstRun: () -> FirstRunDefaults = { FirstRunDefaults.detect() }
     ) -> ConchConfigLoadResult {
+        let resolvedThemesDir = themesDirectoryURL ?? Self.themesDirectoryURL(forConfigURL: url)
+        CustomThemeLoader.ensureThemesDirectoryExists(at: resolvedThemesDir)
+        let customThemes = CustomThemeLoader.loadAll(from: resolvedThemesDir).themes
+
         guard FileManager.default.fileExists(atPath: url.path) else {
             let detected = detectFirstRun()
             var config = ConchConfig.default
@@ -626,14 +716,22 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             try? FileManager.default.createDirectory(
                 at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? Data(toml.utf8).write(to: url, options: .atomic)
-            return ConchConfigLoadResult(config: config, warnings: [])
+            return ConchConfigLoadResult(
+                config: config,
+                warnings: [],
+                customThemes: customThemes
+            )
         }
         guard let data = try? Data(contentsOf: url),
             let contents = String(data: data, encoding: .utf8)
         else {
-            return ConchConfigLoadResult(config: .default, warnings: [])
+            return ConchConfigLoadResult(
+                config: .default,
+                warnings: [],
+                customThemes: customThemes
+            )
         }
-        let result = parseWithDiagnostics(contents)
+        let result = parseWithDiagnostics(contents, availableCustomThemes: customThemes)
         if !hasPresetSectionHeader(in: contents) && result.warnings.isEmpty {
             try? result.config.save(to: url)
         }
@@ -643,9 +741,14 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     /// Loads `config.toml`. Environment probing (`detectFirstRun`) runs only when the file does not exist yet.
     static func loadOrMaterialize(
         from url: URL = defaultURL,
+        themesDirectoryURL: URL? = nil,
         detectFirstRun: () -> FirstRunDefaults = { FirstRunDefaults.detect() }
     ) -> ConchConfig {
-        loadOrMaterializeWithDiagnostics(from: url, detectFirstRun: detectFirstRun).config
+        loadOrMaterializeWithDiagnostics(
+            from: url,
+            themesDirectoryURL: themesDirectoryURL,
+            detectFirstRun: detectFirstRun
+        ).config
     }
 
     private static func hasPresetSectionHeader(in toml: String) -> Bool {

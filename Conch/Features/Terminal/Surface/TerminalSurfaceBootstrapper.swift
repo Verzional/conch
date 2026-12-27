@@ -73,7 +73,7 @@ enum TerminalSurfaceBootstrapper {
         tab: TerminalTab,
         workingDirectory: URL,
         config: ConchConfig,
-        theme: ConchThemePreset? = nil,
+        theme: ResolvedConchTheme? = nil,
         isActive: Bool
     ) {
         for pane in tab.allPanes {
@@ -93,14 +93,14 @@ enum TerminalSurfaceBootstrapper {
         tab: TerminalTab,
         workingDirectory: URL,
         config: ConchConfig,
-        theme: ConchThemePreset? = nil,
+        theme: ResolvedConchTheme? = nil,
         isActive: Bool
     ) {
         guard !pane.hasConfiguredSurface else { return }
         pane.hasConfiguredSurface = true
 
         let state = pane.terminalState
-        let resolvedTheme = theme ?? config.theme
+        let resolvedTheme = theme ?? .builtIn(config.theme)
         let backgroundColor = TerminalConfigAdapter.backgroundCGColor(
             for: config,
             theme: resolvedTheme
@@ -210,7 +210,7 @@ enum TerminalSurfaceBootstrapper {
 
     static func applyAppearance(
         config: ConchConfig,
-        theme: ConchThemePreset? = nil,
+        theme: ResolvedConchTheme? = nil,
         to tab: TerminalTab
     ) {
         for pane in tab.allPanes {
@@ -220,11 +220,11 @@ enum TerminalSurfaceBootstrapper {
 
     static func applyAppearance(
         config: ConchConfig,
-        theme: ConchThemePreset? = nil,
+        theme: ResolvedConchTheme? = nil,
         to pane: TerminalPane
     ) {
         let state = pane.terminalState
-        let resolvedTheme = theme ?? config.theme
+        let resolvedTheme = theme ?? .builtIn(config.theme)
         let backgroundColor = TerminalConfigAdapter.backgroundCGColor(
             for: config,
             theme: resolvedTheme
