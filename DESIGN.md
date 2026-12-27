@@ -4,7 +4,9 @@
 
 ## Color Palettes (`@Environment(\.conchPalette)`)
 
-All views read semantic tokens from `ConchPalette` (switched live via `AppState.effectiveTheme`, resolving `ConchConfig.theme` directly or pairing dark ↔ light automatically when `follow_system_appearance = true`). Window backgrounds (`NSWindow.backgroundColor`) use `palette.nsCanvas` and per-window `NSWindow.appearance` (never global `NSApp.appearance`); AppKit text views use `palette.nsTextPrimary`.
+All views read semantic tokens from `ConchPalette` (switched live via `AppState.effectiveTheme`, resolving built-in `ConchConfig.theme` presets directly, pairing dark ↔ light automatically when `follow_system_appearance = true`, or resolving custom themes via `ConchPalette.derived(from:)`). Window backgrounds (`NSWindow.backgroundColor`) use `palette.nsCanvas` and per-window `NSWindow.appearance` (never global `NSApp.appearance`); AppKit text views use `palette.nsTextPrimary`.
+
+For user-provided custom themes in `~/.config/conch/themes/`, `ConchPalette.derived(from:)` automatically classifies dark vs. light polarity from WCAG relative luminance of `background` (`> 0.35`) and derives `sidebar`, `elevated`, hairlines, row states, text hierarchy, `errorRose`, `diffGreen`, `diffRed`, and AppKit colors from `background`, `foreground`, and ANSI red/green to match Conch's Calm Monochrome contrast hierarchy.
 
 ### Dark Palettes (7)
 

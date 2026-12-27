@@ -19,6 +19,7 @@
 | **v1.0.0 Sprint A** | Native Terminal Controls (Clear, Zoom, Reload) | `DONE` | 4 / 4 | `⌘K` clear, `⌘P` switcher, `⌘+`/`⌘-`/`⌘0` font, `⌘⇧↩`/`⌘⌃=` splits, `⌘⇧,` reload |
 | **v1.0.0 Sprint B** | Follow System Theme Mode & Fixed-Pitch Font Picker | `DONE` | 2 / 2 | Live 7:7 macOS Light ↔ Dark theme sync & `NSFontManager` fixed-pitch font picker |
 | **v1.0.0 P1 Polish** | Terminal Context Menu & Secure Keyboard Entry | `DONE` | 2 / 2 | Native right-click terminal menu (`Shift` TUI bypass) & balanced Carbon Secure Keyboard Entry |
+| **Post-1.0 P2** | Custom User Themes (`~/.config/conch/themes/`) | `DONE` | 1 / 1 | Ghostty/Kitty custom theme loader, automatic chrome derivation, Settings & live `⌘⇧,` reload |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -196,6 +197,13 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Added pure testable `TerminalContextMenuBuilder` and native AppKit `NSMenu` (`Copy`, `Paste`, `Clear Screen & Scrollback`, `Find…`, `Split Right`, `Split Down`, `Close Split` / `Close Tab`) with unfocused split-pane focus, docked-input-aware paste, `ActiveProcessGuard` close routing, and `Shift + Right-Click` bypass for mouse-capturing TUIs.
 - [x] **P1-B — Native Secure Keyboard Entry (`SecureKeyboardEntryController.swift`, `ConchApp.swift`, `DiagnosticsBuilder.swift`)**
   - Added `Conch → Secure Keyboard Entry` checkmark toggle backed by refcount-balanced Carbon `EnableSecureEventInput` / `DisableSecureEventInput` lifecycle management across activation, deactivation, and termination, persisted via `conch.secureKeyboardEntryEnabled` and reported in `Help → Copy Diagnostics`.
+
+---
+
+## Post-1.0 P2: Personalization (`DONE`)
+
+- [x] **P2.1 — Custom User Themes (`~/.config/conch/themes/`)**
+  - Added `CustomTheme`, `ResolvedConchTheme`, and `CustomThemeLoader` (`Conch/Core/CustomTheme.swift`) supporting Ghostty (`key = value`, `palette = N=#hex`) and Kitty (`key value`, `colorN #hex`) theme files (including dotfiles symlinks and `.theme`/`.conf`/`.toml` extension stripping), automatic Calm Monochrome `ConchPalette.derived(from:)` chrome derivation, `ConchConfig` parsing/serialization/diagnostics, `TerminalConfigAdapter` + `TerminalLeafView` live appearance updates, Settings picker integration, Diagnostics reporting, and live multi-window `⌘⇧,` reload.
 
 ---
 

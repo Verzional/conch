@@ -49,7 +49,7 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 
 **5. Native macOS Terminal Craft**
 - Split panes (`⌘D` / `⌘⇧D`) with zero-teardown zoom (`⌘⇧↩`), equalize (`⌘⌃=` / divider double-click), directional focus (`⌘⌥←↑↓→`), and drag-to-reorder tabs with double-click rename.
-- 14 paired dark/light themes (7 dark, 7 light) with live **Follow System** appearance syncing (`follow_system_appearance`), curated + installed fixed-pitch font picker, and live font zoom (`⌘+` / `⌘-` / `⌘0`).
+- 14 paired dark/light themes (7 dark, 7 light) with live **Follow System** appearance syncing (`follow_system_appearance`), custom Ghostty/Kitty themes in `~/.config/conch/themes/` with automatic monochrome chrome derivation, curated + installed fixed-pitch font picker, and live font zoom (`⌘+` / `⌘-` / `⌘0`).
 - `⌘K` clear screen & scrollback, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `⌘ + Click` URL & `file:line:col` opening, `⌘⇧C` OSC 133 block copy, and a minimal native right-click terminal context menu (with `Shift + Right-Click` bypass for mouse-capturing TUIs).
 - `⌘N` scratch windows, `⌘⇧,` live config reload, **`Conch → Secure Keyboard Entry`**, Finder *Services → Open in Conch*, Dock and sidebar folder drops, background completion notifications, and active-process close/quit guards.
 
@@ -88,7 +88,7 @@ name = "Shell"
 kind = "shell"
 ```
 
-### Themes (14)
+### Themes (14 Built-In + Custom)
 
 | Dark (7) | Light (7) |
 | :--- | :--- |
@@ -99,6 +99,8 @@ kind = "shell"
 | `dracula` | `alucard` |
 | `night-owl` | `light-owl` |
 | `gruvbox-dark` | `gruvbox-light` |
+
+**Custom Themes (`~/.config/conch/themes/`):** Conch creates `~/.config/conch/themes/` automatically (and you can open it anytime via `⌘,` Settings → **Themes Folder**). Drop Ghostty (`key = value`, `palette = 0=#RRGGBB`) or Kitty (`key value`, `color0 #RRGGBB`) theme files—extensionless or `.theme` / `.conf` / `.toml`, including symlinks—into it and select them in Settings (`⌘,`) or set `theme = "<name>"` in `config.toml`. Conch automatically derives matching monochrome window chrome and live-reloads edits on `⌘⇧,`.
 
 ---
 
