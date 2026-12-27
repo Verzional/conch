@@ -50,8 +50,8 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 **5. Native macOS Terminal Craft**
 - Split panes (`⌘D` / `⌘⇧D`) with zero-teardown zoom (`⌘⇧↩`), equalize (`⌘⌃=` / divider double-click), directional focus (`⌘⌥←↑↓→`), and drag-to-reorder tabs with double-click rename.
 - 14 paired dark/light themes (7 dark, 7 light) with live **Follow System** appearance syncing (`follow_system_appearance`), curated + installed fixed-pitch font picker, and live font zoom (`⌘+` / `⌘-` / `⌘0`).
-- `⌘K` clear screen & scrollback, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `⌘ + Click` URL & `file:line:col` opening, and `⌘⇧C` OSC 133 block copy.
-- `⌘N` scratch windows, `⌘⇧,` live config reload, Finder *Services → Open in Conch*, Dock and sidebar folder drops, background completion notifications, and active-process close/quit guards.
+- `⌘K` clear screen & scrollback, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `⌘ + Click` URL & `file:line:col` opening, `⌘⇧C` OSC 133 block copy, and a minimal native right-click terminal context menu (with `Shift + Right-Click` bypass for mouse-capturing TUIs).
+- `⌘N` scratch windows, `⌘⇧,` live config reload, **`Conch → Secure Keyboard Entry`**, Finder *Services → Open in Conch*, Dock and sidebar folder drops, background completion notifications, and active-process close/quit guards.
 
 ---
 

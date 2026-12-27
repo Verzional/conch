@@ -18,6 +18,7 @@
 | **v1.0.0**  | Productization & Phase 4A–4D Launch Hardening     | `DONE` | 6 / 6 | Splits, multi-shell, 14 themes, security hardening, 2D reflow & `v1.0.0` readiness |
 | **v1.0.0 Sprint A** | Native Terminal Controls (Clear, Zoom, Reload) | `DONE` | 4 / 4 | `⌘K` clear, `⌘P` switcher, `⌘+`/`⌘-`/`⌘0` font, `⌘⇧↩`/`⌘⌃=` splits, `⌘⇧,` reload |
 | **v1.0.0 Sprint B** | Follow System Theme Mode & Fixed-Pitch Font Picker | `DONE` | 2 / 2 | Live 7:7 macOS Light ↔ Dark theme sync & `NSFontManager` fixed-pitch font picker |
+| **v1.0.0 P1 Polish** | Terminal Context Menu & Secure Keyboard Entry | `DONE` | 2 / 2 | Native right-click terminal menu (`Shift` TUI bypass) & balanced Carbon Secure Keyboard Entry |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -186,6 +187,15 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Added bijective 7:7 dark ↔ light pairing helpers on `ConchThemePreset`, `follow_system_appearance` TOML parsing/serialization/diagnostics on `ConchConfig`, `@Observable` `SystemAppearanceObserver` tracking `NSApp.effectiveAppearance` without mutating global `NSApp.appearance`, live multi-window & Ghostty surface propagation (`AppWindowCoordinator`, `AppState.effectiveTheme`, `ContentView`, `TerminalSurfaceBootstrapper`, `TerminalLeafView`, `SettingsView`), and diagnostics reporting.
 - [x] **SB-02 — Broader Fixed-Pitch Font Picker (`FixedPitchFontCatalog`)**
   - Replaced hardcoded 3-font list in Settings (`⌘,`) with `FixedPitchFontCatalog` (curated `JetBrains Mono` / `Menlo` / `Monaco` / `SF Mono` merged with user-installed `NSFontManager` `.fixedPitchFontMask` families excluding `/System/Library/Fonts/Supplemental` legacy fonts, hidden `.*` filtering, and uninstalled configured family preservation) and hardened `TerminalConfigAdapter.monospacedNSFont` family-name resolution while keeping `"SF Mono"` strictly on `NSFont.monospacedSystemFont`.
+
+---
+
+## v1.0.0 P1 Pre-Launch Polish (`DONE`)
+
+- [x] **P1-A — Native Right-Click Terminal Context Menu (`TerminalContextMenu.swift`, `ConchTerminalView.swift`)**
+  - Added pure testable `TerminalContextMenuBuilder` and native AppKit `NSMenu` (`Copy`, `Paste`, `Clear Screen & Scrollback`, `Find…`, `Split Right`, `Split Down`, `Close Split` / `Close Tab`) with unfocused split-pane focus, docked-input-aware paste, `ActiveProcessGuard` close routing, and `Shift + Right-Click` bypass for mouse-capturing TUIs.
+- [x] **P1-B — Native Secure Keyboard Entry (`SecureKeyboardEntryController.swift`, `ConchApp.swift`, `DiagnosticsBuilder.swift`)**
+  - Added `Conch → Secure Keyboard Entry` checkmark toggle backed by refcount-balanced Carbon `EnableSecureEventInput` / `DisableSecureEventInput` lifecycle management across activation, deactivation, and termination, persisted via `conch.secureKeyboardEntryEnabled` and reported in `Help → Copy Diagnostics`.
 
 ---
 

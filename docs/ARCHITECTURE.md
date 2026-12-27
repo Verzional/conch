@@ -89,7 +89,8 @@ Conch/                                  # Outer Git repository root
 │   │   │   │   ├── TerminalLeafView+Interaction.swift # Hover, Cmd+Click, scrollback debounce & notification hooks
 │   │   │   │   ├── BlockCopyPill.swift # Hover pill for Copy Command / Output / Command & Output
 │   │   │   │   ├── TerminalSurfaceBootstrapper.swift # Pre-mount config + boot-veil state machine
-│   │   │   │   ├── ConchTerminalView.swift # NSView subclass for background, shortcuts, hover, clicks
+│   │   │   │   ├── TerminalContextMenu.swift # Pure right-click context menu spec & mouse-capture bypass policy
+│   │   │   │   ├── ConchTerminalView.swift # NSView subclass for background, shortcuts, hover, clicks & context menu
 │   │   │   │   ├── TerminalInteractionController.swift # Hover, Cmd+Click, scrollback capture, and block copy coordinator
 │   │   │   │   └── TerminalConfigAdapter.swift # Theme/font/option_as_alt mapping to Ghostty & AppKit/SwiftUI
 │   │   │   ├── Input/
@@ -142,6 +143,7 @@ Conch/                                  # Outer Git repository root
 │       ├── PathDisplayFormatter.swift  # Compact home-relative & truncated path display formatter
 │       ├── ProcessLimits.swift         # Startup RLIMIT_NOFILE elevation above macOS GUI 256 default
 │       ├── ReorderCalculator.swift     # Pure 1D direct-manipulation reorder math
+│       ├── SecureKeyboardEntryController.swift # Refcount-balanced Carbon Secure Event Input lifecycle controller
 │       ├── SystemAppearanceObserver.swift # Live NSApp.effectiveAppearance KVO observer for Follow System themes
 │       ├── TitlebarDragRegion.swift    # Custom hidden-titlebar drag & double-click fill/zoom handler
 │       ├── WindowBackgroundSync.swift  # Synchronizes NSWindow.backgroundColor & appearance with active theme
