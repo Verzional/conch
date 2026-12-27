@@ -80,6 +80,7 @@ final class AppWindowCoordinator {
     @ObservationIgnored let sessionStore: SQLiteSessionStore
     @ObservationIgnored let notificationCoordinator: NotificationCoordinator
     let systemAppearanceObserver: SystemAppearanceObserver
+    let secureKeyboardEntry: SecureKeyboardEntryController
     @ObservationIgnored private let userDefaults: UserDefaults
     @ObservationIgnored private let configURL: URL
     @ObservationIgnored private let dockedModeFileURL: URL?
@@ -155,7 +156,8 @@ final class AppWindowCoordinator {
         databaseURL: URL = SQLiteSessionStore.defaultDatabaseURL,
         startWatchingWorkspaces: Bool = true,
         notificationCoordinator: NotificationCoordinator = NotificationCoordinator(),
-        systemAppearanceObserver: SystemAppearanceObserver = SystemAppearanceObserver()
+        systemAppearanceObserver: SystemAppearanceObserver = SystemAppearanceObserver(),
+        secureKeyboardEntry: SecureKeyboardEntryController? = nil
     ) {
         self.userDefaults = userDefaults
         self.configURL = configURL
@@ -171,6 +173,8 @@ final class AppWindowCoordinator {
         self.startWatchingWorkspaces = startWatchingWorkspaces
         self.notificationCoordinator = notificationCoordinator
         self.systemAppearanceObserver = systemAppearanceObserver
+        self.secureKeyboardEntry =
+            secureKeyboardEntry ?? SecureKeyboardEntryController(userDefaults: userDefaults)
 
         self.systemAppearanceObserver.onChange = { [weak self] isDark in
             self?.propagateSystemAppearance(isDark: isDark)
@@ -578,6 +582,7 @@ final class AppWindowCoordinator {
             fontSize: config.fontSize,
             dockedInputBar: config.dockedInputBar,
             optionAsAlt: config.optionAsAlt,
+            secureKeyboardEntryEnabled: secureKeyboardEntry.isEnabled,
             notificationsEnabled: config.notificationsEnabled,
             notificationThresholdSeconds: config.notificationThresholdSeconds,
             presetCount: config.presets.count,
@@ -741,6 +746,7 @@ final class AppWindowCoordinator {
     }
 
     func handleApplicationWillTerminate() {
+        secureKeyboardEntry.handleApplicationWillTerminate()
         notificationCoordinator.cancelPendingNotifications()
         let allSessions = sessionOrder.compactMap { sessions[$0] }
         sessions.removeAll()

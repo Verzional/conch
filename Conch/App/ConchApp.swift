@@ -37,6 +37,8 @@ private final class ConchUpdater {
 final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     var onShouldTerminate: ((NSApplication) -> NSApplication.TerminateReply)?
     var onWillTerminate: (() -> Void)?
+    var onDidBecomeActive: (() -> Void)?
+    var onDidResignActive: (() -> Void)?
     var onOpenExternalFolders: (([URL]) -> Void)?
     var onIncreaseFontSize: (() -> Void)?
     private var pendingColdLaunchURLs: [URL] = []
@@ -78,6 +80,16 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         onShouldTerminate?(sender) ?? .terminateNow
+    }
+
+    func applicationDidBecomeActive(_ notification: Notification) {
+        guard !ConchRuntimeEnvironment.isRunningUnitTests() else { return }
+        onDidBecomeActive?()
+    }
+
+    func applicationDidResignActive(_ notification: Notification) {
+        guard !ConchRuntimeEnvironment.isRunningUnitTests() else { return }
+        onDidResignActive?()
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -179,6 +191,15 @@ struct ConchApp: App {
                     appDelegate.onWillTerminate = { [weak coord] in
                         coord?.handleApplicationWillTerminate()
                     }
+                    appDelegate.onDidBecomeActive = { [weak coord] in
+                        coord?.secureKeyboardEntry.handleDidBecomeActive()
+                    }
+                    appDelegate.onDidResignActive = { [weak coord] in
+                        coord?.secureKeyboardEntry.handleDidResignActive()
+                    }
+                    if NSApp.isActive {
+                        coord.secureKeyboardEntry.handleDidBecomeActive()
+                    }
                     appDelegate.onIncreaseFontSize = { [weak coord] in
                         coord?.adjustFontSize(by: 1.0)
                     }
@@ -204,6 +225,7 @@ struct ConchApp: App {
                 }
             )
         }
+        .commandsRemoved()
     }
 }
 
@@ -271,6 +293,7 @@ private struct ConchCommands: Commands {
     let updater: ConchUpdater
 
     @Environment(\.openWindow) private var openWindow
+    @Environment(\.openSettings) private var openSettings
     @FocusedValue(\.conchAppState) private var focusedAppState
 
     private var activeAppState: AppState? {
@@ -284,11 +307,26 @@ private struct ConchCommands: Commands {
             }
         }
 
-        CommandGroup(after: .appSettings) {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") {
+                openSettings()
+            }
+            .keyboardShortcut(",", modifiers: .command)
+
             Button("Reload Configuration") {
                 coordinator.reloadConfigFromDisk()
             }
             .keyboardShortcut(",", modifiers: [.command, .shift])
+
+            Divider()
+
+            Toggle(
+                "Secure Keyboard Entry",
+                isOn: Binding(
+                    get: { coordinator.secureKeyboardEntry.isEnabled },
+                    set: { coordinator.secureKeyboardEntry.setEnabled($0) }
+                )
+            )
         }
 
         CommandGroup(replacing: .sidebar) {

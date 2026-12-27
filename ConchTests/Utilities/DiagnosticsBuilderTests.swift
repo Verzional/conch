@@ -47,6 +47,7 @@ struct DiagnosticsBuilderTests {
         #expect(report.contains("- font: JetBrains Mono 13pt"))
         #expect(report.contains("- docked_input_bar: true"))
         #expect(report.contains("- option_as_alt: left"))
+        #expect(report.contains("- secure_keyboard_entry: false"))
         #expect(report.contains("- notifications: true (threshold: 5s)"))
         #expect(report.contains("- presets: 3"))
         #expect(report.contains("- config_warnings: 2"))
@@ -72,6 +73,7 @@ struct DiagnosticsBuilderTests {
             fontSize: 13.0,
             dockedInputBar: true,
             optionAsAlt: .off,
+            secureKeyboardEntryEnabled: true,
             notificationsEnabled: true,
             notificationThresholdSeconds: 5,
             presetCount: 1,
@@ -88,6 +90,7 @@ struct DiagnosticsBuilderTests {
         let followingReport = DiagnosticsBuilder.format(followingSnapshot)
         #expect(followingReport.contains("- theme: tokyo-night (following system → tokyo-night-day)"))
         #expect(followingReport.contains("- follow_system_appearance: true"))
+        #expect(followingReport.contains("- secure_keyboard_entry: true"))
     }
 
     @Test func coordinatorDiagnosticsReportExcludesWorkspacePathsAndSecrets() throws {
@@ -124,8 +127,16 @@ struct DiagnosticsBuilderTests {
             detectFirstRun: { .none },
             dockedModeFileURL: nil,
             databaseURL: root.appendingPathComponent("conch.sqlite"),
-            startWatchingWorkspaces: false
+            startWatchingWorkspaces: false,
+            secureKeyboardEntry: SecureKeyboardEntryController(
+                userDefaults: defaults,
+                isAppActive: false,
+                enableHook: { noErr },
+                disableHook: { noErr },
+                isSystemEnabledHook: { false }
+            )
         )
+        coordinator.secureKeyboardEntry.setEnabled(true)
 
         let primary = coordinator.makeWindowState(windowID: UUID())
         let ws = primary.addWorkspace(url: secretWorkspaceURL)
@@ -134,6 +145,7 @@ struct DiagnosticsBuilderTests {
         let report = coordinator.buildDiagnosticsReport()
 
         #expect(report.contains("- font: JetBrainsMono 13pt"))
+        #expect(report.contains("- secure_keyboard_entry: true"))
         #expect(report.contains("- config_warnings: 7"))
         #expect(report.contains("Invalid font_size"))
         #expect(report.contains("Unknown theme"))

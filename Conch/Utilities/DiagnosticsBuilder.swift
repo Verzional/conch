@@ -33,6 +33,7 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
     let fontSize: Double
     let dockedInputBar: Bool
     let optionAsAlt: OptionAsAltMode
+    let secureKeyboardEntryEnabled: Bool
     let notificationsEnabled: Bool
     let notificationThresholdSeconds: Int
     let presetCount: Int
@@ -60,6 +61,7 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         fontSize: Double,
         dockedInputBar: Bool,
         optionAsAlt: OptionAsAltMode,
+        secureKeyboardEntryEnabled: Bool = false,
         notificationsEnabled: Bool,
         notificationThresholdSeconds: Int,
         presetCount: Int,
@@ -86,6 +88,7 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         self.fontSize = fontSize
         self.dockedInputBar = dockedInputBar
         self.optionAsAlt = optionAsAlt
+        self.secureKeyboardEntryEnabled = secureKeyboardEntryEnabled
         self.notificationsEnabled = notificationsEnabled
         self.notificationThresholdSeconds = notificationThresholdSeconds
         self.presetCount = presetCount
@@ -161,6 +164,7 @@ nonisolated enum DiagnosticsBuilder {
             "- font: \(displayFontFamily) \(fontSizeText)",
             "- docked_input_bar: \(snapshot.dockedInputBar)",
             "- option_as_alt: \(snapshot.optionAsAlt.rawValue)",
+            "- secure_keyboard_entry: \(snapshot.secureKeyboardEntryEnabled)",
             "- notifications: \(snapshot.notificationsEnabled) (threshold: \(snapshot.notificationThresholdSeconds)s)",
             "- presets: \(snapshot.presetCount)",
             "- config_warnings: \(snapshot.configWarnings.count)",
