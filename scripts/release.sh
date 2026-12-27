@@ -243,7 +243,22 @@ if [ -n "$CUSTOM_NOTES" ]; then
 elif [ -n "$PREV_TAG" ]; then
     CHANGES_BODY=$(git log "${PREV_TAG}..HEAD" --no-merges --pretty=format:"- %s" | grep -v "^- chore(release):" | grep -v "^- docs(changelog):" || echo "- Maintenance and stability improvements")
 else
-    CHANGES_BODY="- Initial release"
+    CHANGES_BODY=$(python3 - "$TARGET_VERSION" <<'PY'
+import re, sys, pathlib
+ver = re.escape(sys.argv[1])
+p = pathlib.Path("CHANGELOG.md")
+if p.exists():
+    text = p.read_text()
+    m = re.search(rf"^## \[{ver}\][^\n]*\n(.*?)(?=^## \[|\Z)", text, flags=re.M | re.S)
+    if m:
+        body = m.group(1).strip()
+        if body:
+            print(body)
+PY
+)
+    if [ -z "$CHANGES_BODY" ]; then
+        CHANGES_BODY="- Initial release"
+    fi
 fi
 
 RELEASE_NOTES=$(cat << EOF
@@ -277,7 +292,7 @@ cask "conch" do
 
   url "https://github.com/Verzional/conch/releases/download/v#{version}/Conch.dmg"
   name "Conch"
-  desc "Workspace-based developer terminal powered by Ghostty"
+  desc "Native macOS terminal with persistent project workspaces, powered by Ghostty"
   homepage "https://github.com/Verzional/conch"
 
   livecheck do
@@ -286,6 +301,7 @@ cask "conch" do
   end
 
   depends_on macos: :sequoia
+  depends_on arch: :arm64
 
   app "Conch.app"
 

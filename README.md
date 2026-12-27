@@ -1,12 +1,14 @@
 # Conch
 
-A native macOS terminal built on `libghostty` with a workspace sidebar, per-project tabs, and split panes.
+A native macOS developer terminal built on `libghostty` around persistent project workspaces.
 
-macOS 15+ · Apple Silicon & Intel · Signed & Notarized · MIT
+macOS 15+ · Apple Silicon · Signed & Notarized · MIT
 
 | Conch Abyss | Conch Pearl |
 | :---: | :---: |
 | ![Conch Abyss dark theme](assets/conch-abyss.png) | ![Conch Pearl light theme](assets/conch-pearl.png) |
+
+Juggling AI CLI agents, dev servers, and shells across multiple repositories usually means `tmux` config sprawl or losing background processes every time you switch projects. Conch keeps every project in its own persistent workspace with Metal-rendered Ghostty speed, live read-only Git diffs, and an optional docked input bar.
 
 ---
 
@@ -26,20 +28,30 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 
 ## Features
 
-**Workspaces & Layout**
-- **Workspace sidebar** — group project folders in a collapsible sidebar with drag-to-reorder and a `⌘P` switcher for open and recent workspaces.
-- **Persistent background sessions** — switching workspaces or tabs pauses Metal rendering while keeping shells, dev servers, and CLI agents running. Scrollback and layout restore across restarts via SQLite.
-- **Splits, tabs & windows** — horizontal and vertical splits, drag-to-reorder tabs with double-click rename, and `⌘N` scratch windows that share config without overwriting your saved session.
+**1. Persistent Project Workspaces & Background Sessions**
+- Collapsible workspace sidebar with drag-to-reorder and a `⌘P` Quick Switcher covering both open and closed recent workspaces.
+- Background PTYs stay alive while Metal rendering pauses on switch, keeping AI agents, dev servers, and shells running uninterrupted.
+- Automatic SQLite session persistence restores workspaces, tabs, split layouts, and full-ANSI scrollback across restarts.
 
-**Shell & Input**
-- **Optional docked input bar** — bottom-pinned multi-line command input that hands off to raw PTY for long-running commands and TUIs (`vim`, `fzf`, `htop`, CLI agents), or toggles off live for classic mode.
-- **Built-in shell integration** — works out of the box with `zsh`, `bash`, and `fish` without modifying your dotfiles.
-- **Autocomplete & history search** — merges shell history, live `pwd` paths, and 10 bundled command specs (`git`, `pnpm`, `npm`, `bun`, `yarn`, `go`, `cargo`, `docker`, `gh`, `antigravity`), plus `⌃R` fuzzy history search.
+**2. Named Tab Presets (`conch spawn`)**
+- Define global `[[presets.<name>.tabs]]` in `~/.config/conch/config.toml` to spin up Agent, Server, and Shell tabs in one step.
+- Run `conch spawn [preset]` in any tab — or choose **`Tabs → Spawn Preset`** from the menu bar — to live-reload config and launch that preset's tabs.
 
-**Git & macOS**
-- **Live Git status (read-only)** — `FSEvents` + `/usr/bin/git` show branch names and `+N -M` line deltas in the sidebar, with a `⌘⇧U` popover to open changed files in your editor.
-- **14 dark & light themes** — 7 dark and 7 light paired palettes with optional live macOS Light ↔ Dark appearance syncing (`follow_system_appearance`), plus any installed fixed-pitch font selectable in Settings (`⌘,`).
-- **Native macOS integration** — Finder *Services → Open in Conch*, `open -a Conch <folder>`, Dock and sidebar folder drops, background completion notifications, and active-process close/quit guards.
+**3. Optional Docked Input Bar & Zero-Config Shells**
+- Multi-line bottom-pinned input bar with a live Classic mode toggle (`docked_input_bar`) and automatic 150ms PTY/TUI handoff for long-running commands and TUIs (`vim`, `fzf`, `htop`, AI CLIs).
+- Out-of-the-box `zsh`, `bash`, and `fish` shell integration without touching your dotfiles (with graceful fallback for other shells).
+- Contextual autocomplete merging shell history, live `pwd` paths, and 10 bundled command specs (`git`, `pnpm`, `npm`, `bun`, `yarn`, `go`, `cargo`, `docker`, `gh`, `antigravity`), plus dynamic `package.json` scripts and Git branches.
+- `⌃R` reverse fuzzy command history search scoped to the docked input bar so raw PTY/TUI `⌃R` is never intercepted.
+
+**4. Live Read-Only Git Status (`⌘⇧U`)**
+- `FSEvents` + hardened read-only `/usr/bin/git` show branch names and `+N -M` line deltas right in the sidebar.
+- Press `⌘⇧U` (or click the `± N` pill) for a floating Unstaged Changes popover that opens modified files directly in your `external_editor`.
+
+**5. Native macOS Terminal Craft**
+- Split panes (`⌘D` / `⌘⇧D`) with zero-teardown zoom (`⌘⇧↩`), equalize (`⌘⌃=` / divider double-click), directional focus (`⌘⌥←↑↓→`), and drag-to-reorder tabs with double-click rename.
+- 14 paired dark/light themes (7 dark, 7 light) with live **Follow System** appearance syncing (`follow_system_appearance`), curated + installed fixed-pitch font picker, and live font zoom (`⌘+` / `⌘-` / `⌘0`).
+- `⌘K` clear screen & scrollback, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `⌘ + Click` URL & `file:line:col` opening, and `⌘⇧C` OSC 133 block copy.
+- `⌘N` scratch windows, `⌘⇧,` live config reload, Finder *Services → Open in Conch*, Dock and sidebar folder drops, background completion notifications, and active-process close/quit guards.
 
 ---
 
@@ -49,13 +61,13 @@ Settings (`⌘,`) write to `~/.config/conch/config.toml`, which Conch creates on
 
 ```toml
 font_family = "SF Mono"             # any installed fixed-pitch font
-font_size = 13
+font_size = 13                      # 9..32
 theme = "conch-abyss"
 follow_system_appearance = false    # true = auto-pair dark/light with macOS appearance
 default_shell = ""                  # empty = system default ($SHELL)
 external_editor = ""                # e.g. zed, code, cursor
 notifications_enabled = true
-notification_threshold_seconds = 5
+notification_threshold_seconds = 5  # 1..300
 docked_input_bar = true             # false = classic raw PTY input
 option_as_alt = "false"             # false | true | left | right
 
@@ -76,8 +88,6 @@ name = "Shell"
 kind = "shell"
 ```
 
-Run `conch spawn [preset]` in any tab — or pick **`Tabs → Spawn Preset`** from the menu bar — to reload `config.toml` and open that preset's tabs.
-
 ### Themes (14)
 
 | Dark (7) | Light (7) |
@@ -95,6 +105,22 @@ Run `conch spawn [preset]` in any tab — or pick **`Tabs → Spawn Preset`** fr
 ## Keyboard Shortcuts
 
 Press `⌘/` inside Conch at any time to open the built-in shortcut card.
+
+| Shortcut | Action |
+| :--- | :--- |
+| `⌘P` | Workspace Quick Switcher (open & recent) |
+| `⌘O` | Add workspace folder |
+| `⌘T` / `⌘W` | New tab / Close active split or tab (or scratch window) |
+| `⌘K` | Clear screen & scrollback |
+| `⌘⇧U` | Toggle Unstaged Changes popover |
+| `⌃R` | Reverse fuzzy command history search |
+| `⌘⇧C` | Copy last command & output (OSC 133) |
+| `⌘D` / `⌘⇧↩` | Split right / Zoom or unzoom focused split |
+| `⌘,` | Open Settings |
+| `⌘/` | Keyboard Shortcuts card |
+
+<details>
+<summary>Full keyboard shortcuts reference</summary>
 
 ### Workspaces
 
@@ -153,6 +179,8 @@ Press `⌘/` inside Conch at any time to open the built-in shortcut card.
 | `Tab` / `↑` `↓` / `Esc` | Accept, navigate, or dismiss autocomplete |
 | `Shift+Enter` / `Option+Enter` | Insert newline |
 | `⌘+Enter` | Submit multi-line input immediately |
+
+</details>
 
 ---
 

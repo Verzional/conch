@@ -2,17 +2,17 @@
 
 ## 1. Overview & Problem Statement
 
-**Conch** is a minimalistic, native macOS developer terminal built around a **Workspace Sidebar (Project Containers)** and a **Horizontal Tab Bar**.
+**Conch** is a native macOS developer terminal built around **persistent project workspaces** (Workspace Sidebar + Horizontal Tab Bar).
 
 Modern polyglot workflows (Next.js/TS, Go, Tauri, Rust) routinely require 2–3 concurrent terminal sessions per project—typically an **AI CLI Agent** (e.g., Antigravity CLI), a **Dev Server**, and a **Command Shell** (`git`, `pnpm`, `go`). Standard terminals treat project grouping as an afterthought, forcing developers into `tmux` keybindings, sprawling config files, or messy window juggling.
 
-Conch delivers **Ghostty-level rendering fluidity** tailored specifically to this multi-tab, project-container workflow—with zero visual clutter and no bloated configuration.
+Conch delivers **Ghostty-level rendering fluidity** tailored specifically to this multi-tab, persistent project workspace workflow—with zero visual clutter and no bloated configuration.
 
 ---
 
 ## 2. Target Platform & Principles
 
-- **Platform:** macOS 15+ (Apple Silicon / Intel, native SwiftUI + AppKit + Metal via `libghostty-spm`).
+- **Platform:** macOS 15+ (Apple Silicon (`arm64`), native SwiftUI + AppKit + Metal via `libghostty-spm`).
 - **Design Philosophy:**
   - **Calm Monochrome:** Deep charcoal canvas, hairline borders, zero gratuitous color. Color is reserved strictly for errors (muted rose) and git diff deltas (muted green/red).
   - **Zero Chrome Bloat:** No app title text, no sidebar footer, no redundant badges, no visible tab scrollbars.
