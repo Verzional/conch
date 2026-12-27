@@ -213,6 +213,9 @@ final class ConchTerminalView: TerminalView {
 
     var isDockedInputActive: Bool = false
     var surfaceMetricsProvider: (() -> TerminalGridMetrics?)?
+    var isMouseCapturedProvider: (() -> Bool)?
+    var contextMenuStateProvider: (() -> TerminalContextMenuState)?
+    var onContextMenuAction: ((TerminalContextMenuAction) -> Void)?
     var onWillHandleMouseUp: (() -> Void)?
     var onCommandClickResolve: ((_ surfacePoint: CGPoint, _ scale: CGFloat) -> Bool)?
     var onCommandHover: ((_ surfacePoint: CGPoint, _ scale: CGFloat) -> TerminalCommandHoverResult)?
@@ -585,6 +588,84 @@ final class ConchTerminalView: TerminalView {
         clearCommandHover()
         lastPassiveHoverRow = nil
         onPassiveHoverExit?()
+    }
+
+    // MARK: Native Right-Click Context Menu
+
+    override func rightMouseDown(with event: NSEvent) {
+        let isMouseCaptured = isMouseCapturedProvider?() ?? false
+        let isShiftHeld = event.modifierFlags.contains(.shift)
+        guard
+            TerminalContextMenuBuilder.shouldPresentContextMenu(
+                isMouseCaptured: isMouseCaptured,
+                isShiftHeld: isShiftHeld
+            )
+        else {
+            super.rightMouseDown(with: event)
+            return
+        }
+
+        guard let contextMenu = menu(for: event) else {
+            super.rightMouseDown(with: event)
+            return
+        }
+        NSMenu.popUpContextMenu(contextMenu, with: event, for: self)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let isMouseCaptured = isMouseCapturedProvider?() ?? false
+        let isShiftHeld = event.modifierFlags.contains(.shift)
+        guard
+            TerminalContextMenuBuilder.shouldPresentContextMenu(
+                isMouseCaptured: isMouseCaptured,
+                isShiftHeld: isShiftHeld
+            )
+        else {
+            return nil
+        }
+
+        onMouseDownFocus?()
+
+        let state =
+            contextMenuStateProvider?()
+            ?? TerminalContextMenuState(
+                hasSelection: selectionRegion != nil,
+                hasPasteboardText: Self.hasPasteboardText(),
+                isSplit: false
+            )
+        return buildContextMenu(for: state)
+    }
+
+    static func hasPasteboardText(from pasteboard: NSPasteboard = .general) -> Bool {
+        guard let text = pasteboard.string(forType: .string) else { return false }
+        return !text.isEmpty
+    }
+
+    private func buildContextMenu(for state: TerminalContextMenuState) -> NSMenu {
+        let menu = NSMenu(title: "Terminal")
+        menu.autoenablesItems = false
+        for item in TerminalContextMenuBuilder.items(for: state) {
+            switch item {
+            case .separator:
+                menu.addItem(.separator())
+            case .action(let title, let action, let isEnabled):
+                let menuItem = NSMenuItem(
+                    title: title,
+                    action: #selector(handleContextMenuItem(_:)),
+                    keyEquivalent: ""
+                )
+                menuItem.target = self
+                menuItem.isEnabled = isEnabled
+                menuItem.representedObject = action
+                menu.addItem(menuItem)
+            }
+        }
+        return menu
+    }
+
+    @objc private func handleContextMenuItem(_ sender: NSMenuItem) {
+        guard let action = sender.representedObject as? TerminalContextMenuAction else { return }
+        onContextMenuAction?(action)
     }
 
     private func evaluatePassiveHover(at localPoint: CGPoint) {

@@ -36,6 +36,8 @@ final class TerminalInteractionController {
     var onSurfaceNonZeroLayout: (() -> Void)?
     var onRawPTYInput: (() -> Void)?
     var onSearchEvent: ((TerminalSearchEvent) -> Void)?
+    var isSplitProvider: (() -> Bool)?
+    var onContextMenuAction: ((TerminalContextMenuAction) -> Void)?
 
     private var pendingTextCapture: ((String) -> Void)?
     private var pendingFilePathCapture: ((String) -> Void)?
@@ -110,6 +112,23 @@ final class TerminalInteractionController {
 
         view.surfaceMetricsProvider = { [weak state] in
             state?.surfaceSize
+        }
+
+        view.isMouseCapturedProvider = { [weak state] in
+            guard let state else { return false }
+            return state.isMouseCaptured || state.surface?.isMouseCaptured == true
+        }
+
+        view.contextMenuStateProvider = { [weak self, weak view] in
+            TerminalContextMenuState(
+                hasSelection: view?.selectionRegion != nil,
+                hasPasteboardText: ConchTerminalView.hasPasteboardText(),
+                isSplit: self?.isSplitProvider?() ?? false
+            )
+        }
+
+        view.onContextMenuAction = { [weak self] action in
+            self?.onContextMenuAction?(action)
         }
 
         view.onWillHandleMouseUp = { [weak self] in

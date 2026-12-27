@@ -100,6 +100,12 @@ extension TerminalLeafView {
         interactionController.onSearchEvent = { event in
             handleSearchEvent(event)
         }
+        interactionController.isSplitProvider = {
+            tab.isSplit
+        }
+        interactionController.onContextMenuAction = { action in
+            handleContextMenuAction(action)
+        }
         interactionController.attach(to: pane.terminalState)
 
         // Ensure platform-view hooks attach once makeNSView has installed ConchTerminalView.
@@ -177,6 +183,25 @@ extension TerminalLeafView {
 
     func performLatestBlockCopy(mode: BlockCopyMode) {
         _ = interactionController.copyLatestBlock(mode: mode)
+    }
+
+    func handleContextMenuAction(_ action: TerminalContextMenuAction) {
+        switch action {
+        case .copy:
+            (pane.terminalState.attachedPlatformView as? ConchTerminalView)?.copy(nil)
+        case .paste:
+            pasteFromContextMenu()
+        case .clearScreenAndScrollback:
+            onRequestClearScrollback()
+        case .find:
+            onOpenSearch()
+        case .splitRight:
+            onSplitPane(.horizontal)
+        case .splitDown:
+            onSplitPane(.vertical)
+        case .close:
+            onRequestCloseFocusedPane()
+        }
     }
 
     @discardableResult

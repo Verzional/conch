@@ -12,6 +12,7 @@ struct TerminalSplitContainerView: View {
     let appState: AppState
     let inputBridge: ActiveTerminalInputBridge
     let notificationCoordinator: NotificationCoordinator?
+    var onRequestCloseFocusedPane: (() -> Void)? = nil
 
     private var isOverlayActive: Bool {
         appState.isQuickSwitcherOpen
@@ -61,6 +62,10 @@ struct TerminalSplitContainerView: View {
                             appState.focusPane(id: pane.id, in: tab, workspace: workspace)
                         },
                         onCloseSearch: { appState.closeTerminalSearch() },
+                        onOpenSearch: { appState.openTerminalSearch() },
+                        onRequestClearScrollback: { appState.requestClearScrollback() },
+                        onSplitPane: { axis in appState.splitFocusedPane(axis: axis) },
+                        onRequestCloseFocusedPane: { onRequestCloseFocusedPane?() },
                         onSpawnPreset: { presetName in
                             _ = appState.spawnPreset(
                                 named: presetName,

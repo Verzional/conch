@@ -37,6 +37,15 @@ final class TerminalInputFocusProxy {
         textView.setSelectedRange(end)
         textView.scrollRangeToVisible(end)
     }
+
+    func focusAndPaste() {
+        guard let textView, textView.canAttemptFocus else { return }
+        textView.setWantsFocus(true)
+        if let window = textView.window, window.firstResponder !== textView {
+            _ = window.makeFirstResponder(textView)
+        }
+        textView.paste(nil)
+    }
 }
 
 // MARK: - Terminal Command Editor

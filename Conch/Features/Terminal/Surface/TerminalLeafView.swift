@@ -26,6 +26,10 @@ struct TerminalLeafView: View {
     let clearScrollbackRequest: AppState.ClearScrollbackRequest?
     let onFocusPane: () -> Void
     let onCloseSearch: () -> Void
+    let onOpenSearch: () -> Void
+    let onRequestClearScrollback: () -> Void
+    let onSplitPane: (SplitAxis) -> Void
+    let onRequestCloseFocusedPane: () -> Void
     let onSpawnPreset: (String?) -> Void
     let onWorkingDirectoryChange: (URL) -> Void
     let onNotify: (TerminalNotificationPayload, Bool) -> Void
@@ -85,6 +89,10 @@ struct TerminalLeafView: View {
         clearScrollbackRequest: AppState.ClearScrollbackRequest? = nil,
         onFocusPane: @escaping () -> Void = {},
         onCloseSearch: @escaping () -> Void = {},
+        onOpenSearch: @escaping () -> Void = {},
+        onRequestClearScrollback: @escaping () -> Void = {},
+        onSplitPane: @escaping (SplitAxis) -> Void = { _ in },
+        onRequestCloseFocusedPane: @escaping () -> Void = {},
         onSpawnPreset: @escaping (String?) -> Void = { _ in },
         onWorkingDirectoryChange: @escaping (URL) -> Void = { _ in },
         onNotify: @escaping (TerminalNotificationPayload, Bool) -> Void = { _, _ in }
@@ -109,6 +117,10 @@ struct TerminalLeafView: View {
         self.clearScrollbackRequest = clearScrollbackRequest
         self.onFocusPane = onFocusPane
         self.onCloseSearch = onCloseSearch
+        self.onOpenSearch = onOpenSearch
+        self.onRequestClearScrollback = onRequestClearScrollback
+        self.onSplitPane = onSplitPane
+        self.onRequestCloseFocusedPane = onRequestCloseFocusedPane
         self.onSpawnPreset = onSpawnPreset
         self.onWorkingDirectoryChange = onWorkingDirectoryChange
         self.onNotify = onNotify

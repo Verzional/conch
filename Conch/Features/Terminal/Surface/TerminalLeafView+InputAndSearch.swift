@@ -218,6 +218,28 @@ extension TerminalLeafView {
         inputBridge.focusProxy.focusAndHandleKeyEvent(event)
     }
 
+    func pasteFromContextMenu() {
+        if pane.wantsDockedInputBar {
+            if tab.focusedPaneID != pane.id {
+                onFocusPane()
+            }
+            guard pane.terminalState.isSurfaceVisible,
+                !inputBridge.isOverlayActive,
+                !historySearchState.isOpen
+            else {
+                return
+            }
+            inputBridge.isFocused = true
+            inputBridge.focusProxy.focusAndPaste()
+        } else {
+            if let terminalView = pane.terminalState.attachedPlatformView as? ConchTerminalView {
+                terminalView.paste(nil)
+            } else if let text = NSPasteboard.general.string(forType: .string), !text.isEmpty {
+                _ = pane.terminalState.paste(text: text)
+            }
+        }
+    }
+
     func restoreFocusFromLiveState() {
         guard tab.focusedPaneID == pane.id,
             pane.terminalState.isSurfaceVisible,

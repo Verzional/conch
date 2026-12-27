@@ -9,6 +9,7 @@ struct ContentView: View {
     var configWarnings: [ConfigDiagnostic] = []
     var showDiagnosticsCopiedToast: Bool = false
     var onRequestCloseTab: ((UUID, Workspace) -> Void)? = nil
+    var onRequestCloseFocusedPane: (() -> Void)? = nil
     var onRequestRemoveWorkspace: ((UUID) -> Void)? = nil
     var onOpenConfigAtLine: ((Int?) -> Void)? = nil
     var onDismissConfigWarnings: (() -> Void)? = nil
@@ -115,7 +116,8 @@ struct ContentView: View {
                 ZStack(alignment: .top) {
                     TerminalHostView(
                         appState: appState,
-                        notificationCoordinator: notificationCoordinator
+                        notificationCoordinator: notificationCoordinator,
+                        onRequestCloseFocusedPane: onRequestCloseFocusedPane
                     )
 
                     if !configWarnings.isEmpty {

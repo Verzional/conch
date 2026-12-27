@@ -7,6 +7,7 @@ import UniformTypeIdentifiers
 struct TerminalHostView: View {
     let appState: AppState
     var notificationCoordinator: NotificationCoordinator? = nil
+    var onRequestCloseFocusedPane: (() -> Void)? = nil
 
     @State private var inputBridge = ActiveTerminalInputBridge()
     @State private var isCanvasDropTargeted = false
@@ -33,7 +34,8 @@ struct TerminalHostView: View {
                             isActive: isActive,
                             appState: appState,
                             inputBridge: inputBridge,
-                            notificationCoordinator: notificationCoordinator
+                            notificationCoordinator: notificationCoordinator,
+                            onRequestCloseFocusedPane: onRequestCloseFocusedPane
                         )
                     }
                 }
@@ -119,6 +121,7 @@ private struct TerminalTabContainerView: View {
     let appState: AppState
     let inputBridge: ActiveTerminalInputBridge
     let notificationCoordinator: NotificationCoordinator?
+    let onRequestCloseFocusedPane: (() -> Void)?
 
     private var reservedInputBarHeight: CGFloat {
         let activeBarHeight =
@@ -138,7 +141,8 @@ private struct TerminalTabContainerView: View {
                 isTabActive: isActive,
                 appState: appState,
                 inputBridge: inputBridge,
-                notificationCoordinator: notificationCoordinator
+                notificationCoordinator: notificationCoordinator,
+                onRequestCloseFocusedPane: onRequestCloseFocusedPane
             )
 
             if reservedInputBarHeight > 0 {

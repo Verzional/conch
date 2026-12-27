@@ -242,6 +242,9 @@ private struct ConchWindowRootView: View {
             onRequestCloseTab: { [weak coordinator] tabID, workspace in
                 coordinator?.requestCloseTab(id: tabID, in: workspace, appState: appState)
             },
+            onRequestCloseFocusedPane: { [weak coordinator] in
+                coordinator?.requestCloseFocusedPane(in: appState)
+            },
             onRequestRemoveWorkspace: { [weak coordinator] workspaceID in
                 coordinator?.requestRemoveWorkspace(id: workspaceID, in: appState)
             },
