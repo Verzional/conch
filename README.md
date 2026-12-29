@@ -49,7 +49,7 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 
 **5. Native macOS Terminal Craft**
 - Split panes (`⌘D` / `⌘⇧D`) with zero-teardown zoom (`⌘⇧↩`), equalize (`⌘⌃=` / divider double-click), directional focus (`⌘⌥←↑↓→`), and drag-to-reorder tabs with double-click rename.
-- 14 paired dark/light themes (7 dark, 7 light) with live **Follow System** appearance syncing (`follow_system_appearance`), custom Ghostty/Kitty themes in `~/.config/conch/themes/` with automatic monochrome chrome derivation, curated + installed fixed-pitch font picker, and live font zoom (`⌘+` / `⌘-` / `⌘0`).
+- 14 paired dark/light themes (7 dark, 7 light) with live **Follow System** appearance syncing (`follow_system_appearance`), custom Ghostty/Kitty themes in `~/.config/conch/themes/` with automatic monochrome chrome derivation, curated + installed fixed-pitch font picker, live font zoom (`⌘+` / `⌘-` / `⌘0`), and power-user visual knobs for cursor style/blink, font ligatures & OpenType `font_features`, line height, and optional subtle window opacity/blur.
 - `⌘K` clear screen & scrollback, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `⌘ + Click` URL & `file:line:col` opening, `⌘⇧C` OSC 133 block copy, and a minimal native right-click terminal context menu (with `Shift + Right-Click` bypass for mouse-capturing TUIs).
 - `⌘N` scratch windows, `⌘⇧,` live config reload, **`Conch → Secure Keyboard Entry`**, Finder *Services → Open in Conch*, Dock and sidebar folder drops, background completion notifications, and active-process close/quit guards.
 
@@ -62,8 +62,15 @@ Settings (`⌘,`) write to `~/.config/conch/config.toml`, which Conch creates on
 ```toml
 font_family = "SF Mono"             # any installed fixed-pitch font
 font_size = 13                      # 9..32
+font_ligatures = true               # false disables calt, liga, dlig
+font_features = ""                  # comma-separated OpenType tags, e.g. "ss01, -calt"
+line_height = 1.0                   # 0.8..2.0 cell height multiplier
 theme = "conch-abyss"
 follow_system_appearance = false    # true = auto-pair dark/light with macOS appearance
+cursor_style = "block"              # block | bar | underline
+cursor_blink = true
+background_opacity = 1.0            # 0.5..1.0 (1.0 = fully opaque)
+background_blur = false             # behind-window blur when background_opacity < 1.0
 default_shell = ""                  # empty = system default ($SHELL)
 external_editor = ""                # e.g. zed, code, cursor
 notifications_enabled = true

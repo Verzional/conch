@@ -54,7 +54,8 @@ For user-provided custom themes in `~/.config/conch/themes/`, `ConchPalette.deri
 
 ## Layout, Chrome & Motion (`ConchTheme`)
 
-- **Window Chrome:** `.windowStyle(.hiddenTitleBar)` with zero `"Conch"` title text in terminal windows; Settings (`⌘,`) blends `palette.canvas` behind a transparent `.fullSizeContentView` titlebar with visible `"Conch Settings"` title.
+- **Window Chrome:** `.windowStyle(.hiddenTitleBar)` with zero `"Conch"` title text in terminal windows; Settings (`⌘,`) uses a fixed `560×404pt` two-column Calm Monochrome layout with a footerless `144pt` left navigation rail (`Appearance`, `Text & Cursor`, `General`) on `palette.sidebar` extending behind a transparent `.fullSizeContentView` titlebar (`titleVisibility = .hidden`), inset `SettingsGroupCard` containers with `1pt` `palette.hairline` internal row dividers, uniform `180pt` right-aligned controls (one control per row), and a pinned right-pane footer (`Reset Defaults` / `Open Config`).
+- **Optional Subtle Window Opacity & Blur:** Default `background_opacity = 1.0` (`background_blur = false`) keeps `NSWindow` and `ConchTerminalView` strictly opaque with zero vibrancy/blur overhead. When `background_opacity < 1.0`, base chrome fills (`canvas`, `sidebar`) and the Ghostty surface apply the configured opacity (optionally backed by behind-window `NSVisualEffectView` blur when `background_blur = true`), while all floating overlays (`WorkspaceQuickSwitcher`, `ShortcutCardOverlay`, `UnstagedChangesPopover`, `AutocompletePopover`, `HistorySearchPopover`, `TerminalSearchBar`, `ConfigWarningBanner`) remain 100% opaque for legibility.
 - **Dimensions:**
   - `headerHeight`: `32pt`
   - `sidebarWidth`: `224pt`

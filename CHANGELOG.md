@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 ### Added
 
 - **Custom User Themes (`~/.config/conch/themes/`):** Load Ghostty- and Kitty-compatible user theme files (extensionless or `.theme` / `.conf` / `.toml`, including dotfiles symlinks) alongside the 14 built-in presets, with automatic Calm Monochrome `ConchPalette` chrome derivation, Settings picker support, Diagnostics reporting, and live multi-window + Ghostty reload via `⌘⇧,`.
+- **Power-User Visual Config Knobs:** Added `cursor_style` (`block` / `bar` / `underline`), `cursor_blink`, `font_ligatures`, OpenType `font_features`, `line_height` (`0.8`–`2.0`), and optional subtle `background_opacity` (`0.5`–`1.0`) / behind-window `background_blur` across `config.toml`, live Ghostty surfaces + window chrome, `⌘,` Settings, and Diagnostics while keeping the default `1.0` opaque path bit-for-bit unchanged.
 
 ## [1.0.0] - 2026-12-23
 
