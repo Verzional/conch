@@ -268,7 +268,11 @@ struct TerminalInputBar: View {
             }
             .padding(.horizontal, TerminalConfigAdapter.windowPaddingX)
             .frame(height: barHeight, alignment: .top)
-            .background(palette.sidebar)
+            .background(
+                palette.sidebar.opacity(
+                    ConchConfig.clampedBackgroundOpacity(config.backgroundOpacity)
+                )
+            )
         }
         .opacity(bridge.isVisible ? 1 : 0)
         .animation(nil, value: bridge.isVisible)

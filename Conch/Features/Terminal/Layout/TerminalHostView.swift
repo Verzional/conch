@@ -107,6 +107,13 @@ struct TerminalHostView: View {
                 for: appState.config,
                 theme: appState.effectiveTheme
             )
+            .opacity(
+                appState.config.isOpaqueBackground
+                    ? 1
+                    : (appState.workspaces.isEmpty
+                        ? ConchConfig.clampedBackgroundOpacity(appState.config.backgroundOpacity)
+                        : 0)
+            )
         )
     }
 }

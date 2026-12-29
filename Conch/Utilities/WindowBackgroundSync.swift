@@ -5,14 +5,32 @@ import SwiftUI
 struct WindowBackgroundSync: NSViewRepresentable {
     let backgroundColor: NSColor
     var appearanceName: NSAppearance.Name = .darkAqua
+    var backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity
+    var backgroundBlur: Bool = false
 
     func makeNSView(context: Context) -> SyncView {
-        SyncView(backgroundColor: backgroundColor, appearanceName: appearanceName)
+        SyncView(
+            backgroundColor: backgroundColor,
+            appearanceName: appearanceName,
+            backgroundOpacity: backgroundOpacity,
+            backgroundBlur: backgroundBlur
+        )
     }
 
     func updateNSView(_ nsView: SyncView, context: Context) {
-        nsView.backgroundColor = backgroundColor
-        nsView.appearanceName = appearanceName
+        nsView.update(
+            backgroundColor: backgroundColor,
+            appearanceName: appearanceName,
+            backgroundOpacity: backgroundOpacity,
+            backgroundBlur: backgroundBlur
+        )
+    }
+
+    @MainActor
+    final class NonInteractiveVisualEffectView: NSVisualEffectView {
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
+        }
     }
 
     @MainActor
@@ -25,15 +43,54 @@ struct WindowBackgroundSync: NSViewRepresentable {
             didSet { apply() }
         }
 
-        init(backgroundColor: NSColor, appearanceName: NSAppearance.Name) {
+        var backgroundOpacity: Double {
+            didSet { apply() }
+        }
+
+        var backgroundBlur: Bool {
+            didSet { apply() }
+        }
+
+        private var blurEffectView: NonInteractiveVisualEffectView?
+        var isBlurEffectActive: Bool { blurEffectView != nil }
+
+        init(
+            backgroundColor: NSColor,
+            appearanceName: NSAppearance.Name,
+            backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity,
+            backgroundBlur: Bool = false
+        ) {
             self.backgroundColor = backgroundColor
             self.appearanceName = appearanceName
+            self.backgroundOpacity = backgroundOpacity
+            self.backgroundBlur = backgroundBlur
             super.init(frame: .zero)
         }
 
         @available(*, unavailable)
         required init?(coder: NSCoder) {
             fatalError()
+        }
+
+        func update(
+            backgroundColor: NSColor,
+            appearanceName: NSAppearance.Name,
+            backgroundOpacity: Double,
+            backgroundBlur: Bool
+        ) {
+            self.backgroundColor = backgroundColor
+            self.appearanceName = appearanceName
+            self.backgroundOpacity = backgroundOpacity
+            self.backgroundBlur = backgroundBlur
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            nil
+        }
+
+        override func layout() {
+            super.layout()
+            blurEffectView?.frame = bounds
         }
 
         override func viewDidMoveToWindow() {
@@ -43,11 +100,46 @@ struct WindowBackgroundSync: NSViewRepresentable {
 
         private func apply() {
             guard let window else { return }
-            if window.backgroundColor != backgroundColor {
-                window.backgroundColor = backgroundColor
+            let clampedOpacity = ConchConfig.clampedBackgroundOpacity(backgroundOpacity)
+            let isOpaque = clampedOpacity >= 0.999
+            let targetBackgroundColor =
+                isOpaque ? backgroundColor : backgroundColor.withAlphaComponent(clampedOpacity)
+            let targetAppearance = NSAppearance(named: appearanceName)
+
+            if window.isOpaque != isOpaque {
+                window.isOpaque = isOpaque
+            }
+            if window.backgroundColor != targetBackgroundColor {
+                window.backgroundColor = targetBackgroundColor
             }
             if window.appearance?.name != appearanceName {
-                window.appearance = NSAppearance(named: appearanceName)
+                window.appearance = targetAppearance
+            }
+
+            let shouldEnableBlur = !isOpaque && backgroundBlur
+            if shouldEnableBlur {
+                let effectView: NonInteractiveVisualEffectView
+                if let existing = blurEffectView {
+                    effectView = existing
+                } else {
+                    let created = NonInteractiveVisualEffectView(frame: bounds)
+                    created.autoresizingMask = [.width, .height]
+                    created.blendingMode = .behindWindow
+                    created.material = .hudWindow
+                    created.state = .active
+                    addSubview(created)
+                    blurEffectView = created
+                    effectView = created
+                }
+                if effectView.frame != bounds {
+                    effectView.frame = bounds
+                }
+                if effectView.appearance?.name != appearanceName {
+                    effectView.appearance = targetAppearance
+                }
+            } else if let existing = blurEffectView {
+                existing.removeFromSuperview()
+                blurEffectView = nil
             }
         }
     }

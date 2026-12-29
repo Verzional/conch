@@ -178,6 +178,7 @@ nonisolated enum TerminalLinkUnderlineLayout {
 @MainActor
 final class ConchTerminalView: TerminalView {
     private var themeBackgroundColor: CGColor
+    private var backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity
     private var commandClickDownPoint: CGPoint?
     private weak var commandClickPriorResponder: NSResponder?
     private var plainMouseDownPoint: CGPoint?
@@ -234,10 +235,12 @@ final class ConchTerminalView: TerminalView {
     init(
         frame: NSRect,
         backgroundColor: CGColor,
+        backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity,
         linkUnderlineColor: CGColor = ConchPalette.conchAbyss.nsLinkUnderlineColor.cgColor,
         isDockedInputActive: Bool = false
     ) {
         self.themeBackgroundColor = backgroundColor
+        self.backgroundOpacity = ConchConfig.clampedBackgroundOpacity(backgroundOpacity)
         self.isDockedInputActive = isDockedInputActive
         super.init(frame: frame)
         linkUnderlineLayer.backgroundColor = linkUnderlineColor
@@ -265,8 +268,11 @@ final class ConchTerminalView: TerminalView {
 
     // MARK: Lifecycle & Layout
 
-    func setThemeBackgroundColor(_ color: CGColor) {
+    func setThemeBackgroundColor(_ color: CGColor, opacity: Double? = nil) {
         themeBackgroundColor = color
+        if let opacity {
+            backgroundOpacity = ConchConfig.clampedBackgroundOpacity(opacity)
+        }
         applyLayerBackgroundColor()
     }
 
@@ -775,15 +781,22 @@ final class ConchTerminalView: TerminalView {
     }
 
     private func applyLayerBackgroundColor() {
+        let clampedOpacity = ConchConfig.clampedBackgroundOpacity(backgroundOpacity)
+        let isOpaque = clampedOpacity >= 0.999
+        let resolvedBackgroundColor: CGColor =
+            isOpaque
+            ? themeBackgroundColor
+            : (themeBackgroundColor.copy(alpha: clampedOpacity) ?? NSColor.clear.cgColor)
+
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         if let rootLayer = layer {
-            rootLayer.isOpaque = true
-            rootLayer.backgroundColor = themeBackgroundColor
+            rootLayer.isOpaque = isOpaque
+            rootLayer.backgroundColor = resolvedBackgroundColor
             if let sublayers = rootLayer.sublayers {
                 for sublayer in sublayers where sublayer is CAMetalLayer {
-                    sublayer.isOpaque = true
-                    sublayer.backgroundColor = themeBackgroundColor
+                    sublayer.isOpaque = isOpaque
+                    sublayer.backgroundColor = resolvedBackgroundColor
                 }
             }
         }

@@ -120,7 +120,11 @@ struct WorkspaceSidebar: View {
         }
         .frame(width: ConchTheme.sidebarWidth)
         .frame(maxHeight: .infinity)
-        .background(palette.sidebar)
+        .background(
+            palette.sidebar.opacity(
+                ConchConfig.clampedBackgroundOpacity(appState.config.backgroundOpacity)
+            )
+        )
         .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
             FolderDropHandler.handleDrop(providers: providers) { folders in
                 for folder in folders {

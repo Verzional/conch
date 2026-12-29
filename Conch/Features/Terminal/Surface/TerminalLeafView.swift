@@ -236,6 +236,7 @@ struct TerminalLeafView: View {
 
             if isVisibleInTab && !bootState.isReady {
                 TerminalConfigAdapter.backgroundColor(for: config, theme: effectiveTheme)
+                    .opacity(ConchConfig.clampedBackgroundOpacity(config.backgroundOpacity))
                     .allowsHitTesting(false)
                     .transaction { $0.animation = nil }
             }

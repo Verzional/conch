@@ -73,7 +73,11 @@ struct TabBarView: View {
             .padding(.trailing, 10)
         }
         .frame(height: ConchTheme.headerHeight)
-        .background(palette.canvas)
+        .background(
+            palette.canvas.opacity(
+                ConchConfig.clampedBackgroundOpacity(appState.config.backgroundOpacity)
+            )
+        )
     }
 }
 

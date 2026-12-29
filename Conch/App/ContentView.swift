@@ -60,7 +60,7 @@ struct ContentView: View {
                     .zIndex(35)
             }
         }
-        .background(palette.canvas)
+        .background(palette.canvas.opacity(appState.config.isOpaqueBackground ? 1 : 0))
         .background(
             WindowFullScreenReader(isFullScreen: $isFullScreen)
         )
@@ -70,8 +70,11 @@ struct ContentView: View {
                     for: appState.config,
                     theme: appState.effectiveTheme
                 ),
-                appearanceName: palette.nsAppearanceName
+                appearanceName: palette.nsAppearanceName,
+                backgroundOpacity: appState.config.backgroundOpacity,
+                backgroundBlur: appState.config.backgroundBlur
             )
+            .ignoresSafeArea(.container, edges: .top)
         )
         .onChange(of: appState.addWorkspacePickerRequestID) { _, requestID in
             guard requestID != nil else { return }
