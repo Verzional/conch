@@ -7,12 +7,14 @@ import SwiftUI
 /// and clears macOS's initial auto-focus ring when the window opens.
 @MainActor
 struct SettingsWindowConfigurator: NSViewRepresentable {
+    let contentSize: NSSize
     let backgroundColor: NSColor
     let appearanceName: NSAppearance.Name
     let openGeneration: Int
 
     func makeNSView(context: Context) -> ConfiguratorView {
         ConfiguratorView(
+            contentSize: contentSize,
             backgroundColor: backgroundColor,
             appearanceName: appearanceName,
             openGeneration: openGeneration
@@ -20,6 +22,7 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: ConfiguratorView, context: Context) {
+        nsView.contentSize = contentSize
         nsView.backgroundColor = backgroundColor
         nsView.appearanceName = appearanceName
         nsView.openGeneration = openGeneration
@@ -35,6 +38,13 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
         private weak var observedWindow: NSWindow?
         private nonisolated(unsafe) var willCloseToken: NSObjectProtocol?
 
+        var contentSize: NSSize {
+            didSet {
+                guard oldValue != contentSize else { return }
+                applyWindowSize()
+            }
+        }
+
         var backgroundColor: NSColor {
             didSet { applyWindowChrome() }
         }
@@ -44,14 +54,19 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
         }
 
         var openGeneration: Int {
-            didSet { clearInitialFocusIfNeeded() }
+            didSet {
+                applyWindowSize()
+                clearInitialFocusIfNeeded()
+            }
         }
 
         init(
+            contentSize: NSSize,
             backgroundColor: NSColor,
             appearanceName: NSAppearance.Name,
             openGeneration: Int
         ) {
+            self.contentSize = contentSize
             self.backgroundColor = backgroundColor
             self.appearanceName = appearanceName
             self.openGeneration = openGeneration
@@ -120,8 +135,11 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
             if !window.styleMask.contains(.fullSizeContentView) {
                 window.styleMask.insert(.fullSizeContentView)
             }
-            if window.titleVisibility != .visible {
-                window.titleVisibility = .visible
+            if window.styleMask.contains(.resizable) {
+                window.styleMask.remove(.resizable)
+            }
+            if window.titleVisibility != .hidden {
+                window.titleVisibility = .hidden
             }
             if !window.titlebarAppearsTransparent {
                 window.titlebarAppearsTransparent = true
@@ -137,6 +155,32 @@ struct SettingsWindowConfigurator: NSViewRepresentable {
             }
             if window.appearance?.name != appearanceName {
                 window.appearance = NSAppearance(named: appearanceName)
+            }
+            applyWindowSize()
+        }
+
+        private func applyWindowSize() {
+            guard let window else { return }
+            let targetFrameSize = window.frameRect(
+                forContentRect: NSRect(origin: .zero, size: contentSize)
+            ).size
+            if window.minSize != targetFrameSize {
+                window.minSize = targetFrameSize
+            }
+            if window.maxSize != targetFrameSize {
+                window.maxSize = targetFrameSize
+            }
+            let currentFrame = window.frame
+            if abs(currentFrame.width - targetFrameSize.width) > 0.5
+                || abs(currentFrame.height - targetFrameSize.height) > 0.5
+            {
+                let updatedFrame = NSRect(
+                    x: currentFrame.minX,
+                    y: currentFrame.maxY - targetFrameSize.height,
+                    width: targetFrameSize.width,
+                    height: targetFrameSize.height
+                )
+                window.setFrame(updatedFrame, display: true)
             }
         }
     }
@@ -373,7 +417,7 @@ struct MonochromeTextField: View {
         .frame(width: width, height: height)
         .background(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .fill(palette.colorScheme == .light ? palette.elevated : palette.sidebar)
+                .fill(palette.colorScheme == .light ? palette.elevated : palette.canvas)
         )
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
@@ -406,7 +450,7 @@ struct MonochromeToggle: View {
         if isLight {
             return isOn ? palette.textPrimary.opacity(0.84) : palette.activeRow
         }
-        return isOn ? palette.activeRow : palette.sidebar
+        return isOn ? palette.activeRow : palette.canvas
     }
 
     private var trackBorder: Color {
@@ -486,6 +530,178 @@ struct MonochromeActionButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { isHovered = $0 }
+    }
+}
+
+// MARK: - Grouped Card & Row Primitives
+
+/// Inset macOS-style grouped container for Calm Monochrome Settings sections.
+@MainActor
+struct SettingsGroupCard<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    @Environment(\.conchPalette) private var palette
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            content()
+        }
+        .background(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(palette.sidebar)
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 1)
+        )
+    }
+}
+
+/// Anchored 36pt horizontal row inside a `SettingsGroupCard`.
+@MainActor
+struct SettingsRow<Control: View>: View {
+    let label: String
+    @ViewBuilder let control: () -> Control
+
+    @Environment(\.conchPalette) private var palette
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(palette.textPrimary)
+                .lineLimit(1)
+
+            Spacer(minLength: 12)
+
+            control()
+        }
+        .padding(.horizontal, 12)
+        .frame(maxWidth: .infinity)
+        .frame(height: 36)
+    }
+}
+
+/// Inset 1pt horizontal divider between rows inside a `SettingsGroupCard`.
+@MainActor
+struct SettingsRowDivider: View {
+    @Environment(\.conchPalette) private var palette
+
+    var body: some View {
+        palette.hairline
+            .frame(height: 1)
+            .padding(.horizontal, 12)
+    }
+}
+
+// MARK: - Segmented & Icon Controls
+
+/// Compact monochrome segmented control matching Conch's Calm Monochrome pill language.
+@MainActor
+struct MonochromeSegmentedControl<Option: Hashable & Identifiable>: View {
+    let options: [Option]
+    @Binding var selection: Option
+    let title: (Option) -> String
+    var width: CGFloat = 200
+    var height: CGFloat = 26
+
+    @State private var hoveredOptionID: Option.ID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conchPalette) private var palette
+
+    var body: some View {
+        let innerHeight = max(height - 4, 0)
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let isSelected = selection == option
+                let isHovered = hoveredOptionID == option.id && !isSelected
+                Button {
+                    guard selection != option else { return }
+                    selection = option
+                } label: {
+                    Text(title(option))
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
+                        .lineLimit(1)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: innerHeight)
+                        .background(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .fill(
+                                    isSelected
+                                        ? palette.activeRow
+                                        : (isHovered ? palette.hoverRow : .clear)
+                                )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 5, style: .continuous)
+                                .strokeBorder(
+                                    isSelected ? palette.hairlineElevated : .clear,
+                                    lineWidth: 1
+                                )
+                        )
+                        .contentShape(Rectangle())
+                        .animation(reduceMotion ? nil : ConchTheme.tabAnimation, value: isSelected)
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+                .onHover { hovering in
+                    if hovering {
+                        hoveredOptionID = option.id
+                    } else if hoveredOptionID == option.id {
+                        hoveredOptionID = nil
+                    }
+                }
+            }
+        }
+        .padding(2)
+        .frame(width: width, height: height)
+        .background(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .fill(palette.canvas)
+        )
+        .overlay(
+            RoundedRectangle(cornerRadius: 6, style: .continuous)
+                .strokeBorder(palette.hairline, lineWidth: 1)
+        )
+    }
+}
+
+/// Square inline icon button matching `MonochromePopUpMenu` chrome.
+@MainActor
+struct MonochromeIconButton: View {
+    let symbol: String
+    let help: String
+    var size: CGFloat = 26
+    let action: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.conchPalette) private var palette
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .medium))
+                .foregroundStyle(isHovered ? palette.textPrimary : palette.textSecondary)
+                .frame(width: size, height: size)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(isHovered ? palette.activeRow : palette.elevated)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(
+                            isHovered ? palette.hairlineElevated : palette.hairline,
+                            lineWidth: 1
+                        )
+                )
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
         .onHover { isHovered = $0 }
     }
 }

@@ -225,6 +225,8 @@ struct ConchApp: App {
                 }
             )
         }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
         .commandsRemoved()
     }
 }

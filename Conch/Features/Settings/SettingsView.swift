@@ -1,5 +1,31 @@
 import SwiftUI
 
+// MARK: - Settings Pane
+
+nonisolated enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
+    case appearance
+    case textAndCursor
+    case general
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .appearance: "Appearance"
+        case .textAndCursor: "Text & Cursor"
+        case .general: "General"
+        }
+    }
+
+    var symbolName: String {
+        switch self {
+        case .appearance: "paintpalette"
+        case .textAndCursor: "textformat.size"
+        case .general: "slider.horizontal.3"
+        }
+    }
+}
+
 // MARK: - Settings View
 
 @MainActor
@@ -7,16 +33,27 @@ struct SettingsView: View {
     let coordinator: AppWindowCoordinator
     var onEnableNotifications: () -> Void = {}
 
+    @State private var selectedPane: SettingsPane = .appearance
+    @State private var hoveredPane: SettingsPane?
     @State private var shellDraft = ""
     @State private var editorDraft = ""
     @State private var installedFontFamilies: [String] = []
     @State private var openGeneration = 0
 
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private static let windowWidth: CGFloat = 620
+    private static let windowHeight: CGFloat = 404
+    private static let railWidth: CGFloat = 156
+    private static let detailHorizontalPadding: CGFloat = 24
     private static let controlWidth: CGFloat = 200
-    private static let rowHeight: CGFloat = 26
+    private static let controlHeight: CGFloat = 26
+    private static let themeMenuWidth: CGFloat = 170
+    private static let themeButtonSize: CGFloat = 26
 
     private var config: ConchConfig { coordinator.config }
     private var palette: ConchPalette { ConchTheme.palette(for: coordinator.resolvedTheme) }
+
     private var isCustomThemeActive: Bool {
         if case .custom = coordinator.resolvedTheme {
             return true
@@ -34,172 +71,25 @@ struct SettingsView: View {
     // MARK: Body
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            section("APPEARANCE") {
-                row("Follow System") {
-                    HStack(spacing: 8) {
-                        if isCustomThemeActive {
-                            Text("Built-in only")
-                                .font(.system(size: 11))
-                                .foregroundStyle(palette.textMuted)
-                        }
-                        MonochromeToggle(
-                            label: "Follow System",
-                            isOn: followSystemAppearanceBinding
-                        )
-                        .disabled(isCustomThemeActive)
-                        .opacity(isCustomThemeActive ? 0.45 : 1)
-                    }
-                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
-                }
+        HStack(spacing: 0) {
+            navigationRail
 
-                row("Theme") {
-                    themeControl
-                }
+            palette.hairline.frame(width: 1)
 
-                row("Font") {
-                    let options = fontOptions
-                    let selectedIndex =
-                        options.firstIndex(where: {
-                            $0.caseInsensitiveCompare(config.normalizedFontFamily) == .orderedSame
-                        }) ?? 0
-                    MonochromePopUpMenu(
-                        options: options,
-                        selectedIndex: selectedIndex,
-                        width: Self.controlWidth,
-                        height: Self.rowHeight
-                    ) { index in
-                        guard options.indices.contains(index) else { return }
-                        var updated = coordinator.config
-                        updated.fontFamily = options[index]
-                        coordinator.updateConfig(updated)
-                    }
-                }
-
-                row("Font Size") {
-                    HStack(spacing: 10) {
-                        Text("\(Int(config.fontSize)) pt")
-                            .font(.system(size: 12, design: .monospaced))
-                            .monospacedDigit()
-                            .foregroundStyle(palette.textPrimary)
-
-                        MonochromeStepper(
-                            canDecrement: config.fontSize > ConchConfig.fontSizeRange.lowerBound,
-                            canIncrement: config.fontSize < ConchConfig.fontSizeRange.upperBound,
-                            decrementLabel: "Decrease Font Size",
-                            incrementLabel: "Increase Font Size",
-                            onDecrement: {
-                                adjustFontSize(by: -1)
-                            },
-                            onIncrement: {
-                                adjustFontSize(by: 1)
-                            }
-                        )
-                    }
-                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
-                }
-            }
-
-            palette.hairline.frame(height: 1)
-
-            section("ENVIRONMENT") {
-                row("Docked Input Bar") {
-                    MonochromeToggle(
-                        label: "Docked Input Bar",
-                        isOn: dockedInputBarBinding
-                    )
-                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
-                }
-
-                row("Default Shell") {
-                    MonochromeTextField(
-                        placeholder: "System default ($SHELL)",
-                        text: $shellDraft,
-                        width: Self.controlWidth,
-                        height: Self.rowHeight,
-                        onCommit: commitDrafts
-                    )
-                }
-
-                row("External Editor") {
-                    MonochromeTextField(
-                        placeholder: "System default",
-                        text: $editorDraft,
-                        width: Self.controlWidth,
-                        height: Self.rowHeight,
-                        onCommit: commitDrafts
-                    )
-                }
-
-                row("Option as Alt") {
-                    let modes = OptionAsAltMode.allCases
-                    MonochromePopUpMenu(
-                        options: modes.map(\.displayName),
-                        selectedIndex: modes.firstIndex(of: config.optionAsAlt) ?? 0,
-                        width: Self.controlWidth,
-                        height: Self.rowHeight
-                    ) { index in
-                        guard modes.indices.contains(index) else { return }
-                        var updated = coordinator.config
-                        updated.optionAsAlt = modes[index]
-                        coordinator.updateConfig(updated)
-                    }
-                }
-            }
-
-            palette.hairline.frame(height: 1)
-
-            section("NOTIFICATIONS") {
-                row("Background Alerts") {
-                    MonochromeToggle(
-                        label: "Background Alerts",
-                        isOn: notificationsEnabledBinding
-                    )
-                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
-                }
-
-                row("Command Threshold") {
-                    HStack(spacing: 10) {
-                        Text("\(config.notificationThresholdSeconds) s")
-                            .font(.system(size: 12, design: .monospaced))
-                            .monospacedDigit()
-                            .foregroundStyle(palette.textPrimary)
-
-                        MonochromeStepper(
-                            canDecrement: config.notificationThresholdSeconds
-                                > ConchConfig.notificationThresholdRange.lowerBound,
-                            canIncrement: config.notificationThresholdSeconds
-                                < ConchConfig.notificationThresholdRange.upperBound,
-                            decrementLabel: "Decrease Command Threshold",
-                            incrementLabel: "Increase Command Threshold",
-                            onDecrement: {
-                                adjustNotificationThreshold(by: -1)
-                            },
-                            onIncrement: {
-                                adjustNotificationThreshold(by: 1)
-                            }
-                        )
-                    }
-                    .frame(width: Self.controlWidth, height: Self.rowHeight, alignment: .trailing)
-                    .disabled(!config.notificationsEnabled)
-                    .opacity(config.notificationsEnabled ? 1 : 0.45)
-                }
-            }
-
-            palette.hairline.frame(height: 1)
-
-            if let firstWarning = coordinator.configWarnings.first {
-                configWarningHint(firstWarning: firstWarning, totalCount: coordinator.configWarnings.count)
-            }
-
-            footer
+            detailPane
         }
-        .padding(20)
-        .frame(width: 460)
+        .frame(width: Self.windowWidth)
+        .frame(
+            minHeight: Self.windowHeight,
+            idealHeight: Self.windowHeight,
+            maxHeight: .infinity
+        )
+        .ignoresSafeArea(.all, edges: .top)
         .background(palette.canvas.ignoresSafeArea())
         .containerBackground(palette.canvas, for: .window)
         .background(
             SettingsWindowConfigurator(
+                contentSize: NSSize(width: Self.windowWidth, height: Self.windowHeight),
                 backgroundColor: palette.nsCanvas,
                 appearanceName: palette.nsAppearanceName,
                 openGeneration: openGeneration
@@ -214,6 +104,11 @@ struct SettingsView: View {
         .onChange(of: openGeneration) { _, _ in
             installedFontFamilies = FixedPitchFontCatalog.installedFixedPitchFamilies()
         }
+        .onChange(of: selectedPane) { oldPane, _ in
+            if oldPane == .general {
+                commitDrafts()
+            }
+        }
         .onChange(of: coordinator.config) { _, newConfig in
             if shellDraft != newConfig.defaultShell {
                 shellDraft = newConfig.defaultShell
@@ -225,17 +120,443 @@ struct SettingsView: View {
         .onDisappear(perform: commitDrafts)
     }
 
-    // MARK: Layout Sections
+    // MARK: Left Navigation Rail
+
+    private var navigationRail: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(SettingsPane.allCases) { pane in
+                railItem(pane)
+            }
+
+            Spacer(minLength: 0)
+        }
+        .padding(.top, 38)
+        .padding(.horizontal, 8)
+        .frame(width: Self.railWidth)
+        .frame(maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.sidebar)
+    }
+
+    private func railItem(_ pane: SettingsPane) -> some View {
+        let isSelected = selectedPane == pane
+        let isHovered = hoveredPane == pane && !isSelected
+
+        return Button {
+            guard selectedPane != pane else { return }
+            selectedPane = pane
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: pane.symbolName)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
+                    .frame(width: 14, alignment: .center)
+
+                Text(pane.title)
+                    .font(.system(size: 12, weight: isSelected ? .medium : .regular))
+                    .foregroundStyle(isSelected ? palette.textPrimary : palette.textSecondary)
+                    .lineLimit(1)
+
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: 28)
+            .background(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .fill(
+                        isSelected
+                            ? palette.activeRow
+                            : (isHovered ? palette.hoverRow : .clear)
+                    )
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(
+                        isSelected ? palette.hairlineElevated : .clear,
+                        lineWidth: 1
+                    )
+            )
+            .contentShape(Rectangle())
+            .animation(reduceMotion ? nil : ConchTheme.tabAnimation, value: isSelected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+        .onHover { hovering in
+            if hovering {
+                hoveredPane = pane
+            } else if hoveredPane == pane {
+                hoveredPane = nil
+            }
+        }
+    }
+
+    // MARK: Detail Pane & Footer
+
+    private var detailPane: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Group {
+                switch selectedPane {
+                case .appearance:
+                    appearancePane
+                case .textAndCursor:
+                    textAndCursorPane
+                case .general:
+                    generalPane
+                }
+            }
+            .padding(.horizontal, Self.detailHorizontalPadding)
+            .padding(.top, 32)
+            .padding(.bottom, 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+
+            palette.hairline.frame(height: 1)
+
+            VStack(alignment: .leading, spacing: 8) {
+                if let firstWarning = coordinator.configWarnings.first {
+                    configWarningHint(
+                        firstWarning: firstWarning,
+                        totalCount: coordinator.configWarnings.count
+                    )
+                }
+
+                footer
+            }
+            .padding(.horizontal, Self.detailHorizontalPadding)
+            .padding(.vertical, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(palette.canvas)
+    }
+
+    private var footer: some View {
+        HStack(spacing: 8) {
+            MonochromeActionButton(title: "Reset Defaults", action: resetDefaults)
+
+            Spacer()
+
+            MonochromeActionButton(title: "Open Config", action: openConfig)
+        }
+    }
+
+    // MARK: Panes
+
+    private var appearancePane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            section("THEME") {
+                SettingsGroupCard {
+                    SettingsRow(label: "Follow System") {
+                        MonochromeToggle(
+                            label: "Follow System",
+                            isOn: followSystemAppearanceBinding
+                        )
+                        .disabled(isCustomThemeActive)
+                        .opacity(isCustomThemeActive ? 0.45 : 1)
+                        .help(isCustomThemeActive ? "Built-in themes only" : "")
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(label: "Theme") {
+                        HStack(spacing: 4) {
+                            themeControl
+
+                            MonochromeIconButton(
+                                symbol: "folder",
+                                help: "Open Themes Folder",
+                                size: Self.themeButtonSize
+                            ) {
+                                coordinator.openThemesDirectory()
+                            }
+                        }
+                        .frame(width: Self.controlWidth, height: Self.controlHeight)
+                    }
+                }
+            }
+
+            section("WINDOW") {
+                SettingsGroupCard {
+                    let clampedOpacity = ConchConfig.clampedBackgroundOpacity(
+                        config.backgroundOpacity
+                    )
+                    let percent = Int((clampedOpacity * 100.0).rounded())
+
+                    SettingsRow(label: "Opacity") {
+                        HStack(spacing: 10) {
+                            Text("\(percent)%")
+                                .font(.system(size: 12, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.textPrimary)
+
+                            MonochromeStepper(
+                                canDecrement: clampedOpacity
+                                    > ConchConfig.backgroundOpacityRange.lowerBound + 0.001,
+                                canIncrement: clampedOpacity
+                                    < ConchConfig.backgroundOpacityRange.upperBound - 0.001,
+                                decrementLabel: "Decrease Background Opacity",
+                                incrementLabel: "Increase Background Opacity",
+                                onDecrement: {
+                                    adjustBackgroundOpacity(by: -0.05)
+                                },
+                                onIncrement: {
+                                    adjustBackgroundOpacity(by: 0.05)
+                                }
+                            )
+                        }
+                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
+                    }
+
+                    if config.backgroundOpacity < 0.999 {
+                        SettingsRowDivider()
+
+                        SettingsRow(label: "Background Blur") {
+                            MonochromeToggle(
+                                label: "Background Blur",
+                                isOn: backgroundBlurBinding
+                            )
+                            .frame(
+                                width: Self.controlWidth,
+                                height: Self.controlHeight,
+                                alignment: .trailing
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var textAndCursorPane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            section("FONT") {
+                SettingsGroupCard {
+                    SettingsRow(label: "Font") {
+                        let options = fontOptions
+                        let selectedIndex =
+                            options.firstIndex(where: {
+                                $0.caseInsensitiveCompare(config.normalizedFontFamily) == .orderedSame
+                            }) ?? 0
+                        MonochromePopUpMenu(
+                            options: options,
+                            selectedIndex: selectedIndex,
+                            width: Self.controlWidth,
+                            height: Self.controlHeight
+                        ) { index in
+                            guard options.indices.contains(index) else { return }
+                            var updated = coordinator.config
+                            updated.fontFamily = options[index]
+                            coordinator.updateConfig(updated)
+                        }
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(label: "Font Size") {
+                        HStack(spacing: 10) {
+                            Text("\(Int(config.fontSize)) pt")
+                                .font(.system(size: 12, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.textPrimary)
+
+                            MonochromeStepper(
+                                canDecrement: config.fontSize > ConchConfig.fontSizeRange.lowerBound,
+                                canIncrement: config.fontSize < ConchConfig.fontSizeRange.upperBound,
+                                decrementLabel: "Decrease Font Size",
+                                incrementLabel: "Increase Font Size",
+                                onDecrement: {
+                                    adjustFontSize(by: -1)
+                                },
+                                onIncrement: {
+                                    adjustFontSize(by: 1)
+                                }
+                            )
+                        }
+                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(label: "Line Height") {
+                        let clampedLineHeight = ConchConfig.clampedLineHeight(config.lineHeight)
+                        HStack(spacing: 10) {
+                            Text(String(format: "%.2f×", clampedLineHeight))
+                                .font(.system(size: 12, design: .monospaced))
+                                .monospacedDigit()
+                                .foregroundStyle(palette.textPrimary)
+
+                            MonochromeStepper(
+                                canDecrement: clampedLineHeight
+                                    > ConchConfig.lineHeightRange.lowerBound + 0.001,
+                                canIncrement: clampedLineHeight
+                                    < ConchConfig.lineHeightRange.upperBound - 0.001,
+                                decrementLabel: "Decrease Line Height",
+                                incrementLabel: "Increase Line Height",
+                                onDecrement: {
+                                    adjustLineHeight(by: -0.05)
+                                },
+                                onIncrement: {
+                                    adjustLineHeight(by: 0.05)
+                                }
+                            )
+                        }
+                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(label: "Font Ligatures") {
+                        MonochromeToggle(
+                            label: "Font Ligatures",
+                            isOn: fontLigaturesBinding
+                        )
+                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
+                    }
+                }
+            }
+
+            section("CURSOR") {
+                SettingsGroupCard {
+                    SettingsRow(label: "Style") {
+                        MonochromeSegmentedControl(
+                            options: CursorStyle.allCases,
+                            selection: cursorStyleBinding,
+                            title: \.displayName,
+                            width: Self.controlWidth,
+                            height: Self.controlHeight
+                        )
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(label: "Blink") {
+                        MonochromeToggle(
+                            label: "Cursor Blink",
+                            isOn: cursorBlinkBinding
+                        )
+                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var generalPane: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            section("ENVIRONMENT") {
+                SettingsGroupCard {
+                    SettingsRow(label: "Docked Input Bar") {
+                        MonochromeToggle(
+                            label: "Docked Input Bar",
+                            isOn: dockedInputBarBinding
+                        )
+                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(label: "Default Shell") {
+                        MonochromeTextField(
+                            placeholder: "System default ($SHELL)",
+                            text: $shellDraft,
+                            width: Self.controlWidth,
+                            height: Self.controlHeight,
+                            onCommit: commitDrafts
+                        )
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(label: "External Editor") {
+                        MonochromeTextField(
+                            placeholder: "System default",
+                            text: $editorDraft,
+                            width: Self.controlWidth,
+                            height: Self.controlHeight,
+                            onCommit: commitDrafts
+                        )
+                    }
+
+                    SettingsRowDivider()
+
+                    SettingsRow(label: "Option as Alt") {
+                        let modes = OptionAsAltMode.allCases
+                        MonochromePopUpMenu(
+                            options: modes.map(\.displayName),
+                            selectedIndex: modes.firstIndex(of: config.optionAsAlt) ?? 0,
+                            width: Self.controlWidth,
+                            height: Self.controlHeight
+                        ) { index in
+                            guard modes.indices.contains(index) else { return }
+                            var updated = coordinator.config
+                            updated.optionAsAlt = modes[index]
+                            coordinator.updateConfig(updated)
+                        }
+                    }
+                }
+            }
+
+            section("NOTIFICATIONS") {
+                SettingsGroupCard {
+                    SettingsRow(label: "Background Alerts") {
+                        MonochromeToggle(
+                            label: "Background Alerts",
+                            isOn: notificationsEnabledBinding
+                        )
+                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
+                    }
+
+                    if config.notificationsEnabled {
+                        SettingsRowDivider()
+
+                        SettingsRow(label: "Command Threshold") {
+                            HStack(spacing: 10) {
+                                Text("\(config.notificationThresholdSeconds) s")
+                                    .font(.system(size: 12, design: .monospaced))
+                                    .monospacedDigit()
+                                    .foregroundStyle(palette.textPrimary)
+
+                                MonochromeStepper(
+                                    canDecrement: config.notificationThresholdSeconds
+                                        > ConchConfig.notificationThresholdRange.lowerBound,
+                                    canIncrement: config.notificationThresholdSeconds
+                                        < ConchConfig.notificationThresholdRange.upperBound,
+                                    decrementLabel: "Decrease Command Threshold",
+                                    incrementLabel: "Increase Command Threshold",
+                                    onDecrement: {
+                                        adjustNotificationThreshold(by: -1)
+                                    },
+                                    onIncrement: {
+                                        adjustNotificationThreshold(by: 1)
+                                    }
+                                )
+                            }
+                            .frame(
+                                width: Self.controlWidth,
+                                height: Self.controlHeight,
+                                alignment: .trailing
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(minLength: 0)
+        }
+    }
+
+    // MARK: Theme Control & Helpers
 
     @ViewBuilder
     private var themeControl: some View {
         if config.followSystemAppearance && !isCustomThemeActive {
             let pairs = ConchThemePreset.darkPresets
             MonochromePopUpMenu(
-                options: pairs.map(\.pairDisplayName),
+                options: pairs.map(pairedThemeLabel(for:)),
                 selectedIndex: pairs.firstIndex(of: config.theme.darkVariant) ?? 0,
-                width: Self.controlWidth,
-                height: Self.rowHeight
+                width: Self.themeMenuWidth,
+                height: Self.controlHeight
             ) { index in
                 guard pairs.indices.contains(index) else { return }
                 var updated = coordinator.config
@@ -249,12 +570,24 @@ struct SettingsView: View {
                 options: menuModel.options,
                 selectedIndex: menuModel.selectedIndex,
                 separatorBeforeIndices: menuModel.separatorBeforeIndices,
-                width: Self.controlWidth,
-                height: Self.rowHeight
+                width: Self.themeMenuWidth,
+                height: Self.controlHeight
             ) { index in
                 selectFullThemeOption(at: index)
             }
         }
+    }
+
+    private func pairedThemeLabel(for preset: ConchThemePreset) -> String {
+        guard preset.darkVariant == .conchAbyss else {
+            return preset.pairDisplayName
+        }
+        if case .builtIn(let resolved) = coordinator.resolvedTheme,
+            resolved.darkVariant == .conchAbyss
+        {
+            return resolved.displayName
+        }
+        return ConchThemePreset.conchAbyss.displayName
     }
 
     private func buildFullThemeMenuModel() -> (
@@ -298,44 +631,18 @@ struct SettingsView: View {
         coordinator.updateConfig(updated)
     }
 
-    private var footer: some View {
-        HStack(spacing: 8) {
-            MonochromeActionButton(title: "Reset Defaults", action: resetDefaults)
-
-            Spacer()
-
-            MonochromeActionButton(title: "Themes Folder") {
-                coordinator.openThemesDirectory()
-            }
-            MonochromeActionButton(title: "Open Config", action: openConfig)
-        }
-    }
-
     private func section<Content: View>(
         _ title: String, @ViewBuilder content: () -> Content
     ) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
             Text(title)
                 .font(.system(size: 10.5, weight: .medium))
                 .tracking(0.8)
                 .foregroundStyle(palette.textMuted)
+                .padding(.leading, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
             content()
         }
-    }
-
-    private func row<Control: View>(
-        _ label: String, @ViewBuilder control: () -> Control
-    ) -> some View {
-        HStack(spacing: 12) {
-            Text(label)
-                .font(.system(size: 12.5))
-                .foregroundStyle(palette.textSecondary)
-            Spacer(minLength: 0)
-            control()
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: Self.rowHeight)
     }
 
     private func configWarningHint(firstWarning: ConfigDiagnostic, totalCount: Int) -> some View {
@@ -385,6 +692,50 @@ struct SettingsView: View {
         )
     }
 
+    private var fontLigaturesBinding: Binding<Bool> {
+        Binding(
+            get: { coordinator.config.fontLigatures },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.fontLigatures = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
+    }
+
+    private var cursorStyleBinding: Binding<CursorStyle> {
+        Binding(
+            get: { coordinator.config.cursorStyle },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.cursorStyle = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
+    }
+
+    private var cursorBlinkBinding: Binding<Bool> {
+        Binding(
+            get: { coordinator.config.cursorBlink },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.cursorBlink = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
+    }
+
+    private var backgroundBlurBinding: Binding<Bool> {
+        Binding(
+            get: { coordinator.config.backgroundBlur },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.backgroundBlur = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
+    }
+
     private var dockedInputBarBinding: Binding<Bool> {
         Binding(
             get: { coordinator.config.dockedInputBar },
@@ -414,6 +765,20 @@ struct SettingsView: View {
     private func adjustFontSize(by delta: Double) {
         var updated = coordinator.config
         updated.fontSize = ConchConfig.clampedFontSize(updated.fontSize + delta)
+        coordinator.updateConfig(updated)
+    }
+
+    private func adjustLineHeight(by delta: Double) {
+        var updated = coordinator.config
+        updated.lineHeight = ConchConfig.clampedLineHeight(updated.lineHeight + delta)
+        coordinator.updateConfig(updated)
+    }
+
+    private func adjustBackgroundOpacity(by delta: Double) {
+        var updated = coordinator.config
+        updated.backgroundOpacity = ConchConfig.clampedBackgroundOpacity(
+            updated.backgroundOpacity + delta
+        )
         coordinator.updateConfig(updated)
     }
 
