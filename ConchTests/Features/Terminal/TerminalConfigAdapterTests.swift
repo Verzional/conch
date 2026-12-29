@@ -1071,4 +1071,165 @@ struct TerminalConfigAdapterTests {
             }
         }
     }
+
+    @Test func terminalConfigurationMapsVisualKnobsAndValidatesWithGhostty() {
+        // Default config preserves opaque, default cursor/ligature/line-height behavior.
+        let defaultRendered = TerminalConfigAdapter.terminalConfiguration(for: .default).rendered
+        #expect(defaultRendered.contains("cursor-style = block"))
+        #expect(defaultRendered.contains("cursor-style-blink = true"))
+        #expect(defaultRendered.contains("background-opacity = 1"))
+        #expect(!defaultRendered.contains("font-feature ="))
+        #expect(!defaultRendered.contains("adjust-cell-height ="))
+        #expect(!defaultRendered.contains("background-blur ="))
+
+        // Cursor style mapping across all cases.
+        for style in CursorStyle.allCases {
+            var config = ConchConfig.default
+            config.cursorStyle = style
+            let rendered = TerminalConfigAdapter.terminalConfiguration(for: config).rendered
+            #expect(rendered.contains("cursor-style = \(style.rawValue)"))
+        }
+
+        // Ligatures off without custom features disables standard programming ligatures.
+        var noLigatures = ConchConfig.default
+        noLigatures.fontLigatures = false
+        #expect(
+            TerminalConfigAdapter.resolvedFontFeatures(for: noLigatures) == [
+                "-calt", "-liga", "-dlig",
+            ]
+        )
+
+        // Ligatures off with explicit override avoids contradicting the user's override.
+        var overriddenLigatures = ConchConfig.default
+        overriddenLigatures.fontLigatures = false
+        overriddenLigatures.fontFeatures = "ss01, calt=1, +zero"
+        #expect(
+            TerminalConfigAdapter.resolvedFontFeatures(for: overriddenLigatures) == [
+                "-liga", "-dlig", "ss01", "calt=1", "+zero",
+            ]
+        )
+
+        // Ligatures on preserves custom features verbatim.
+        var customFeatures = ConchConfig.default
+        customFeatures.fontLigatures = true
+        customFeatures.fontFeatures = "ss01, -calt"
+        #expect(
+            TerminalConfigAdapter.resolvedFontFeatures(for: customFeatures) == ["ss01", "-calt"]
+        )
+
+        // Opaque background ignores backgroundBlur so default opaque path has zero blur.
+        var opaqueWithBlur = ConchConfig.default
+        opaqueWithBlur.backgroundOpacity = 1.0
+        opaqueWithBlur.backgroundBlur = true
+        #expect(TerminalConfigAdapter.resolvedBackgroundBlurRadius(for: opaqueWithBlur) == 0)
+        #expect(
+            !TerminalConfigAdapter.terminalConfiguration(for: opaqueWithBlur).rendered.contains(
+                "background-blur ="
+            )
+        )
+
+        // Full non-default combination renders cleanly and passes live Ghostty config validation.
+        var powerUser = ConchConfig.default
+        powerUser.cursorStyle = .underline
+        powerUser.cursorBlink = false
+        powerUser.fontLigatures = false
+        powerUser.fontFeatures = "ss01, +zero"
+        powerUser.lineHeight = 1.2
+        powerUser.backgroundOpacity = 0.85
+        powerUser.backgroundBlur = true
+
+        let terminalConfig = TerminalConfigAdapter.terminalConfiguration(for: powerUser)
+        let rendered = terminalConfig.rendered
+        #expect(rendered.contains("cursor-style = underline"))
+        #expect(rendered.contains("cursor-style-blink = false"))
+        #expect(rendered.contains("font-feature = -calt"))
+        #expect(rendered.contains("font-feature = -liga"))
+        #expect(rendered.contains("font-feature = -dlig"))
+        #expect(rendered.contains("font-feature = ss01"))
+        #expect(rendered.contains("font-feature = +zero"))
+        #expect(rendered.contains("adjust-cell-height = 20%"))
+        #expect(rendered.contains("background-opacity = 0.85"))
+        #expect(rendered.contains("background-blur = 20"))
+
+        var negativeLineHeight = ConchConfig.default
+        negativeLineHeight.lineHeight = 0.9
+        #expect(
+            TerminalConfigAdapter.terminalConfiguration(for: negativeLineHeight).rendered.contains(
+                "adjust-cell-height = -10%"
+            )
+        )
+
+        let controller = TerminalController()
+        controller.setTerminalConfiguration(terminalConfig)
+        #expect(controller.lastConfigurationIssue == nil)
+    }
+
+    @Test func conchTerminalViewAndWindowBackgroundSyncRespectOpacityAndBlur() {
+        let baseColor = TerminalConfigAdapter.backgroundNSColor(for: .default)
+        let terminalView = ConchTerminalView(
+            frame: NSRect(x: 0, y: 0, width: 320, height: 200),
+            backgroundColor: baseColor.cgColor,
+            backgroundOpacity: 1.0
+        )
+        #expect(terminalView.layer?.isOpaque == true)
+
+        terminalView.setThemeBackgroundColor(baseColor.cgColor, opacity: 0.85)
+        #expect(terminalView.layer?.isOpaque == false)
+        #expect(abs((terminalView.layer?.backgroundColor?.alpha ?? 1.0) - 0.85) < 0.01)
+
+        terminalView.setThemeBackgroundColor(baseColor.cgColor, opacity: 1.0)
+        #expect(terminalView.layer?.isOpaque == true)
+        #expect(abs((terminalView.layer?.backgroundColor?.alpha ?? 0.0) - 1.0) < 0.01)
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 400, height: 300),
+            styleMask: [.titled],
+            backing: .buffered,
+            defer: false
+        )
+        let syncView = WindowBackgroundSync.SyncView(
+            backgroundColor: baseColor,
+            appearanceName: .darkAqua,
+            backgroundOpacity: 1.0,
+            backgroundBlur: true
+        )
+        window.contentView = syncView
+
+        // Opaque default keeps NSWindow opaque and installs zero blur views.
+        #expect(window.isOpaque == true)
+        #expect(abs(window.backgroundColor.alphaComponent - 1.0) < 0.01)
+        #expect(syncView.isBlurEffectActive == false)
+
+        // Translucent without blur makes window non-opaque with matching alpha and no blur view.
+        syncView.update(
+            backgroundColor: baseColor,
+            appearanceName: .darkAqua,
+            backgroundOpacity: 0.85,
+            backgroundBlur: false
+        )
+        #expect(window.isOpaque == false)
+        #expect(abs(window.backgroundColor.alphaComponent - 0.85) < 0.01)
+        #expect(syncView.isBlurEffectActive == false)
+
+        // Translucent with blur installs behind-window NSVisualEffectView.
+        syncView.update(
+            backgroundColor: baseColor,
+            appearanceName: .darkAqua,
+            backgroundOpacity: 0.85,
+            backgroundBlur: true
+        )
+        #expect(window.isOpaque == false)
+        #expect(syncView.isBlurEffectActive == true)
+
+        // Returning to 1.0 restores opaque window and removes blur view completely.
+        syncView.update(
+            backgroundColor: baseColor,
+            appearanceName: .darkAqua,
+            backgroundOpacity: 1.0,
+            backgroundBlur: true
+        )
+        #expect(window.isOpaque == true)
+        #expect(abs(window.backgroundColor.alphaComponent - 1.0) < 0.01)
+        #expect(syncView.isBlurEffectActive == false)
+    }
 }

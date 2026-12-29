@@ -178,6 +178,49 @@ enum TerminalConfigAdapter {
         terminalConfiguration(for: config, theme: .builtIn(theme ?? config.theme))
     }
 
+    static let backgroundBlurRadius: Int = 20
+
+    static func ghosttyCursorStyle(for style: CursorStyle) -> TerminalCursorStyle {
+        switch style {
+        case .block: .block
+        case .bar: .bar
+        case .underline: .underline
+        }
+    }
+
+    static func resolvedFontFeatures(for config: ConchConfig) -> [String] {
+        let userFeatures = config.normalizedFontFeatures
+        guard !config.fontLigatures else {
+            return userFeatures
+        }
+        let overriddenTags = Set(userFeatures.map(normalizedFeatureTagName))
+        var features: [String] = []
+        for tag in ["calt", "liga", "dlig"] where !overriddenTags.contains(tag) {
+            features.append("-\(tag)")
+        }
+        features.append(contentsOf: userFeatures)
+        return features
+    }
+
+    static func resolvedBackgroundOpacity(for config: ConchConfig) -> Double {
+        ConchConfig.clampedBackgroundOpacity(config.backgroundOpacity)
+    }
+
+    static func resolvedBackgroundBlurRadius(for config: ConchConfig) -> Int {
+        config.backgroundBlur && !config.isOpaqueBackground ? backgroundBlurRadius : 0
+    }
+
+    private static func normalizedFeatureTagName(_ entry: String) -> String {
+        var trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines)
+        while trimmed.hasPrefix("+") || trimmed.hasPrefix("-") {
+            trimmed.removeFirst()
+        }
+        let endIndex =
+            trimmed.firstIndex(where: { $0 == "=" || $0 == "[" || $0.isWhitespace })
+            ?? trimmed.endIndex
+        return String(trimmed[..<endIndex]).lowercased()
+    }
+
     static func terminalConfiguration(
         for config: ConchConfig,
         theme: ResolvedConchTheme
@@ -185,6 +228,20 @@ enum TerminalConfigAdapter {
         TerminalConfiguration { builder in
             builder.withFontFamily(config.normalizedFontFamily)
             builder.withFontSize(Float(ConchConfig.clampedFontSize(config.fontSize)))
+            builder.withCursorStyle(ghosttyCursorStyle(for: config.cursorStyle))
+            builder.withCursorStyleBlink(config.cursorBlink)
+            for feature in resolvedFontFeatures(for: config) {
+                builder.withCustom("font-feature", feature)
+            }
+            let lineHeightDelta = config.lineHeightAdjustmentPercent
+            if lineHeightDelta != 0 {
+                builder.withCustom("adjust-cell-height", "\(lineHeightDelta)%")
+            }
+            builder.withBackgroundOpacity(resolvedBackgroundOpacity(for: config))
+            let blurRadius = resolvedBackgroundBlurRadius(for: config)
+            if blurRadius > 0 {
+                builder.withBackgroundBlur(blurRadius)
+            }
             builder.withWindowPaddingX(Int(windowPaddingX))
             builder.withCustom(
                 "window-padding-y",

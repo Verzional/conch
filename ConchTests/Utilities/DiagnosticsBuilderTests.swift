@@ -16,6 +16,12 @@ struct DiagnosticsBuilderTests {
             theme: .tokyoNight,
             fontFamily: "JetBrains Mono",
             fontSize: 13.0,
+            fontLigatures: false,
+            lineHeight: 1.15,
+            cursorStyle: .bar,
+            cursorBlink: false,
+            backgroundOpacity: 0.9,
+            backgroundBlur: true,
             dockedInputBar: true,
             optionAsAlt: .left,
             notificationsEnabled: true,
@@ -46,6 +52,12 @@ struct DiagnosticsBuilderTests {
         #expect(report.contains("- custom_themes_loaded: 0"))
         #expect(report.contains("- follow_system_appearance: false"))
         #expect(report.contains("- font: JetBrains Mono 13pt"))
+        #expect(report.contains("- font_ligatures: false"))
+        #expect(report.contains("- line_height: 1.15"))
+        #expect(report.contains("- cursor_style: bar"))
+        #expect(report.contains("- cursor_blink: false"))
+        #expect(report.contains("- background_opacity: 0.90"))
+        #expect(report.contains("- background_blur: true"))
         #expect(report.contains("- docked_input_bar: true"))
         #expect(report.contains("- option_as_alt: left"))
         #expect(report.contains("- secure_keyboard_entry: false"))
@@ -91,6 +103,12 @@ struct DiagnosticsBuilderTests {
         let followingReport = DiagnosticsBuilder.format(followingSnapshot)
         #expect(followingReport.contains("- theme: tokyo-night (following system → tokyo-night-day)"))
         #expect(followingReport.contains("- follow_system_appearance: true"))
+        #expect(followingReport.contains("- cursor_style: block"))
+        #expect(followingReport.contains("- cursor_blink: true"))
+        #expect(followingReport.contains("- font_ligatures: true"))
+        #expect(followingReport.contains("- line_height: 1.00"))
+        #expect(followingReport.contains("- background_opacity: 1.00"))
+        #expect(followingReport.contains("- background_blur: false"))
         #expect(followingReport.contains("- secure_keyboard_entry: true"))
     }
 

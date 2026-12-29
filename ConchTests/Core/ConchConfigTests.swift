@@ -16,6 +16,16 @@ struct ConchConfigTests {
         #expect(config.notificationThresholdSeconds == 5)
         #expect(config.normalizedDefaultShell == nil)
         #expect(config.dockedInputBar == true)
+        #expect(config.cursorStyle == .block)
+        #expect(config.cursorBlink == true)
+        #expect(config.fontLigatures == true)
+        #expect(config.fontFeatures == "")
+        #expect(config.lineHeight == 1.0)
+        #expect(config.backgroundOpacity == 1.0)
+        #expect(config.backgroundBlur == false)
+        #expect(config.isOpaqueBackground == true)
+        #expect(config.lineHeightAdjustmentPercent == 0)
+        #expect(config.normalizedFontFeatures.isEmpty)
     }
 
     @Test func parsesSerializesAndRoundTripsDockedInputBar() {
@@ -669,5 +679,107 @@ struct ConchConfigTests {
         )
         #expect(upgradeIsDir.boolValue == true)
         #expect(try FileManager.default.contentsOfDirectory(atPath: upgradeThemesURL.path).isEmpty)
+    }
+
+    @Test func visualConfigKnobsParseClampDiagnoseAndRoundTrip() {
+        #expect(CursorStyle.block.displayName == "Block")
+        #expect(CursorStyle.bar.displayName == "Bar")
+        #expect(CursorStyle.underline.displayName == "Underline")
+
+        #expect(ConchConfig.clampedLineHeight(0.5) == 0.8)
+        #expect(ConchConfig.clampedLineHeight(2.5) == 2.0)
+        #expect(ConchConfig.clampedLineHeight(1.236) == 1.24)
+        #expect(ConchConfig.clampedLineHeight(.nan) == 1.0)
+        #expect(ConchConfig.clampedLineHeight(.infinity) == 1.0)
+
+        #expect(ConchConfig.clampedBackgroundOpacity(0.2) == 0.5)
+        #expect(ConchConfig.clampedBackgroundOpacity(1.4) == 1.0)
+        #expect(ConchConfig.clampedBackgroundOpacity(0.876) == 0.88)
+        #expect(ConchConfig.clampedBackgroundOpacity(.nan) == 1.0)
+        #expect(ConchConfig.clampedBackgroundOpacity(.infinity) == 1.0)
+
+        var custom = ConchConfig.default
+        custom.cursorStyle = .bar
+        custom.cursorBlink = false
+        custom.fontLigatures = false
+        custom.fontFeatures = " ss01 , , -calt, +zero "
+        custom.lineHeight = 1.2
+        custom.backgroundOpacity = 0.85
+        custom.backgroundBlur = true
+
+        #expect(custom.normalizedFontFeatures == ["ss01", "-calt", "+zero"])
+        #expect(custom.lineHeightAdjustmentPercent == 20)
+        #expect(custom.isOpaqueBackground == false)
+
+        var tight = ConchConfig.default
+        tight.lineHeight = 0.9
+        #expect(tight.lineHeightAdjustmentPercent == -10)
+
+        let serialized = custom.serializedTOML()
+        #expect(serialized.contains("cursor_style = \"bar\""))
+        #expect(serialized.contains("cursor_blink = false"))
+        #expect(serialized.contains("font_ligatures = false"))
+        #expect(serialized.contains("font_features = \" ss01 , , -calt, +zero \""))
+        #expect(serialized.contains("line_height = 1.2"))
+        #expect(serialized.contains("background_opacity = 0.85"))
+        #expect(serialized.contains("background_blur = true"))
+
+        let roundTripped = ConchConfig.parseWithDiagnostics(serialized)
+        #expect(roundTripped.warnings.isEmpty)
+        #expect(roundTripped.config == custom)
+
+        // Kebab-case parsing.
+        let kebab = ConchConfig.parseWithDiagnostics(
+            """
+            cursor-style = "UNDERLINE"
+            cursor-blink = false
+            font-ligatures = 0
+            font-features = "ss02, -liga"
+            line-height = 1.15
+            background-opacity = 0.9
+            background-blur = 1
+            """
+        )
+        #expect(kebab.warnings.isEmpty)
+        #expect(kebab.config.cursorStyle == .underline)
+        #expect(kebab.config.cursorBlink == false)
+        #expect(kebab.config.fontLigatures == false)
+        #expect(kebab.config.fontFeatures == "ss02, -liga")
+        #expect(kebab.config.lineHeight == 1.15)
+        #expect(kebab.config.backgroundOpacity == 0.9)
+        #expect(kebab.config.backgroundBlur == true)
+
+        // Invalid and out-of-range diagnostics with exact 1-based line numbers.
+        let invalidTOML = [
+            "cursor_style = \"beam\"",
+            "cursor_blink = \"sometimes\"",
+            "font_ligatures = \"auto\"",
+            "line_height = \"tall\"",
+            "line_height = 2.5",
+            "background_opacity = \"clear\"",
+            "background_opacity = 0.2",
+            "background_blur = \"glass\"",
+        ].joined(separator: "\n")
+
+        let diag = ConchConfig.parseWithDiagnostics(invalidTOML)
+        #expect(diag.config.cursorStyle == .block)
+        #expect(diag.config.cursorBlink == true)
+        #expect(diag.config.fontLigatures == true)
+        #expect(diag.config.lineHeight == 2.0)
+        #expect(diag.config.backgroundOpacity == 0.5)
+        #expect(diag.config.backgroundBlur == false)
+        #expect(diag.warnings.map(\.line) == [1, 2, 3, 4, 5, 6, 7, 8])
+        #expect(
+            diag.warnings.map(\.diagnosticsSummary) == [
+                "Invalid cursor_style",
+                "Invalid boolean value",
+                "Invalid boolean value",
+                "Invalid line_height",
+                "Out-of-range line_height",
+                "Invalid background_opacity",
+                "Out-of-range background_opacity",
+                "Invalid boolean value",
+            ]
+        )
     }
 }

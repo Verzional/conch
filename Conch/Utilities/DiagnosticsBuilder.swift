@@ -34,6 +34,12 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
     let customThemesLoaded: Int
     let fontFamily: String
     let fontSize: Double
+    let fontLigatures: Bool
+    let lineHeight: Double
+    let cursorStyle: CursorStyle
+    let cursorBlink: Bool
+    let backgroundOpacity: Double
+    let backgroundBlur: Bool
     let dockedInputBar: Bool
     let optionAsAlt: OptionAsAltMode
     let secureKeyboardEntryEnabled: Bool
@@ -65,6 +71,12 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         customThemesLoaded: Int = 0,
         fontFamily: String,
         fontSize: Double,
+        fontLigatures: Bool = true,
+        lineHeight: Double = ConchConfig.fallbackLineHeight,
+        cursorStyle: CursorStyle = .block,
+        cursorBlink: Bool = true,
+        backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity,
+        backgroundBlur: Bool = false,
         dockedInputBar: Bool,
         optionAsAlt: OptionAsAltMode,
         secureKeyboardEntryEnabled: Bool = false,
@@ -95,6 +107,12 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         self.customThemesLoaded = customThemesLoaded
         self.fontFamily = fontFamily
         self.fontSize = fontSize
+        self.fontLigatures = fontLigatures
+        self.lineHeight = lineHeight
+        self.cursorStyle = cursorStyle
+        self.cursorBlink = cursorBlink
+        self.backgroundOpacity = backgroundOpacity
+        self.backgroundBlur = backgroundBlur
         self.dockedInputBar = dockedInputBar
         self.optionAsAlt = optionAsAlt
         self.secureKeyboardEntryEnabled = secureKeyboardEntryEnabled
@@ -181,6 +199,12 @@ nonisolated enum DiagnosticsBuilder {
             "- custom_themes_loaded: \(snapshot.customThemesLoaded)",
             "- follow_system_appearance: \(snapshot.followSystemAppearance)",
             "- font: \(displayFontFamily) \(fontSizeText)",
+            "- font_ligatures: \(snapshot.fontLigatures)",
+            "- line_height: \(String(format: "%.2f", ConchConfig.clampedLineHeight(snapshot.lineHeight)))",
+            "- cursor_style: \(snapshot.cursorStyle.rawValue)",
+            "- cursor_blink: \(snapshot.cursorBlink)",
+            "- background_opacity: \(String(format: "%.2f", ConchConfig.clampedBackgroundOpacity(snapshot.backgroundOpacity)))",
+            "- background_blur: \(snapshot.backgroundBlur)",
             "- docked_input_bar: \(snapshot.dockedInputBar)",
             "- option_as_alt: \(snapshot.optionAsAlt.rawValue)",
             "- secure_keyboard_entry: \(snapshot.secureKeyboardEntryEnabled)",

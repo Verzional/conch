@@ -124,6 +124,22 @@ nonisolated enum OptionAsAltMode: String, CaseIterable, Identifiable, Codable, S
     }
 }
 
+nonisolated enum CursorStyle: String, CaseIterable, Identifiable, Codable, Sendable {
+    case block = "block"
+    case bar = "bar"
+    case underline = "underline"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .block: "Block"
+        case .bar: "Bar"
+        case .underline: "Underline"
+        }
+    }
+}
+
 // MARK: - Diagnostics & Config Model
 
 nonisolated struct ConfigDiagnostic: Identifiable, Equatable, Sendable {
@@ -163,6 +179,10 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     static let fontSizeRange: ClosedRange<Double> = 9.0...32.0
     static let fallbackFontFamily = "SF Mono"
     static let fallbackFontSize = 13.0
+    static let lineHeightRange: ClosedRange<Double> = 0.8...2.0
+    static let fallbackLineHeight = 1.0
+    static let backgroundOpacityRange: ClosedRange<Double> = 0.5...1.0
+    static let fallbackBackgroundOpacity = 1.0
     static let notificationThresholdRange: ClosedRange<Int> = 1...300
     static let fallbackNotificationThresholdSeconds = 5
     static let `default` = ConchConfig()
@@ -173,9 +193,16 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
     var fontFamily: String = ConchConfig.fallbackFontFamily
     var fontSize: Double = ConchConfig.fallbackFontSize
+    var fontLigatures: Bool = true
+    var fontFeatures: String = ""
+    var lineHeight: Double = ConchConfig.fallbackLineHeight
     var theme: ConchThemePreset = .conchAbyss
     var customThemeName: String? = nil
     var followSystemAppearance: Bool = false
+    var cursorStyle: CursorStyle = .block
+    var cursorBlink: Bool = true
+    var backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity
+    var backgroundBlur: Bool = false
     var defaultShell: String = ""
     var externalEditor: String = ""
     var notificationsEnabled: Bool = true
@@ -311,6 +338,36 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         return min(max(value, fontSizeRange.lowerBound), fontSizeRange.upperBound)
     }
 
+    static func clampedLineHeight(_ value: Double) -> Double {
+        guard value.isFinite else { return fallbackLineHeight }
+        let clamped = min(max(value, lineHeightRange.lowerBound), lineHeightRange.upperBound)
+        return (clamped * 100.0).rounded() / 100.0
+    }
+
+    static func clampedBackgroundOpacity(_ value: Double) -> Double {
+        guard value.isFinite else { return fallbackBackgroundOpacity }
+        let clamped = min(
+            max(value, backgroundOpacityRange.lowerBound),
+            backgroundOpacityRange.upperBound
+        )
+        return (clamped * 100.0).rounded() / 100.0
+    }
+
+    var normalizedFontFeatures: [String] {
+        fontFeatures
+            .split(separator: ",")
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    var lineHeightAdjustmentPercent: Int {
+        Int(((Self.clampedLineHeight(lineHeight) - 1.0) * 100.0).rounded())
+    }
+
+    var isOpaqueBackground: Bool {
+        Self.clampedBackgroundOpacity(backgroundOpacity) >= 0.999
+    }
+
     static func clampedNotificationThreshold(_ value: Int) -> Int {
         min(max(value, notificationThresholdRange.lowerBound), notificationThresholdRange.upperBound)
     }
@@ -425,6 +482,114 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                             line: lineNumber,
                             message: "Invalid font_size '\(value)'",
                             diagnosticsSummary: "Invalid font_size",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "font_ligatures", "font-ligatures":
+                if let enabled = parseBool(value) {
+                    config.fontLigatures = enabled
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid boolean for '\(key)': '\(value)'",
+                            diagnosticsSummary: "Invalid boolean value",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "font_features", "font-features":
+                config.fontFeatures = value
+            case "line_height", "line-height":
+                if let height = Double(value), height.isFinite {
+                    let clamped = clampedLineHeight(height)
+                    config.lineHeight = clamped
+                    if height < lineHeightRange.lowerBound || height > lineHeightRange.upperBound {
+                        warnings.append(
+                            ConfigDiagnostic(
+                                line: lineNumber,
+                                message:
+                                    "Out-of-range line_height '\(value)' (expected 0.8–2.0; clamped to \(TOMLLite.format(clamped)))",
+                                diagnosticsSummary: "Out-of-range line_height",
+                                rawLine: rawLine
+                            )
+                        )
+                    }
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid line_height '\(value)'",
+                            diagnosticsSummary: "Invalid line_height",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "cursor_style", "cursor-style":
+                let normalizedStyle = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                if let style = CursorStyle(rawValue: normalizedStyle) {
+                    config.cursorStyle = style
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid cursor_style '\(value)'",
+                            diagnosticsSummary: "Invalid cursor_style",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "cursor_blink", "cursor-blink":
+                if let enabled = parseBool(value) {
+                    config.cursorBlink = enabled
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid boolean for '\(key)': '\(value)'",
+                            diagnosticsSummary: "Invalid boolean value",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "background_opacity", "background-opacity":
+                if let opacity = Double(value), opacity.isFinite {
+                    let clamped = clampedBackgroundOpacity(opacity)
+                    config.backgroundOpacity = clamped
+                    if opacity < backgroundOpacityRange.lowerBound
+                        || opacity > backgroundOpacityRange.upperBound
+                    {
+                        warnings.append(
+                            ConfigDiagnostic(
+                                line: lineNumber,
+                                message:
+                                    "Out-of-range background_opacity '\(value)' (expected 0.5–1.0; clamped to \(TOMLLite.format(clamped)))",
+                                diagnosticsSummary: "Out-of-range background_opacity",
+                                rawLine: rawLine
+                            )
+                        )
+                    }
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid background_opacity '\(value)'",
+                            diagnosticsSummary: "Invalid background_opacity",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "background_blur", "background-blur":
+                if let enabled = parseBool(value) {
+                    config.backgroundBlur = enabled
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid boolean for '\(key)': '\(value)'",
+                            diagnosticsSummary: "Invalid boolean value",
                             rawLine: rawLine
                         )
                     )
@@ -552,8 +717,15 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             # Conch global configuration
             font_family = \(TOMLLite.quote(fontFamily))
             font_size = \(TOMLLite.format(Self.clampedFontSize(fontSize)))
+            font_ligatures = \(fontLigatures ? "true" : "false")
+            font_features = \(TOMLLite.quote(fontFeatures))
+            line_height = \(TOMLLite.format(Self.clampedLineHeight(lineHeight)))
             theme = \(TOMLLite.quote(activeThemeName)) # \(ConchThemePreset.allCases.map(\.rawValue).joined(separator: " | "))
             follow_system_appearance = \(followSystemAppearance ? "true" : "false")
+            cursor_style = \(TOMLLite.quote(cursorStyle.rawValue))
+            cursor_blink = \(cursorBlink ? "true" : "false")
+            background_opacity = \(TOMLLite.format(Self.clampedBackgroundOpacity(backgroundOpacity)))
+            background_blur = \(backgroundBlur ? "true" : "false")
             default_shell = \(TOMLLite.quote(defaultShell))
             external_editor = \(TOMLLite.quote(externalEditor))
             notifications_enabled = \(notificationsEnabled ? "true" : "false")
