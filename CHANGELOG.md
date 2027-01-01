@@ -14,6 +14,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - **Copy-on-Select (`copy_on_select`):** Added optional automatic clipboard copy on mouse selection in `~/.config/conch/config.toml` and `⌘,` Settings → **General**, applied live to Ghostty surfaces (`copy-on-select = clipboard` / `false`) and reported in Diagnostics.
 - **Undo Close Tab / Split (`⌘⇧T`):** Added ephemeral per-window closed-session undo stack (capacity 10) restoring closed split panes in-place at their exact side and ratio without tearing down sibling PTYs, and restoring closed multi-pane tabs at their original index with fresh IDs and working directories.
 - **Configurable `[keybindings]` & Settings Shortcuts Pane:** Added `[keybindings]` TOML customization (with `"none"` unbinding, reserved-chord protection for macOS chords and `⌃R`, and duplicate/unknown-action diagnostics) synced live across SwiftUI menus, `TerminalHostShortcuts` / `ConchTerminalView` / `CommandInputTextView`, `⌘/` Shortcut Card, and a new **Shortcuts** recorder pane in `⌘,` Settings.
+- **Universal macOS Binary (`arm64` + `x86_64`):** Release packaging now builds and verifies a universal macOS binary for both Apple Silicon and Intel Macs (including `Sparkle.framework` slice verification), and removes the `arm64`-only Homebrew Cask restriction.
 
 ### Fixed
 

@@ -1,6 +1,6 @@
 # AGENTS.md — Conch
 
-Native macOS 15+ (Apple Silicon) developer terminal built around persistent project workspaces (Workspace Sidebar + Horizontal Tab Bar), keeping background terminal sessions alive per repository.
+Native macOS 15+ (Universal — Apple Silicon & Intel) developer terminal built around persistent project workspaces (Workspace Sidebar + Horizontal Tab Bar), keeping background terminal sessions alive per repository.
 
 - **Stack:** Swift 6, SwiftUI + AppKit (`Lakr233/libghostty-spm`, `Sparkle`, `SQLite3` WAL, `FSEvents`), Xcode 27+ filesystem-synchronized target (`SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor`, `SWIFT_APPROACHABLE_CONCURRENCY = YES`, `ENABLE_APP_SANDBOX = NO` must stay disabled).
 - **Branch Flow:** Trunk-based (`feature/* -> main`) · Conventional Commits (`feat`, `fix`, `refactor`, `perf`, `test`, `docs`, `style`, `chore`); subjects describe domain concepts, never raw filenames or paths. Run `./scripts/install-hooks.sh` once per clone; never bypass hooks (`--no-verify`). Regenerate changelog via `./scripts/changelog.sh`.

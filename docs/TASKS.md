@@ -19,7 +19,7 @@
 | **v1.0.0 Sprint A** | Native Terminal Controls (Clear, Zoom, Reload) | `DONE` | 4 / 4 | `⌘K` clear, `⌘P` switcher, `⌘+`/`⌘-`/`⌘0` font, `⌘⇧↩`/`⌘⌃=` splits, `⌘⇧,` reload |
 | **v1.0.0 Sprint B** | Follow System Theme Mode & Fixed-Pitch Font Picker | `DONE` | 2 / 2 | Live 7:7 macOS Light ↔ Dark theme sync & `NSFontManager` fixed-pitch font picker |
 | **v1.0.0 P1 Polish** | Terminal Context Menu & Secure Keyboard Entry | `DONE` | 2 / 2 | Native right-click terminal menu (`Shift` TUI bypass) & balanced Carbon Secure Keyboard Entry |
-| **Post-1.0 P2** | Custom Themes, Visual Knobs, Shell Hardening & Ergonomics | `DONE` | 4 / 4 | Custom themes, visual knobs, shell hardening, `copy_on_select`, `⌘⇧T` undo & `[keybindings]` |
+| **Post-1.0 P2** | Custom Themes, Visual Knobs, Shell Hardening, Ergonomics & Universal Binary | `DONE` | 5 / 5 | Custom themes, visual knobs, shell hardening, `copy_on_select`, `⌘⇧T`, `[keybindings]` & Universal `arm64`+`x86_64` |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -212,6 +212,8 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Added `copy_on_select` (`copy-on-select = clipboard` / `false`) wired live through `ConchConfig`, `TerminalConfigAdapter`, `TerminalLeafView`, Settings → **General**, and Diagnostics.
   - Added ephemeral per-window `ClosedSessionStack` (capacity 10) in `ClosedSessionHistory.swift`, `TerminalSplitNode.parentSplitInfo(for:)` + `placeNewFirst` restoration, and `AppState.reopenLastClosedItem()` (`⌘⇧T`) restoring split panes in-place without tearing down sibling PTYs and closed multi-pane tabs at their original index without synchronous quit-style scrollback dumps (`LP-006`).
   - Added portable `Keybindings.swift` (`KeyModifierFlags`, `KeyIdentifier`, `KeyCombo`, `KeybindingAction`, `KeybindingMap`) with `[keybindings]` TOML parsing/diagnostics/serialization (`"none"` unbinding, reserved system/`⌃R` protection), dynamic routing in `TerminalHostShortcuts` / `ConchTerminalView` / `CommandInputTextView` (`LP-001`), live SwiftUI `ConchCommands`, dynamic `ShortcutCardOverlay` (`⌘/`), and a new **Shortcuts** recorder pane in `⌘,` Settings (`LP-002`/`LP-007` safe, zero extra `NSTextView`s).
+- [x] **P2.5 — Universal Binary (`arm64` + `x86_64`)**
+  - Updated Release packaging (`scripts/package.sh`) to build universal `arm64 x86_64` macOS binaries (`-destination 'generic/platform=macOS'`, `ARCHS="arm64 x86_64"`, `ONLY_ACTIVE_ARCH=NO`) with strict post-build `lipo -archs` verification on `Conch` and `Sparkle.framework`, removed the `arm64`-only Homebrew Cask restriction in `scripts/release.sh`, and synced universal platform claims across living docs.
 
 ---
 

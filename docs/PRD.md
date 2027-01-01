@@ -12,7 +12,7 @@ Conch delivers **Ghostty-level rendering fluidity** tailored specifically to thi
 
 ## 2. Target Platform & Principles
 
-- **Platform:** macOS 15+ (Apple Silicon (`arm64`), native SwiftUI + AppKit + Metal via `libghostty-spm`).
+- **Platform:** macOS 15+ (Universal — Apple Silicon & Intel, native SwiftUI + AppKit + Metal via `libghostty-spm`).
 - **Design Philosophy:**
   - **Calm Monochrome:** Deep charcoal canvas, hairline borders, zero gratuitous color. Color is reserved strictly for errors (muted rose) and git diff deltas (muted green/red).
   - **Zero Chrome Bloat:** No app title text, no sidebar footer, no redundant badges, no visible tab scrollbars.

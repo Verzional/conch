@@ -2,7 +2,7 @@
 
 A native macOS developer terminal built on `libghostty` around persistent project workspaces.
 
-macOS 15+ · Apple Silicon · Signed & Notarized · MIT
+macOS 15+ · Universal (Apple Silicon & Intel) · Signed & Notarized · MIT
 
 | Conch Abyss | Conch Pearl |
 | :---: | :---: |
