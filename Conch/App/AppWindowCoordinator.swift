@@ -82,10 +82,13 @@ final class AppWindowCoordinator {
     @ObservationIgnored let notificationCoordinator: NotificationCoordinator
     let systemAppearanceObserver: SystemAppearanceObserver
     let secureKeyboardEntry: SecureKeyboardEntryController
-    @ObservationIgnored private let userDefaults: UserDefaults
-    @ObservationIgnored private let configURL: URL
+    let globalHotKeyController: GlobalHotKeyController
+    let quickTerminalController: QuickTerminalController
+    @ObservationIgnored let userDefaults: UserDefaults
+    @ObservationIgnored let configURL: URL
     @ObservationIgnored private let dockedModeFileURL: URL?
     @ObservationIgnored private let startWatchingWorkspaces: Bool
+    @ObservationIgnored private let registerGlobalHotKey: Bool
     @ObservationIgnored private var configSaveTask: Task<Void, Never>?
     @ObservationIgnored private var diagnosticsToastTask: Task<Void, Never>?
     @ObservationIgnored private var sessions: [UUID: WindowSession] = [:]
@@ -158,7 +161,9 @@ final class AppWindowCoordinator {
         startWatchingWorkspaces: Bool = true,
         notificationCoordinator: NotificationCoordinator = NotificationCoordinator(),
         systemAppearanceObserver: SystemAppearanceObserver = SystemAppearanceObserver(),
-        secureKeyboardEntry: SecureKeyboardEntryController? = nil
+        secureKeyboardEntry: SecureKeyboardEntryController? = nil,
+        globalHotKeyController: GlobalHotKeyController? = nil,
+        registerGlobalHotKey: Bool? = nil
     ) {
         self.userDefaults = userDefaults
         self.configURL = configURL
@@ -177,6 +182,19 @@ final class AppWindowCoordinator {
         self.systemAppearanceObserver = systemAppearanceObserver
         self.secureKeyboardEntry =
             secureKeyboardEntry ?? SecureKeyboardEntryController(userDefaults: userDefaults)
+        self.globalHotKeyController = globalHotKeyController ?? GlobalHotKeyController()
+        self.registerGlobalHotKey =
+            registerGlobalHotKey
+            ?? (globalHotKeyController != nil || !ConchRuntimeEnvironment.isRunningUnitTests())
+        self.quickTerminalController = QuickTerminalController()
+        self.quickTerminalController.bind(coordinator: self)
+
+        self.globalHotKeyController.onHotKeyPressed = { [weak self] in
+            self?.toggleQuickTerminal()
+        }
+        if self.registerGlobalHotKey {
+            self.globalHotKeyController.update(combo: self.config.quickTerminalHotkey)
+        }
 
         self.systemAppearanceObserver.onChange = { [weak self] isDark in
             self?.propagateSystemAppearance(isDark: isDark)
@@ -265,8 +283,15 @@ final class AppWindowCoordinator {
         sessions[windowID]?.window
     }
 
+    func toggleQuickTerminal() {
+        quickTerminalController.toggle()
+    }
+
     func window(for appState: AppState) -> NSWindow? {
-        sessions.values.first(where: { $0.appState === appState })?.window
+        if quickTerminalController.appState === appState {
+            return quickTerminalController.panel
+        }
+        return sessions.values.first(where: { $0.appState === appState })?.window
     }
 
     func windowID(for appState: AppState) -> UUID? {
@@ -321,6 +346,12 @@ final class AppWindowCoordinator {
     }
 
     func activeAppState(focused: AppState?, keyWindow: NSWindow? = NSApp?.keyWindow) -> AppState? {
+        if let keyWindow,
+            WindowClassifier.isQuickTerminalWindow(keyWindow),
+            let quickState = quickTerminalController.appState
+        {
+            return quickState
+        }
         if let focused {
             return focused
         }
@@ -382,6 +413,7 @@ final class AppWindowCoordinator {
 
     func activeProcessCount() -> Int {
         allWindowSessions.reduce(0) { $0 + $1.appState.activeProcessCount }
+            + quickTerminalController.activeProcessCount
     }
 
     func requestCloseFocusedPane(in appState: AppState) {
@@ -548,7 +580,9 @@ final class AppWindowCoordinator {
             return .terminateLater
         }
 
-        let busyWindowCount = allWindowSessions.filter { $0.appState.hasActiveProcess }.count
+        let busyWindowCount =
+            allWindowSessions.filter { $0.appState.hasActiveProcess }.count
+            + (quickTerminalController.hasActiveProcess ? 1 : 0)
         let targetWindow = resolveTerminationAlertWindow()
 
         isConfirmingTermination = true
@@ -670,6 +704,7 @@ final class AppWindowCoordinator {
             optionAsAlt: config.optionAsAlt,
             copyOnSelect: config.copyOnSelect,
             customKeybindingCount: config.keybindings.overrides.count,
+            quickTerminalConfigured: config.quickTerminalHotkey != nil,
             secureKeyboardEntryEnabled: secureKeyboardEntry.isEnabled,
             notificationsEnabled: config.notificationsEnabled,
             notificationThresholdSeconds: config.notificationThresholdSeconds,
@@ -722,6 +757,9 @@ final class AppWindowCoordinator {
         sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
             newConfig.notificationThresholdSeconds
         )
+        sanitized.quickTerminalSize = ConchConfig.clampedQuickTerminalSize(
+            newConfig.quickTerminalSize
+        )
         guard sanitized != config else { return }
         if !configWarnings.isEmpty {
             configWarnings = []
@@ -732,6 +770,10 @@ final class AppWindowCoordinator {
 
         for session in sessions.values {
             session.appState.applySharedConfig(sanitized, customThemes: customThemes)
+        }
+        quickTerminalController.applyConfig(sanitized, customThemes: customThemes)
+        if registerGlobalHotKey {
+            globalHotKeyController.update(combo: sanitized.quickTerminalHotkey)
         }
 
         let url = configURL
@@ -796,6 +838,9 @@ final class AppWindowCoordinator {
         sanitized.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
             reloadedConfig.notificationThresholdSeconds
         )
+        sanitized.quickTerminalSize = ConchConfig.clampedQuickTerminalSize(
+            reloadedConfig.quickTerminalSize
+        )
         let didConfigChange = sanitized != config
         guard didConfigChange || didCustomThemesChange else { return }
         if didConfigChange {
@@ -806,12 +851,17 @@ final class AppWindowCoordinator {
         for session in sessions.values {
             session.appState.applySharedConfig(sanitized, customThemes: self.customThemes)
         }
+        quickTerminalController.applyConfig(sanitized, customThemes: self.customThemes)
+        if registerGlobalHotKey {
+            globalHotKeyController.update(combo: sanitized.quickTerminalHotkey)
+        }
     }
 
     private func propagateSystemAppearance(isDark: Bool) {
         for session in sessions.values {
             session.appState.applySystemAppearance(isDark: isDark)
         }
+        quickTerminalController.applySystemAppearance(isDark: isDark)
     }
 
     /// Writes the shared live mode file before SwiftUI observes the new config so every
@@ -847,6 +897,8 @@ final class AppWindowCoordinator {
     }
 
     func handleApplicationWillTerminate() {
+        globalHotKeyController.handleApplicationWillTerminate()
+        quickTerminalController.handleApplicationWillTerminate()
         secureKeyboardEntry.handleApplicationWillTerminate()
         notificationCoordinator.cancelPendingNotifications()
         let allSessions = sessionOrder.compactMap { sessions[$0] }

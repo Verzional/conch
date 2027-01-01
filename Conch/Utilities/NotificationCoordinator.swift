@@ -488,15 +488,23 @@ final class NotificationCoordinator: NSObject, UNUserNotificationCenterDelegate 
     }
 
     private static func primaryAppWindow() -> NSWindow? {
-        if let main = NSApp.mainWindow, !WindowClassifier.isSettingsWindow(main) {
+        if let main = NSApp.mainWindow,
+            !WindowClassifier.isSettingsWindow(main),
+            !WindowClassifier.isQuickTerminalWindow(main)
+        {
             return main
         }
         if let candidate = NSApp.windows.first(where: { window in
-            window.canBecomeMain && !WindowClassifier.isSettingsWindow(window)
+            window.canBecomeMain
+                && !WindowClassifier.isSettingsWindow(window)
+                && !WindowClassifier.isQuickTerminalWindow(window)
         }) {
             return candidate
         }
-        if let key = NSApp.keyWindow, !WindowClassifier.isSettingsWindow(key) {
+        if let key = NSApp.keyWindow,
+            !WindowClassifier.isSettingsWindow(key),
+            !WindowClassifier.isQuickTerminalWindow(key)
+        {
             return key
         }
         return nil

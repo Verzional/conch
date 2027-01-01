@@ -68,6 +68,7 @@ struct ContentView: View {
             if appState.isShortcutCardOpen {
                 ShortcutCardOverlay(
                     keybindings: appState.config.keybindings,
+                    quickTerminalHotkey: appState.config.quickTerminalHotkey,
                     onDismiss: { appState.isShortcutCardOpen = false }
                 )
                 .transition(.opacity)

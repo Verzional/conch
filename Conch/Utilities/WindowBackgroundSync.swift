@@ -7,13 +7,15 @@ struct WindowBackgroundSync: NSViewRepresentable {
     var appearanceName: NSAppearance.Name = .darkAqua
     var backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity
     var backgroundBlur: Bool = false
+    var cornerRadius: CGFloat = 0
 
     func makeNSView(context: Context) -> SyncView {
         SyncView(
             backgroundColor: backgroundColor,
             appearanceName: appearanceName,
             backgroundOpacity: backgroundOpacity,
-            backgroundBlur: backgroundBlur
+            backgroundBlur: backgroundBlur,
+            cornerRadius: cornerRadius
         )
     }
 
@@ -22,7 +24,8 @@ struct WindowBackgroundSync: NSViewRepresentable {
             backgroundColor: backgroundColor,
             appearanceName: appearanceName,
             backgroundOpacity: backgroundOpacity,
-            backgroundBlur: backgroundBlur
+            backgroundBlur: backgroundBlur,
+            cornerRadius: cornerRadius
         )
     }
 
@@ -51,6 +54,10 @@ struct WindowBackgroundSync: NSViewRepresentable {
             didSet { apply() }
         }
 
+        var cornerRadius: CGFloat {
+            didSet { apply() }
+        }
+
         private var blurEffectView: NonInteractiveVisualEffectView?
         var isBlurEffectActive: Bool { blurEffectView != nil }
 
@@ -58,12 +65,14 @@ struct WindowBackgroundSync: NSViewRepresentable {
             backgroundColor: NSColor,
             appearanceName: NSAppearance.Name,
             backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity,
-            backgroundBlur: Bool = false
+            backgroundBlur: Bool = false,
+            cornerRadius: CGFloat = 0
         ) {
             self.backgroundColor = backgroundColor
             self.appearanceName = appearanceName
             self.backgroundOpacity = backgroundOpacity
             self.backgroundBlur = backgroundBlur
+            self.cornerRadius = cornerRadius
             super.init(frame: .zero)
         }
 
@@ -76,12 +85,14 @@ struct WindowBackgroundSync: NSViewRepresentable {
             backgroundColor: NSColor,
             appearanceName: NSAppearance.Name,
             backgroundOpacity: Double,
-            backgroundBlur: Bool
+            backgroundBlur: Bool,
+            cornerRadius: CGFloat = 0
         ) {
             self.backgroundColor = backgroundColor
             self.appearanceName = appearanceName
             self.backgroundOpacity = backgroundOpacity
             self.backgroundBlur = backgroundBlur
+            self.cornerRadius = cornerRadius
         }
 
         override func hitTest(_ point: NSPoint) -> NSView? {
@@ -102,12 +113,16 @@ struct WindowBackgroundSync: NSViewRepresentable {
             guard let window else { return }
             let clampedOpacity = ConchConfig.clampedBackgroundOpacity(backgroundOpacity)
             let isOpaque = clampedOpacity >= 0.999
-            let targetBackgroundColor =
-                isOpaque ? backgroundColor : backgroundColor.withAlphaComponent(clampedOpacity)
+            let usesRoundedMask = cornerRadius > 0
+            let targetOpaque = usesRoundedMask ? false : isOpaque
+            let targetBackgroundColor: NSColor =
+                usesRoundedMask
+                ? .clear
+                : (isOpaque ? backgroundColor : backgroundColor.withAlphaComponent(clampedOpacity))
             let targetAppearance = NSAppearance(named: appearanceName)
 
-            if window.isOpaque != isOpaque {
-                window.isOpaque = isOpaque
+            if window.isOpaque != targetOpaque {
+                window.isOpaque = targetOpaque
             }
             if window.backgroundColor != targetBackgroundColor {
                 window.backgroundColor = targetBackgroundColor
@@ -137,9 +152,19 @@ struct WindowBackgroundSync: NSViewRepresentable {
                 if effectView.appearance?.name != appearanceName {
                     effectView.appearance = targetAppearance
                 }
+                if usesRoundedMask {
+                    effectView.wantsLayer = true
+                    effectView.layer?.cornerRadius = cornerRadius
+                    effectView.layer?.cornerCurve = .continuous
+                    effectView.layer?.masksToBounds = true
+                }
             } else if let existing = blurEffectView {
                 existing.removeFromSuperview()
                 blurEffectView = nil
+            }
+
+            if usesRoundedMask {
+                window.invalidateShadow()
             }
         }
     }

@@ -26,6 +26,7 @@ struct DiagnosticsBuilderTests {
             optionAsAlt: .left,
             copyOnSelect: true,
             customKeybindingCount: 2,
+            quickTerminalConfigured: true,
             notificationsEnabled: true,
             notificationThresholdSeconds: 5,
             presetCount: 3,
@@ -64,6 +65,7 @@ struct DiagnosticsBuilderTests {
         #expect(report.contains("- option_as_alt: left"))
         #expect(report.contains("- copy_on_select: true"))
         #expect(report.contains("- custom_keybindings: 2"))
+        #expect(report.contains("- quick_terminal_configured: true"))
         #expect(report.contains("- secure_keyboard_entry: false"))
         #expect(report.contains("- notifications: true (threshold: 5s)"))
         #expect(report.contains("- presets: 3"))
@@ -115,6 +117,7 @@ struct DiagnosticsBuilderTests {
         #expect(followingReport.contains("- background_blur: false"))
         #expect(followingReport.contains("- copy_on_select: false"))
         #expect(followingReport.contains("- custom_keybindings: 0"))
+        #expect(followingReport.contains("- quick_terminal_configured: false"))
         #expect(followingReport.contains("- secure_keyboard_entry: true"))
     }
 

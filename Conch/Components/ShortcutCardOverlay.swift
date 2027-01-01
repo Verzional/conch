@@ -70,6 +70,7 @@ struct ShortcutKeycap: View {
 @MainActor
 struct ShortcutCardOverlay: View {
     var keybindings: KeybindingMap = .default
+    var quickTerminalHotkey: KeyCombo? = nil
     let onDismiss: () -> Void
 
     @FocusState private var isCardFocused: Bool
@@ -179,6 +180,13 @@ struct ShortcutCardOverlay: View {
                     ),
                     ShortcutEntry("History Search", keycaps: [ShortcutKeycapDisplay(["⌃", "R"])]),
                     ShortcutEntry("Copy Last Block", keycaps: [display(for: .copyLastBlock)]),
+                    ShortcutEntry(
+                        "Quick Terminal",
+                        keycaps: [
+                            quickTerminalHotkey.map { ShortcutKeycapDisplay($0.keycapTokens) }
+                                ?? .unbound
+                        ]
+                    ),
                     ShortcutEntry(
                         "New / Close Window",
                         keycaps: [

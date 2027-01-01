@@ -44,6 +44,7 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
     let optionAsAlt: OptionAsAltMode
     let copyOnSelect: Bool
     let customKeybindingCount: Int
+    let quickTerminalConfigured: Bool
     let secureKeyboardEntryEnabled: Bool
     let notificationsEnabled: Bool
     let notificationThresholdSeconds: Int
@@ -83,6 +84,7 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         optionAsAlt: OptionAsAltMode,
         copyOnSelect: Bool = false,
         customKeybindingCount: Int = 0,
+        quickTerminalConfigured: Bool = false,
         secureKeyboardEntryEnabled: Bool = false,
         notificationsEnabled: Bool,
         notificationThresholdSeconds: Int,
@@ -121,6 +123,7 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         self.optionAsAlt = optionAsAlt
         self.copyOnSelect = copyOnSelect
         self.customKeybindingCount = customKeybindingCount
+        self.quickTerminalConfigured = quickTerminalConfigured
         self.secureKeyboardEntryEnabled = secureKeyboardEntryEnabled
         self.notificationsEnabled = notificationsEnabled
         self.notificationThresholdSeconds = notificationThresholdSeconds
@@ -215,6 +218,7 @@ nonisolated enum DiagnosticsBuilder {
             "- option_as_alt: \(snapshot.optionAsAlt.rawValue)",
             "- copy_on_select: \(snapshot.copyOnSelect)",
             "- custom_keybindings: \(snapshot.customKeybindingCount)",
+            "- quick_terminal_configured: \(snapshot.quickTerminalConfigured)",
             "- secure_keyboard_entry: \(snapshot.secureKeyboardEntryEnabled)",
             "- notifications: \(snapshot.notificationsEnabled) (threshold: \(snapshot.notificationThresholdSeconds)s)",
             "- presets: \(snapshot.presetCount)",

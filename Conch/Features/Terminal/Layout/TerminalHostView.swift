@@ -7,7 +7,9 @@ import UniformTypeIdentifiers
 struct TerminalHostView: View {
     let appState: AppState
     var notificationCoordinator: NotificationCoordinator? = nil
+    var isHostVisible: Bool = true
     var onRequestCloseFocusedPane: (() -> Void)? = nil
+    var onSurfaceClosed: ((_ paneID: UUID, _ tabID: UUID, _ processAlive: Bool) -> Void)? = nil
 
     @State private var inputBridge = ActiveTerminalInputBridge()
     @State private var isCanvasDropTargeted = false
@@ -26,7 +28,8 @@ struct TerminalHostView: View {
                 ForEach(appState.workspaces) { workspace in
                     ForEach(workspace.tabs) { tab in
                         let isActive =
-                            workspace.id == appState.activeWorkspace?.id
+                            isHostVisible
+                            && workspace.id == appState.activeWorkspace?.id
                             && tab.id == workspace.activeTab?.id
 
                         TerminalTabContainerView(
@@ -36,7 +39,8 @@ struct TerminalHostView: View {
                             appState: appState,
                             inputBridge: inputBridge,
                             notificationCoordinator: notificationCoordinator,
-                            onRequestCloseFocusedPane: onRequestCloseFocusedPane
+                            onRequestCloseFocusedPane: onRequestCloseFocusedPane,
+                            onSurfaceClosed: onSurfaceClosed
                         )
                     }
                 }
@@ -130,6 +134,7 @@ private struct TerminalTabContainerView: View {
     let inputBridge: ActiveTerminalInputBridge
     let notificationCoordinator: NotificationCoordinator?
     let onRequestCloseFocusedPane: (() -> Void)?
+    let onSurfaceClosed: ((_ paneID: UUID, _ tabID: UUID, _ processAlive: Bool) -> Void)?
 
     private var reservedInputBarHeight: CGFloat {
         let activeBarHeight =
@@ -150,7 +155,8 @@ private struct TerminalTabContainerView: View {
                 appState: appState,
                 inputBridge: inputBridge,
                 notificationCoordinator: notificationCoordinator,
-                onRequestCloseFocusedPane: onRequestCloseFocusedPane
+                onRequestCloseFocusedPane: onRequestCloseFocusedPane,
+                onSurfaceClosed: onSurfaceClosed
             )
 
             if reservedInputBarHeight > 0 {

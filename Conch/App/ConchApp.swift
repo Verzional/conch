@@ -601,6 +601,14 @@ private struct ConchCommands: Commands {
             }
         }
 
+        CommandGroup(after: .windowSize) {
+            Divider()
+
+            Button("Toggle Quick Terminal") {
+                coordinator.toggleQuickTerminal()
+            }
+        }
+
         CommandGroup(replacing: .help) {
             Button("Keyboard Shortcuts") {
                 activeAppState?.toggleShortcutCard()
@@ -624,6 +632,11 @@ private struct ConchCommands: Commands {
     private func handleCloseShortcut() {
         if let keyWindow = NSApp.keyWindow, WindowClassifier.isSettingsWindow(keyWindow) {
             keyWindow.performClose(nil)
+            return
+        }
+
+        if let keyWindow = NSApp.keyWindow, WindowClassifier.isQuickTerminalWindow(keyWindow) {
+            coordinator.quickTerminalController.requestCloseCommandW()
             return
         }
 
@@ -665,6 +678,7 @@ extension KeyIdentifier {
         case .equals: "="
         case .plus: "+"
         case .minus: "-"
+        case .grave: "`"
         case .return: .return
         case .left: .leftArrow
         case .right: .rightArrow

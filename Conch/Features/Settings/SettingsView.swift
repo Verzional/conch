@@ -43,8 +43,11 @@ struct SettingsView: View {
     @State private var installedFontFamilies: [String] = []
     @State private var openGeneration = 0
     @State private var recordingAction: KeybindingAction? = nil
+    @State private var isRecordingQuickTerminalHotkey = false
     @State private var shortcutFeedback: String? = nil
     @State private var shortcutFeedbackTask: Task<Void, Never>? = nil
+    @State private var quickTerminalFeedback: String? = nil
+    @State private var quickTerminalFeedbackTask: Task<Void, Never>? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -117,9 +120,16 @@ struct SettingsView: View {
             if recordingAction != nil {
                 recordingAction = nil
             }
+            if isRecordingQuickTerminalHotkey {
+                isRecordingQuickTerminalHotkey = false
+            }
             if shortcutFeedback != nil {
                 shortcutFeedbackTask?.cancel()
                 shortcutFeedback = nil
+            }
+            if quickTerminalFeedback != nil {
+                quickTerminalFeedbackTask?.cancel()
+                quickTerminalFeedback = nil
             }
         }
         .onChange(of: coordinator.config) { _, newConfig in
@@ -132,8 +142,11 @@ struct SettingsView: View {
         }
         .onDisappear {
             recordingAction = nil
+            isRecordingQuickTerminalHotkey = false
             shortcutFeedbackTask?.cancel()
             shortcutFeedback = nil
+            quickTerminalFeedbackTask?.cancel()
+            quickTerminalFeedback = nil
             commitDrafts()
         }
     }
@@ -245,6 +258,38 @@ struct SettingsView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.canvas)
+        .background(
+            ShortcutRecorderKeyMonitor(
+                isActive: recordingAction != nil || isRecordingQuickTerminalHotkey,
+                onCapture: { combo in
+                    if isRecordingQuickTerminalHotkey {
+                        handleRecordedQuickTerminalHotkey(combo)
+                    } else {
+                        handleRecordedShortcut(combo)
+                    }
+                },
+                onUnbind: {
+                    if isRecordingQuickTerminalHotkey {
+                        handleClearQuickTerminalHotkey()
+                    } else {
+                        handleUnbindRecordedAction()
+                    }
+                },
+                onCancel: {
+                    recordingAction = nil
+                    isRecordingQuickTerminalHotkey = false
+                },
+                onInvalidKey: {
+                    let message = "Include a modifier key (⌘, ⌃, ⌥, or ⇧)"
+                    if isRecordingQuickTerminalHotkey {
+                        showQuickTerminalFeedback(message)
+                    } else {
+                        showShortcutFeedback(message)
+                    }
+                }
+            )
+            .allowsHitTesting(false)
+        )
     }
 
     private var footer: some View {
@@ -536,6 +581,116 @@ struct SettingsView: View {
                     }
                 }
 
+                section("QUICK TERMINAL") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        SettingsGroupCard {
+                            SettingsRow(label: "Global Hotkey") {
+                                HStack(spacing: 6) {
+                                    if config.quickTerminalHotkey != nil {
+                                        MonochromeIconButton(
+                                            symbol: "xmark",
+                                            help: "Clear Quick Terminal Hotkey",
+                                            size: 24
+                                        ) {
+                                            handleClearQuickTerminalHotkey()
+                                        }
+                                    }
+
+                                    ShortcutRecorderButton(
+                                        combo: config.quickTerminalHotkey,
+                                        isRecording: isRecordingQuickTerminalHotkey,
+                                        actionTitle: "Quick Terminal"
+                                    ) {
+                                        recordingAction = nil
+                                        isRecordingQuickTerminalHotkey.toggle()
+                                    }
+                                }
+                                .frame(
+                                    width: Self.controlWidth,
+                                    height: Self.controlHeight,
+                                    alignment: .trailing
+                                )
+                            }
+
+                            SettingsRowDivider()
+
+                            SettingsRow(label: "Position") {
+                                MonochromeSegmentedControl(
+                                    options: QuickTerminalPosition.allCases,
+                                    selection: quickTerminalPositionBinding,
+                                    title: \.displayName,
+                                    width: Self.controlWidth,
+                                    height: Self.controlHeight
+                                )
+                            }
+
+                            SettingsRowDivider()
+
+                            let clampedSize = ConchConfig.clampedQuickTerminalSize(
+                                config.quickTerminalSize
+                            )
+                            let sizePercent = Int((clampedSize * 100.0).rounded())
+
+                            SettingsRow(label: "Height") {
+                                HStack(spacing: 10) {
+                                    Text("\(sizePercent)%")
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .monospacedDigit()
+                                        .foregroundStyle(palette.textPrimary)
+
+                                    MonochromeStepper(
+                                        canDecrement: clampedSize
+                                            > ConchConfig.quickTerminalSizeRange.lowerBound + 0.001,
+                                        canIncrement: clampedSize
+                                            < ConchConfig.quickTerminalSizeRange.upperBound - 0.001,
+                                        decrementLabel: "Decrease Quick Terminal Height",
+                                        incrementLabel: "Increase Quick Terminal Height",
+                                        onDecrement: {
+                                            adjustQuickTerminalSize(by: -0.05)
+                                        },
+                                        onIncrement: {
+                                            adjustQuickTerminalSize(by: 0.05)
+                                        }
+                                    )
+                                }
+                                .frame(
+                                    width: Self.controlWidth,
+                                    height: Self.controlHeight,
+                                    alignment: .trailing
+                                )
+                            }
+
+                            SettingsRowDivider()
+
+                            SettingsRow(label: "Auto-Hide on Focus Loss") {
+                                MonochromeToggle(
+                                    label: "Auto-Hide on Focus Loss",
+                                    isOn: quickTerminalAutoHideBinding
+                                )
+                                .frame(
+                                    width: Self.controlWidth,
+                                    height: Self.controlHeight,
+                                    alignment: .trailing
+                                )
+                            }
+                        }
+
+                        if let message = quickTerminalWarningText {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle")
+                                    .font(.system(size: 10.5, weight: .medium))
+                                    .foregroundStyle(palette.errorRose.opacity(0.85))
+                                Text(message)
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(palette.textSecondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.tail)
+                            }
+                            .padding(.leading, 4)
+                        }
+                    }
+                }
+
                 section("NOTIFICATIONS") {
                     SettingsGroupCard {
                         SettingsRow(label: "Background Alerts") {
@@ -661,24 +816,6 @@ struct SettingsView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
         }
-        .background(
-            ShortcutRecorderKeyMonitor(
-                isActive: recordingAction != nil,
-                onCapture: { combo in
-                    handleRecordedShortcut(combo)
-                },
-                onUnbind: {
-                    handleUnbindRecordedAction()
-                },
-                onCancel: {
-                    recordingAction = nil
-                },
-                onInvalidKey: {
-                    showShortcutFeedback("Include a modifier key (⌘, ⌃, ⌥, or ⇧)")
-                }
-            )
-            .allowsHitTesting(false)
-        )
     }
 
     // MARK: Theme Control & Helpers
@@ -928,6 +1065,83 @@ struct SettingsView: View {
         coordinator.updateConfig(updated)
     }
 
+    private var quickTerminalPositionBinding: Binding<QuickTerminalPosition> {
+        Binding(
+            get: { coordinator.config.quickTerminalPosition },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.quickTerminalPosition = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
+    }
+
+    private var quickTerminalAutoHideBinding: Binding<Bool> {
+        Binding(
+            get: { coordinator.config.quickTerminalAutoHide },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.quickTerminalAutoHide = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
+    }
+
+    private var quickTerminalWarningText: String? {
+        if let quickTerminalFeedback {
+            return quickTerminalFeedback
+        }
+        if coordinator.globalHotKeyController.lastRegistrationFailed {
+            return "Shortcut unavailable — already in use by another app"
+        }
+        return nil
+    }
+
+    private func adjustQuickTerminalSize(by delta: Double) {
+        var updated = coordinator.config
+        updated.quickTerminalSize = ConchConfig.clampedQuickTerminalSize(
+            updated.quickTerminalSize + delta
+        )
+        coordinator.updateConfig(updated)
+    }
+
+    private func handleRecordedQuickTerminalHotkey(_ combo: KeyCombo) {
+        if KeybindingMap.isReservedSystemOrTerminalCombo(combo) {
+            let label = combo.keycapTokens.joined()
+            if combo == KeyCombo(modifiers: .control, key: .letter("r")) {
+                showQuickTerminalFeedback("\(label) is reserved for terminal history search")
+            } else {
+                showQuickTerminalFeedback("\(label) is reserved by macOS")
+            }
+            return
+        }
+        var updated = coordinator.config
+        updated.quickTerminalHotkey = combo
+        coordinator.updateConfig(updated)
+        isRecordingQuickTerminalHotkey = false
+        quickTerminalFeedbackTask?.cancel()
+        quickTerminalFeedback = nil
+    }
+
+    private func handleClearQuickTerminalHotkey() {
+        var updated = coordinator.config
+        updated.quickTerminalHotkey = nil
+        coordinator.updateConfig(updated)
+        isRecordingQuickTerminalHotkey = false
+        quickTerminalFeedbackTask?.cancel()
+        quickTerminalFeedback = nil
+    }
+
+    private func showQuickTerminalFeedback(_ message: String) {
+        quickTerminalFeedback = message
+        quickTerminalFeedbackTask?.cancel()
+        quickTerminalFeedbackTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            quickTerminalFeedback = nil
+        }
+    }
+
     private func adjustNotificationThreshold(by delta: Int) {
         var updated = coordinator.config
         updated.notificationThresholdSeconds = ConchConfig.clampedNotificationThreshold(
@@ -950,8 +1164,11 @@ struct SettingsView: View {
 
     private func resetDefaults() {
         recordingAction = nil
+        isRecordingQuickTerminalHotkey = false
         shortcutFeedbackTask?.cancel()
         shortcutFeedback = nil
+        quickTerminalFeedbackTask?.cancel()
+        quickTerminalFeedback = nil
         coordinator.updateConfig(.default)
         loadDrafts()
     }
