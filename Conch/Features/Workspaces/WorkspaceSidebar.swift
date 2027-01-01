@@ -70,6 +70,9 @@ struct WorkspaceSidebar: View {
                                     canRemove: true,
                                     isDragging: isDragging,
                                     onSelect: { appState.activeWorkspaceID = workspace.id },
+                                    onOpenWorktrees: {
+                                        appState.openWorktreesOverlay(for: workspace.id)
+                                    },
                                     onRemove: {
                                         if let onRequestRemoveWorkspace {
                                             onRequestRemoveWorkspace(workspace.id)
@@ -226,6 +229,7 @@ private struct WorkspaceRow: View {
     let canRemove: Bool
     let isDragging: Bool
     let onSelect: () -> Void
+    let onOpenWorktrees: () -> Void
     let onRemove: () -> Void
 
     @State private var isHovered = false
@@ -322,6 +326,9 @@ private struct WorkspaceRow: View {
         .contextMenu {
             Button("Reveal in Finder") {
                 NSWorkspace.shared.activateFileViewerSelecting([workspace.rootURL])
+            }
+            if workspace.gitBranch != nil {
+                Button("Git Worktrees…", action: onOpenWorktrees)
             }
             if canRemove {
                 Divider()

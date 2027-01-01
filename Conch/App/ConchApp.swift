@@ -289,6 +289,14 @@ private struct ConchWindowRootView: View {
             onRequestRemoveWorkspace: { [weak coordinator] workspaceID in
                 coordinator?.requestRemoveWorkspace(id: workspaceID, in: appState)
             },
+            onRequestRemoveWorktree: { [weak coordinator] worktree, repoURL, onComplete in
+                coordinator?.requestRemoveWorktree(
+                    worktree,
+                    in: repoURL,
+                    appState: appState,
+                    onComplete: onComplete
+                )
+            },
             onOpenConfigAtLine: { [weak coordinator] line in
                 coordinator?.openConfigAtLine(line)
             },
@@ -459,6 +467,10 @@ private struct ConchCommands: Commands {
 
             Button("Unstaged Changes") { activeAppState?.toggleUnstagedPopover() }
                 .conchKeyboardShortcut(.toggleUnstaged, in: keybindings)
+
+            Button("Git Worktrees…") { activeAppState?.toggleWorktreesOverlay() }
+                .conchKeyboardShortcut(.toggleWorktrees, in: keybindings)
+                .disabled(activeAppState?.activeWorkspace == nil)
 
             Divider()
 

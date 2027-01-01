@@ -70,6 +70,9 @@ final class AppState {
                 if isTerminalSearchOpen {
                     isTerminalSearchOpen = false
                 }
+                if isWorktreesOverlayPresented {
+                    isWorktreesOverlayPresented = false
+                }
                 if !isRestoringSession {
                     if let activeTabID = activeWorkspace?.activeTab?.id {
                         notificationCoordinator?.cancelPendingNotification(for: activeTabID)
@@ -86,6 +89,7 @@ final class AppState {
                 if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
                 if isTerminalSearchOpen { isTerminalSearchOpen = false }
                 if isShortcutCardOpen { isShortcutCardOpen = false }
+                if isWorktreesOverlayPresented { isWorktreesOverlayPresented = false }
             }
         }
     }
@@ -98,6 +102,7 @@ final class AppState {
                 if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
                 if isTerminalSearchOpen { isTerminalSearchOpen = false }
                 if isShortcutCardOpen { isShortcutCardOpen = false }
+                if isWorktreesOverlayPresented { isWorktreesOverlayPresented = false }
             }
         }
     }
@@ -107,6 +112,7 @@ final class AppState {
                 if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
                 if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
                 if isShortcutCardOpen { isShortcutCardOpen = false }
+                if isWorktreesOverlayPresented { isWorktreesOverlayPresented = false }
             }
         }
     }
@@ -116,9 +122,23 @@ final class AppState {
                 if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
                 if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
                 if isTerminalSearchOpen { isTerminalSearchOpen = false }
+                if isWorktreesOverlayPresented { isWorktreesOverlayPresented = false }
             }
         }
     }
+    var isWorktreesOverlayPresented: Bool = false {
+        didSet {
+            if isWorktreesOverlayPresented {
+                if isQuickSwitcherOpen { isQuickSwitcherOpen = false }
+                if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
+                if isTerminalSearchOpen { isTerminalSearchOpen = false }
+                if isShortcutCardOpen { isShortcutCardOpen = false }
+            } else {
+                worktreesTargetWorkspaceID = nil
+            }
+        }
+    }
+    var worktreesTargetWorkspaceID: UUID? = nil
     var blockCopyRequest: BlockCopyRequest?
     var clearScrollbackRequest: ClearScrollbackRequest?
     var searchCommandRequest: SearchCommandRequest?
@@ -151,6 +171,15 @@ final class AppState {
 
     var activeWorkspace: Workspace? {
         workspaces.first { $0.id == activeWorkspaceID } ?? workspaces.first
+    }
+
+    var worktreesTargetWorkspace: Workspace? {
+        if let worktreesTargetWorkspaceID,
+            let targeted = workspaces.first(where: { $0.id == worktreesTargetWorkspaceID })
+        {
+            return targeted
+        }
+        return activeWorkspace
     }
 
     var availableRecentWorkspaceURLs: [URL] {
@@ -250,8 +279,10 @@ final class AppState {
     @discardableResult
     func addWorkspace(url: URL) -> Workspace {
         let standardized = url.standardizedFileURL
-        if let existing = workspaces.first(where: { $0.rootURL.standardizedFileURL == standardized }
-        ) {
+        let canonical = GitWorktreeParser.canonicalPath(for: standardized)
+        if let existing = workspaces.first(where: {
+            GitWorktreeParser.canonicalPath(for: $0.rootURL) == canonical
+        }) {
             activeWorkspaceID = existing.id
             recordRecentWorkspace(standardized)
             return existing
@@ -448,6 +479,22 @@ final class AppState {
         }
     }
 
+    func toggleWorktreesOverlay(for workspaceID: UUID? = nil) {
+        let resolvedTargetID = workspaceID ?? activeWorkspace?.id
+        if isWorktreesOverlayPresented,
+            workspaceID == nil || worktreesTargetWorkspace?.id == resolvedTargetID
+        {
+            isWorktreesOverlayPresented = false
+            return
+        }
+        openWorktreesOverlay(for: workspaceID)
+    }
+
+    func openWorktreesOverlay(for workspaceID: UUID?) {
+        worktreesTargetWorkspaceID = workspaceID ?? activeWorkspace?.id
+        isWorktreesOverlayPresented = true
+    }
+
     func openUnstagedFile(_ file: WorkspaceGitFile, in workspace: Workspace) {
         guard file.status != .deleted,
             let fileURL = try? WorkspaceWatcherFilter.resolvedFileURL(
@@ -501,6 +548,7 @@ final class AppState {
         if isUnstagedPopoverOpen { isUnstagedPopoverOpen = false }
         if isTerminalSearchOpen { isTerminalSearchOpen = false }
         if isShortcutCardOpen { isShortcutCardOpen = false }
+        if isWorktreesOverlayPresented { isWorktreesOverlayPresented = false }
     }
 
     func focusTab(workspaceID: UUID, tabID: UUID, paneID: UUID? = nil) {

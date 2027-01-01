@@ -19,6 +19,7 @@ struct TerminalSplitContainerView: View {
             || appState.isUnstagedPopoverOpen
             || appState.isTerminalSearchOpen
             || appState.isShortcutCardOpen
+            || appState.isWorktreesOverlayPresented
     }
 
     var body: some View {

@@ -118,6 +118,12 @@ struct KeybindingsTests {
         #expect(map.isDefault)
         #expect(!map.isCustomized(.newTab))
         #expect(map.combo(for: .reopenClosed) == KeyCombo(modifiers: [.command, .shift], key: .letter("t")))
+        #expect(
+            map.combo(for: .toggleWorktrees)
+                == KeyCombo(modifiers: [.command, .shift], key: .letter("b"))
+        )
+        #expect(
+            map.action(matching: KeyCombo(modifiers: [.command, .shift], key: .letter("b"))) == .toggleWorktrees)
         #expect(map.action(matching: KeyCombo(modifiers: .command, key: .letter("t"))) == .newTab)
 
         let customCombo = try #require(KeyCombo.parse("cmd+j"))

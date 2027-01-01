@@ -448,6 +448,66 @@ final class AppWindowCoordinator {
         )
     }
 
+    func requestRemoveWorktree(
+        _ worktree: GitWorktree,
+        in repoDirectoryURL: URL,
+        appState: AppState,
+        onComplete: @escaping (Result<Void, Error>) -> Void
+    ) {
+        let canonicalTarget = GitWorktreeParser.canonicalPath(for: worktree.url)
+        var matchingOpenWorkspaces: [(appState: AppState, workspace: Workspace)] = []
+        let allStates: [AppState] = {
+            let sessionStates = allWindowSessions.map(\.appState)
+            if sessionStates.contains(where: { $0 === appState }) {
+                return sessionStates
+            }
+            return sessionStates + [appState]
+        }()
+
+        for state in allStates {
+            for workspace in state.workspaces
+            where GitWorktreeParser.canonicalPath(for: workspace.rootURL) == canonicalTarget {
+                matchingOpenWorkspaces.append((state, workspace))
+            }
+        }
+
+        let activeTabCount = matchingOpenWorkspaces.reduce(0) {
+            $0 + $1.workspace.activeTabCount
+        }
+
+        let executeRemoval: () -> Void = {
+            Task {
+                do {
+                    try await GitWorktreeService.removeWorktree(worktree, in: repoDirectoryURL)
+                    for match in matchingOpenWorkspaces {
+                        match.appState.removeWorkspace(id: match.workspace.id)
+                    }
+                    onComplete(.success(()))
+                } catch {
+                    onComplete(.failure(error))
+                }
+            }
+        }
+
+        guard activeTabCount > 0 else {
+            executeRemoval()
+            return
+        }
+
+        let targetWindow = window(for: appState)
+        guard targetWindow?.attachedSheet == nil else {
+            onComplete(.failure(CancellationError()))
+            return
+        }
+
+        confirmCloseHandler(
+            .workspace(workspaceName: worktree.folderName, activeTabCount: activeTabCount),
+            targetWindow,
+            executeRemoval,
+            { onComplete(.failure(CancellationError())) }
+        )
+    }
+
     func handleWindowShouldClose(windowID: UUID, sender: NSWindow) -> Bool {
         guard let session = sessions[windowID] else { return true }
         if isTerminatingConfirmed || session.isConfirmedWindowClose {

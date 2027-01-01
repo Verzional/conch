@@ -102,6 +102,7 @@ struct ShortcutCardOverlay: View {
                     ShortcutEntry("Quick Switcher", keycaps: [display(for: .quickSwitcher)]),
                     ShortcutEntry("Toggle Sidebar", keycaps: [display(for: .toggleSidebar)]),
                     ShortcutEntry("Unstaged Changes", keycaps: [display(for: .toggleUnstaged)]),
+                    ShortcutEntry("Git Worktrees", keycaps: [display(for: .toggleWorktrees)]),
                     ShortcutEntry(
                         "Prev / Next",
                         keycaps: [

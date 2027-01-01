@@ -120,7 +120,7 @@ struct OverlayTextField: NSViewRepresentable {
     var font: NSFont = NSFont.monospacedSystemFont(ofSize: 12, weight: .regular)
     let textColor: NSColor
     let placeholderColor: NSColor
-    let focusRequestID: UUID
+    var focusRequestID: UUID? = nil
     var selectAllOnFocus: Bool = false
     var caretToEndOnFocus: Bool = false
     var onMoveUp: (() -> Void)? = nil
@@ -153,7 +153,9 @@ struct OverlayTextField: NSViewRepresentable {
         applyAppearance(to: field, coordinator: context.coordinator)
         field.stringValue = text
         context.coordinator.lastFocusRequestID = focusRequestID
-        field.requestFocus(selectAll: selectAllOnFocus, caretToEnd: caretToEndOnFocus)
+        if focusRequestID != nil {
+            field.requestFocus(selectAll: selectAllOnFocus, caretToEnd: caretToEndOnFocus)
+        }
         return field
     }
 
@@ -165,7 +167,7 @@ struct OverlayTextField: NSViewRepresentable {
             field.stringValue = text
         }
 
-        if context.coordinator.lastFocusRequestID != focusRequestID {
+        if let focusRequestID, context.coordinator.lastFocusRequestID != focusRequestID {
             context.coordinator.lastFocusRequestID = focusRequestID
             field.requestFocus(selectAll: selectAllOnFocus, caretToEnd: caretToEndOnFocus)
         }

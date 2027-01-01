@@ -86,6 +86,8 @@ struct TerminalHostShortcutsTests {
         #expect(isHost("D", [.command, .shift]))
         #expect(isHost("u", [.command, .shift]))
         #expect(isHost("U", [.command, .shift]))
+        #expect(isHost("b", [.command, .shift]))
+        #expect(isHost("B", [.command, .shift]))
         #expect(isHost("c", [.command, .shift]))
         #expect(isHost("C", [.command, .shift]))
         #expect(isHost("g", [.command, .shift]))
@@ -266,6 +268,35 @@ struct TerminalHostShortcutsTests {
                 charactersIgnoringModifiers: "k",
                 keyCode: 40,
                 modifierFlags: [.command],
+                keybindings: custom
+            )
+        )
+
+        // Rebinding and unbinding `toggle_worktrees` (`⌘⇧B`) routes dynamically.
+        let cmdShiftY = try #require(KeyCombo.parse("cmd+shift+y"))
+        custom.set(cmdShiftY, for: .toggleWorktrees)
+        #expect(
+            TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "y",
+                keyCode: 16,
+                modifierFlags: [.command, .shift],
+                keybindings: custom
+            )
+        )
+        #expect(
+            !TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "b",
+                keyCode: 11,
+                modifierFlags: [.command, .shift],
+                keybindings: custom
+            )
+        )
+        custom.set(nil, for: .toggleWorktrees)
+        #expect(
+            !TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "y",
+                keyCode: 16,
+                modifierFlags: [.command, .shift],
                 keybindings: custom
             )
         )

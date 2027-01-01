@@ -409,6 +409,7 @@ nonisolated enum KeybindingAction: String, CaseIterable, Identifiable, Sendable 
     case quickSwitcher = "quick_switcher"
     case toggleSidebar = "toggle_sidebar"
     case toggleUnstaged = "toggle_unstaged"
+    case toggleWorktrees = "toggle_worktrees"
     case previousWorkspace = "previous_workspace"
     case nextWorkspace = "next_workspace"
 
@@ -450,7 +451,7 @@ nonisolated enum KeybindingAction: String, CaseIterable, Identifiable, Sendable 
     var category: KeybindingCategory {
         switch self {
         case .addWorkspace, .removeWorkspace, .quickSwitcher, .toggleSidebar,
-            .toggleUnstaged, .previousWorkspace, .nextWorkspace:
+            .toggleUnstaged, .toggleWorktrees, .previousWorkspace, .nextWorkspace:
             .workspaces
         case .newTab, .closePaneOrTab, .reopenClosed, .previousTab, .nextTab:
             .tabs
@@ -476,6 +477,7 @@ nonisolated enum KeybindingAction: String, CaseIterable, Identifiable, Sendable 
         case .quickSwitcher: "Quick Switcher"
         case .toggleSidebar: "Toggle Sidebar"
         case .toggleUnstaged: "Unstaged Changes"
+        case .toggleWorktrees: "Git Worktrees"
         case .previousWorkspace: "Previous Workspace"
         case .nextWorkspace: "Next Workspace"
         case .newTab: "New Tab"
@@ -515,6 +517,7 @@ nonisolated enum KeybindingAction: String, CaseIterable, Identifiable, Sendable 
         case .quickSwitcher: KeyCombo(modifiers: .command, key: .letter("p"))
         case .toggleSidebar: KeyCombo(modifiers: .command, key: .letter("b"))
         case .toggleUnstaged: KeyCombo(modifiers: [.command, .shift], key: .letter("u"))
+        case .toggleWorktrees: KeyCombo(modifiers: [.command, .shift], key: .letter("b"))
         case .previousWorkspace: KeyCombo(modifiers: [.control, .shift], key: .up)
         case .nextWorkspace: KeyCombo(modifiers: [.control, .shift], key: .down)
         case .newTab: KeyCombo(modifiers: .command, key: .letter("t"))

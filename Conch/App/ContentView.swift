@@ -11,6 +11,7 @@ struct ContentView: View {
     var onRequestCloseTab: ((UUID, Workspace) -> Void)? = nil
     var onRequestCloseFocusedPane: (() -> Void)? = nil
     var onRequestRemoveWorkspace: ((UUID) -> Void)? = nil
+    var onRequestRemoveWorktree: ((GitWorktree, URL, @escaping (Result<Void, Error>) -> Void) -> Void)? = nil
     var onOpenConfigAtLine: ((Int?) -> Void)? = nil
     var onDismissConfigWarnings: (() -> Void)? = nil
     @State private var isFullScreen = false
@@ -52,6 +53,16 @@ struct ContentView: View {
                 WorkspaceQuickSwitcher(appState: appState)
                     .transition(.opacity)
                     .zIndex(30)
+            }
+
+            if appState.isWorktreesOverlayPresented {
+                WorktreesOverlay(
+                    appState: appState,
+                    hostWindowProvider: hostWindowProvider,
+                    onRequestRemoveWorktree: onRequestRemoveWorktree
+                )
+                .transition(.opacity)
+                .zIndex(32)
             }
 
             if appState.isShortcutCardOpen {
