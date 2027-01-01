@@ -20,7 +20,7 @@
 | **v1.0.0 Sprint B** | Follow System Theme Mode & Fixed-Pitch Font Picker | `DONE` | 2 / 2 | Live 7:7 macOS Light ↔ Dark theme sync & `NSFontManager` fixed-pitch font picker |
 | **v1.0.0 P1 Polish** | Terminal Context Menu & Secure Keyboard Entry | `DONE` | 2 / 2 | Native right-click terminal menu (`Shift` TUI bypass) & balanced Carbon Secure Keyboard Entry |
 | **Post-1.0 P2** | Custom Themes, Visual Knobs, Shell Hardening, Ergonomics & Universal Binary | `DONE` | 5 / 5 | Custom themes, visual knobs, shell hardening, `copy_on_select`, `⌘⇧T`, `[keybindings]` & Universal `arm64`+`x86_64` |
-| **Post-1.0 P3** | Dedicated Git Worktree UI (`⌘⇧B`) | `DONE` | 1 / 1 | Floating `WorktreesOverlay`, isolated `GitWorktreeService`, safe non-forced removal & full test coverage |
+| **Post-1.0 P3** | Git Worktrees (`⌘⇧B`), Quick Terminal & Split Drag-Drop | `IN PROGRESS` | 2 / 3 | `WorktreesOverlay`, Drop-Down Quick Terminal, and Split Pane Drag-and-Drop |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -218,11 +218,15 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
 
 ---
 
-## Post-1.0 P3: Parallel Agent Workflows (`DONE`)
+## Post-1.0 P3: Parallel Agent Workflows & Ergonomics (`IN PROGRESS`)
 
 - [x] **P3.1 — Dedicated Git Worktree UI (`⌘⇧B`)**
   - Added pure Foundation-only `GitWorktreeModels.swift` (models, `git worktree list --porcelain -z` parser, branch/destination validator, fuzzy matcher) and stateless off-`@MainActor` `GitWorktreeService.swift` (`list`, `listLocalBranches`, `--`-guarded `add`, strictly non-forced `remove`, `prune`) while keeping `WorkspaceWatcher.swift` read-only (`ADR-007`, `ADR-012`).
   - Added `WorktreesOverlay.swift` (`10pt` opaque Calm Monochrome floating card with browse/filter/open, inline new/existing branch creation with sibling destination suggestion and window-anchored `NSOpenPanel`, safe removal with `ActiveProcessGuard` via `AppWindowCoordinator`, and stale-worktree pruning) plus `⌘⇧B` (`toggle_worktrees`), sidebar context menu entry, `Workspaces` menu item, and `⌘/` Shortcut Card entry.
+- [x] **P3.2a — Global Drop-Down Quick Terminal (`GlobalHotKeyController`, `QuickTerminalController`)**
+  - Added `KeyIdentifier.grave` (backtick) + pure Carbon virtual-key/modifier mapping in `Keybindings.swift`, `quick_terminal_*` config schema (`quick_terminal_hotkey`, `quick_terminal_position`, `quick_terminal_size`, `quick_terminal_autohide`) in `ConchConfig.swift`, testable Carbon `GlobalHotKeyController` in `Utilities/`, and lazy non-persisted drop-down `QuickTerminalPanel` + `QuickTerminalController` in `App/` with Space-preserving `.canJoinAllSpaces` + `.fullScreenAuxiliary`, Metal pause when hidden, `Window → Toggle Quick Terminal`, Settings → **General** `QUICK TERMINAL` controls, `⌘/` Shortcut Card entry, and Diagnostics reporting (`ADR-013`).
+- [ ] **P3.2b — Split Pane Drag-and-Drop**
+  - Drag split panes to reorder/re-dock within a tab without tearing down live PTYs.
 
 ---
 

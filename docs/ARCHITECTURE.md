@@ -58,6 +58,7 @@ Conch/                                  # Outer Git repository root
 │   ├── App/                            # Entry point, multi-window coordination, root layout, window state
 │   │   ├── ConchApp.swift              # @main, WindowGroup, ConchAppDelegate, menu bar commands & shortcuts
 │   │   ├── AppWindowCoordinator.swift  # Shared SQLite/config/notification coordinator & Option A window registry
+│   │   ├── QuickTerminalController.swift # Lazy non-persisted drop-down NSPanel Quick Terminal & pure geometry layout
 │   │   ├── WindowLifecycleObserver.swift # NSWindow close/key/delegate observer & active-process close proxy
 │   │   ├── AppState.swift              # @Observable per-window state, overlays & config sync
 │   │   ├── AppState+TabsAndSplits.swift # Tab lifecycle, preset spawning & split-tree actions
@@ -145,6 +146,7 @@ Conch/                                  # Outer Git repository root
 │       ├── EnvironmentDetector.swift   # One-time first-run editor & AI CLI auto-detection
 │       ├── ExternalEditorLauncher.swift # Shared FileLocation + external editor CLI/NSWorkspace launcher
 │       ├── ExternalFolderResolver.swift # Pure folder/package validation, pasteboard reader & FolderDropHandler
+│       ├── GlobalHotKeyController.swift # Testable Carbon RegisterEventHotKey global hotkey lifecycle controller
 │       ├── NotificationCoordinator.swift # Native macOS UNUserNotificationCenter alerts & cross-window click-to-focus
 │       ├── PathDisplayFormatter.swift  # Compact home-relative & truncated path display formatter
 │       ├── ProcessLimits.swift         # Startup RLIMIT_NOFILE elevation above macOS GUI 256 default
@@ -153,7 +155,7 @@ Conch/                                  # Outer Git repository root
 │       ├── SystemAppearanceObserver.swift # Live NSApp.effectiveAppearance KVO observer for Follow System themes
 │       ├── TitlebarDragRegion.swift    # Custom hidden-titlebar drag & double-click fill/zoom handler
 │       ├── WindowBackgroundSync.swift  # Synchronizes NSWindow.backgroundColor & appearance with active theme
-│       ├── WindowClassifier.swift      # Distinguishes terminal windows from standalone Settings windows
+│       ├── WindowClassifier.swift      # Distinguishes terminal windows from Settings & Quick Terminal panels
 │       └── WindowFullScreenReader.swift # Full-screen observer + ProMotion DirectScanoutGuardWindow
 ├── ConchTests/                         # Swift Testing unit tests (mirrored VSA layout)
 │   ├── App/
