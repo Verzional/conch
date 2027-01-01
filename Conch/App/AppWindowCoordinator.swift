@@ -59,6 +59,7 @@ final class AppWindowCoordinator {
         let id: UUID
         let appState: AppState
         let isPrimary: Bool
+        let inputBridge = ActiveTerminalInputBridge()
         weak var window: NSWindow?
         var isConfirmedWindowClose: Bool = false
         var isConfirmingWindowClose: Bool = false
@@ -77,6 +78,8 @@ final class AppWindowCoordinator {
     var dismissedWarningsFingerprint: String?
     var diagnosticsToastWindowID: UUID?
     var diagnosticsToastToken: UUID?
+    var activePaneDrag: PaneDragSource? = nil
+    private(set) var openWindowCount: Int = 0
 
     @ObservationIgnored let sessionStore: SQLiteSessionStore
     @ObservationIgnored let notificationCoordinator: NotificationCoordinator
@@ -136,10 +139,6 @@ final class AppWindowCoordinator {
 
     var resolvedTheme: ResolvedConchTheme {
         config.resolvedTheme(systemIsDark: isSystemDarkMode, customThemes: customThemes)
-    }
-
-    var openWindowCount: Int {
-        sessions.count
     }
 
     var hasPrimaryWindow: Bool {
@@ -260,6 +259,7 @@ final class AppWindowCoordinator {
         let session = WindowSession(id: windowID, appState: appState, isPrimary: isPrimary)
         sessions[windowID] = session
         sessionOrder.append(windowID)
+        openWindowCount = sessions.count
         if lastActiveWindowID == nil {
             lastActiveWindowID = windowID
         }
@@ -871,11 +871,259 @@ final class AppWindowCoordinator {
         ConchShellIntegration.syncDockedModeFile(enabled: config.dockedInputBar, url: url)
     }
 
+    // MARK: Split Pane Drag-and-Drop (Zero-Teardown)
+
+    func beginPaneDrag(_ source: PaneDragSource) {
+        guard sessions[source.sourceWindowID] != nil else { return }
+        activePaneDrag = source
+    }
+
+    func endPaneDrag(_ source: PaneDragSource? = nil) {
+        if let source {
+            if activePaneDrag == source {
+                activePaneDrag = nil
+            }
+        } else {
+            activePaneDrag = nil
+        }
+    }
+
+    /// Moves or swaps a live `TerminalPane` within a tab, across tabs, or across regular windows
+    /// (`⌘N`) without tearing down its Ghostty surface or PTY child process.
+    /// Rejects Quick Terminal targets and self-drops cleanly.
+    @discardableResult
+    func movePane(
+        _ source: PaneDragSource,
+        onto targetPaneID: UUID,
+        zone: PaneDropZone,
+        in targetTabID: UUID,
+        targetWorkspaceID: UUID,
+        targetWindowID: UUID
+    ) -> Bool {
+        guard source.paneID != targetPaneID,
+            let sourceSession = sessions[source.sourceWindowID],
+            let targetSession = sessions[targetWindowID],
+            !(sourceSession.window.map(WindowClassifier.isQuickTerminalWindow) ?? false),
+            !(targetSession.window.map(WindowClassifier.isQuickTerminalWindow) ?? false),
+            let sourceWorkspace = sourceSession.appState.workspaces.first(where: {
+                $0.id == source.sourceWorkspaceID
+            }),
+            let sourceTab = sourceWorkspace.tabs.first(where: { $0.id == source.sourceTabID }),
+            let sourcePane = sourceTab.rootNode.pane(id: source.paneID),
+            let targetWorkspace = targetSession.appState.workspaces.first(where: {
+                $0.id == targetWorkspaceID
+            }),
+            let targetTab = targetWorkspace.tabs.first(where: { $0.id == targetTabID }),
+            let targetPane = targetTab.rootNode.pane(id: targetPaneID)
+        else {
+            return false
+        }
+
+        // Same tab: pure in-place move or swap.
+        if source.sourceWindowID == targetWindowID,
+            source.sourceWorkspaceID == targetWorkspaceID,
+            source.sourceTabID == targetTabID
+        {
+            return targetSession.appState.movePaneWithinTab(
+                paneID: source.paneID,
+                onto: targetPaneID,
+                zone: zone,
+                in: targetTab,
+                workspace: targetWorkspace
+            )
+        }
+
+        let isCrossWindow = source.sourceWindowID != targetWindowID
+
+        // Cross-tab or cross-window center drop: atomic two-way live pane swap.
+        if zone == .center {
+            sourceSession.inputBridge.clearActiveOwnerIfNeeded(paneID: sourcePane.id)
+            targetSession.inputBridge.clearActiveOwnerIfNeeded(paneID: targetPane.id)
+
+            sourceTab.rootNode = sourceTab.rootNode.replacing(
+                paneID: sourcePane.id,
+                with: targetPane
+            )
+            targetTab.rootNode = targetTab.rootNode.replacing(
+                paneID: targetPane.id,
+                with: sourcePane
+            )
+            sourceTab.zoomedPaneID = nil
+            targetTab.zoomedPaneID = nil
+
+            if sourceTab.focusedPaneID == sourcePane.id {
+                sourceTab.focusedPaneID = targetPane.id
+            }
+            targetTab.focusedPaneID = sourcePane.id
+
+            TerminalSurfaceBootstrapper.applyAppearance(
+                config: targetSession.appState.config,
+                theme: targetSession.appState.effectiveTheme,
+                to: sourcePane
+            )
+            TerminalSurfaceBootstrapper.applyAppearance(
+                config: sourceSession.appState.config,
+                theme: sourceSession.appState.effectiveTheme,
+                to: targetPane
+            )
+
+            sourceSession.appState.closeTerminalSearch()
+            targetSession.appState.focusTab(
+                workspaceID: targetWorkspaceID,
+                tabID: targetTabID,
+                paneID: sourcePane.id
+            )
+            sourceSession.appState.schedulePersistSession()
+            targetSession.appState.schedulePersistSession()
+
+            if isCrossWindow {
+                activateTargetWindow(targetSession)
+            }
+            return true
+        }
+
+        // Cross-tab or cross-window edge drop: detach from source and split into target.
+        guard
+            let detachedPane = sourceSession.appState.detachPaneForTransfer(
+                paneID: source.paneID,
+                from: sourceTab,
+                in: sourceWorkspace
+            )
+        else {
+            return false
+        }
+
+        sourceSession.inputBridge.clearActiveOwnerIfNeeded(paneID: detachedPane.id)
+
+        targetTab.rootNode = targetTab.rootNode.inserting(
+            pane: detachedPane,
+            onto: targetPaneID,
+            zone: zone
+        )
+        targetTab.zoomedPaneID = nil
+        targetTab.focusedPaneID = detachedPane.id
+
+        TerminalSurfaceBootstrapper.applyAppearance(
+            config: targetSession.appState.config,
+            theme: targetSession.appState.effectiveTheme,
+            to: detachedPane
+        )
+
+        targetSession.appState.focusTab(
+            workspaceID: targetWorkspaceID,
+            tabID: targetTabID,
+            paneID: detachedPane.id
+        )
+        targetSession.appState.schedulePersistSession()
+
+        if isCrossWindow {
+            activateTargetWindow(targetSession)
+        }
+        return true
+    }
+
+    /// Extracts a live `TerminalPane` into its own `TerminalTab` in `targetWorkspaceID` without
+    /// tearing down its PTY. No-op when `source` is already a single-pane tab in the same workspace
+    /// and window (horizontal tab reordering handles that case).
+    @discardableResult
+    func extractPaneToNewTab(
+        _ source: PaneDragSource,
+        in targetWorkspaceID: UUID,
+        targetWindowID: UUID,
+        insertionIndex: Int? = nil
+    ) -> Bool {
+        guard let sourceSession = sessions[source.sourceWindowID],
+            let targetSession = sessions[targetWindowID],
+            !(sourceSession.window.map(WindowClassifier.isQuickTerminalWindow) ?? false),
+            !(targetSession.window.map(WindowClassifier.isQuickTerminalWindow) ?? false),
+            let sourceWorkspace = sourceSession.appState.workspaces.first(where: {
+                $0.id == source.sourceWorkspaceID
+            }),
+            let sourceTab = sourceWorkspace.tabs.first(where: { $0.id == source.sourceTabID }),
+            sourceTab.rootNode.pane(id: source.paneID) != nil,
+            let targetWorkspace = targetSession.appState.workspaces.first(where: {
+                $0.id == targetWorkspaceID
+            })
+        else {
+            return false
+        }
+
+        let isSameWorkspaceAndWindow =
+            source.sourceWindowID == targetWindowID
+            && source.sourceWorkspaceID == targetWorkspaceID
+        if !sourceTab.isSplit && isSameWorkspaceAndWindow {
+            return false
+        }
+
+        guard
+            let detachedPane = sourceSession.appState.detachPaneForTransfer(
+                paneID: source.paneID,
+                from: sourceTab,
+                in: sourceWorkspace
+            )
+        else {
+            return false
+        }
+
+        sourceSession.inputBridge.clearActiveOwnerIfNeeded(paneID: detachedPane.id)
+
+        let tabName = targetSession.appState.resolvedExtractedTabName(for: detachedPane)
+        let iconSymbol = targetSession.appState.config.resolvedTabIconSymbol(forTabName: tabName)
+        let extractedTab = TerminalTab(
+            id: UUID(),
+            name: tabName,
+            kind: detachedPane.kind,
+            iconSymbol: iconSymbol,
+            rootNode: .leaf(detachedPane),
+            focusedPaneID: detachedPane.id
+        )
+
+        if let insertionIndex {
+            let clamped = min(max(insertionIndex, 0), targetWorkspace.tabs.count)
+            targetWorkspace.tabs.insert(extractedTab, at: clamped)
+        } else {
+            targetWorkspace.tabs.append(extractedTab)
+        }
+
+        TerminalSurfaceBootstrapper.applyAppearance(
+            config: targetSession.appState.config,
+            theme: targetSession.appState.effectiveTheme,
+            to: detachedPane
+        )
+
+        targetSession.appState.focusTab(
+            workspaceID: targetWorkspaceID,
+            tabID: extractedTab.id,
+            paneID: detachedPane.id
+        )
+        targetSession.appState.schedulePersistSession()
+
+        if source.sourceWindowID != targetWindowID {
+            activateTargetWindow(targetSession)
+        }
+        return true
+    }
+
+    private func activateTargetWindow(_ session: WindowSession) {
+        lastActiveWindowID = session.id
+        if let window = session.window {
+            if window.isMiniaturized {
+                window.deminiaturize(nil)
+            }
+            NSApp?.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+        }
+    }
+
     // MARK: Teardown & Cross-Window Focus
 
     func handleWindowWillClose(windowID: UUID) {
         guard let session = sessions.removeValue(forKey: windowID) else { return }
         sessionOrder.removeAll { $0 == windowID }
+        openWindowCount = sessions.count
+        if activePaneDrag?.sourceWindowID == windowID {
+            activePaneDrag = nil
+        }
 
         for workspace in session.appState.workspaces {
             for tab in workspace.tabs {
@@ -891,6 +1139,14 @@ final class AppWindowCoordinator {
         }
         session.appState.stopWatchingWorkspaces()
 
+        for workspace in session.appState.workspaces {
+            for tab in workspace.tabs {
+                for pane in tab.allPanes {
+                    pane.releasePlatformView()
+                }
+            }
+        }
+
         if lastActiveWindowID == windowID {
             lastActiveWindowID = sessionOrder.last
         }
@@ -904,6 +1160,8 @@ final class AppWindowCoordinator {
         let allSessions = sessionOrder.compactMap { sessions[$0] }
         sessions.removeAll()
         sessionOrder.removeAll()
+        openWindowCount = 0
+        activePaneDrag = nil
         lastActiveWindowID = nil
 
         for session in allSessions {
@@ -911,6 +1169,13 @@ final class AppWindowCoordinator {
                 session.appState.persistSessionAndScrollbacksSync()
             }
             session.appState.stopWatchingWorkspaces()
+            for workspace in session.appState.workspaces {
+                for tab in workspace.tabs {
+                    for pane in tab.allPanes {
+                        pane.releasePlatformView()
+                    }
+                }
+            }
         }
     }
 

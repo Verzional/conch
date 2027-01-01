@@ -12,8 +12,17 @@ struct TerminalSplitContainerView: View {
     let appState: AppState
     let inputBridge: ActiveTerminalInputBridge
     let notificationCoordinator: NotificationCoordinator?
+    var windowID: UUID? = nil
+    var activePaneDrag: PaneDragSource? = nil
+    var regularWindowCount: Int = 0
+    var onBeginPaneDrag: ((PaneDragSource) -> Void)? = nil
+    var onEndPaneDrag: ((PaneDragSource) -> Void)? = nil
+    var onDropPaneOnPane: ((PaneDragSource, UUID, PaneDropZone) -> Bool)? = nil
+    var onMovePaneToNewTab: ((UUID) -> Void)? = nil
     var onRequestCloseFocusedPane: (() -> Void)? = nil
     var onSurfaceClosed: ((_ paneID: UUID, _ tabID: UUID, _ processAlive: Bool) -> Void)? = nil
+
+    @State private var activeDropPreview: PaneDropPreviewTarget? = nil
 
     private var isOverlayActive: Bool {
         appState.isQuickSwitcherOpen
@@ -21,6 +30,18 @@ struct TerminalSplitContainerView: View {
             || appState.isTerminalSearchOpen
             || appState.isShortcutCardOpen
             || appState.isWorktreesOverlayPresented
+    }
+
+    private var canShowDragHandles: Bool {
+        guard isTabActive,
+            !isOverlayActive,
+            !tab.isZoomed,
+            windowID != nil,
+            onBeginPaneDrag != nil
+        else {
+            return false
+        }
+        return tab.isSplit || workspace.tabs.count > 1 || regularWindowCount > 1
     }
 
     var body: some View {
@@ -41,6 +62,9 @@ struct TerminalSplitContainerView: View {
                     let isHiddenByZoom = activeZoomedPaneID != nil && !isZoomedPane
                     let isPaneVisible = isTabActive && !isHiddenByZoom
 
+                    let isDraggedSource = activePaneDrag?.paneID == pane.id
+                    let paneOpacity: Double =
+                        isHiddenByZoom ? 0 : (isDraggedSource ? 0.45 : 1)
                     TerminalLeafView(
                         pane: pane,
                         tab: tab,
@@ -67,6 +91,9 @@ struct TerminalSplitContainerView: View {
                         onOpenSearch: { appState.openTerminalSearch() },
                         onRequestClearScrollback: { appState.requestClearScrollback() },
                         onSplitPane: { axis in appState.splitFocusedPane(axis: axis) },
+                        onMovePaneToNewTab: onMovePaneToNewTab.map { handler in
+                            { handler(pane.id) }
+                        },
                         onRequestCloseFocusedPane: { onRequestCloseFocusedPane?() },
                         onSurfaceClosed: onSurfaceClosed.map { handler in
                             { processAlive in
@@ -112,10 +139,42 @@ struct TerminalSplitContainerView: View {
                     )
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
-                    .opacity(isHiddenByZoom ? 0 : 1)
+                    .opacity(paneOpacity)
                     .allowsHitTesting(!isHiddenByZoom)
                     .zIndex(isZoomedPane ? 1 : 0)
                     .transaction { $0.animation = nil }
+                }
+
+                if canShowDragHandles, let windowID {
+                    ForEach(tab.allPanes) { pane in
+                        let frame = layout.paneFrames[pane.id] ?? .zero
+                        if frame.width >= 64 && frame.height >= 40 {
+                            let dragSource = PaneDragSource(
+                                paneID: pane.id,
+                                sourceWindowID: windowID,
+                                sourceWorkspaceID: workspace.id,
+                                sourceTabID: tab.id
+                            )
+                            PaneDragHandleView(
+                                source: dragSource,
+                                paneWidth: frame.width,
+                                dragLabel: dragPreviewLabel(for: pane),
+                                isSourceDragging: activePaneDrag?.paneID == pane.id,
+                                onBeginDrag: { source in
+                                    if tab.zoomedPaneID != nil {
+                                        tab.zoomedPaneID = nil
+                                    }
+                                    onBeginPaneDrag?(source)
+                                },
+                                onEndDrag: { source in
+                                    activeDropPreview = nil
+                                    onEndPaneDrag?(source)
+                                }
+                            )
+                            .offset(x: frame.minX, y: frame.minY)
+                            .zIndex(4)
+                        }
+                    }
                 }
 
                 if isTabActive && !layout.dividers.isEmpty {
@@ -130,10 +189,56 @@ struct TerminalSplitContainerView: View {
                         }
                     }
                 }
+
+                if isTabActive,
+                    activePaneDrag != nil,
+                    windowID != nil,
+                    let onDropPaneOnPane
+                {
+                    PaneDropDestinationView(
+                        paneFrames: layout.paneFrames,
+                        activePaneDrag: activePaneDrag,
+                        onPreviewChange: { preview in
+                            if activeDropPreview != preview {
+                                activeDropPreview = preview
+                            }
+                        },
+                        onPerformDrop: { source, targetPaneID, zone in
+                            activeDropPreview = nil
+                            return onDropPaneOnPane(source, targetPaneID, zone)
+                        }
+                    )
+                    .frame(width: proxy.size.width, height: proxy.size.height)
+                    .zIndex(5)
+                }
+
+                if isTabActive, let activeDropPreview {
+                    PaneDropPreviewOverlay(target: activeDropPreview)
+                        .zIndex(6)
+                }
             }
             .coordinateSpace(name: "splitContainer")
             .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topLeading)
+            .onChange(of: activePaneDrag) { _, newDrag in
+                if newDrag == nil && activeDropPreview != nil {
+                    activeDropPreview = nil
+                }
+            }
+            .onChange(of: isTabActive) { _, active in
+                if !active && activeDropPreview != nil {
+                    activeDropPreview = nil
+                }
+            }
         }
+    }
+
+    private func dragPreviewLabel(for pane: TerminalPane) -> String {
+        let folder = (pane.liveWorkingDirectoryURL ?? workspace.rootURL).lastPathComponent
+        if !folder.isEmpty && folder != "/" {
+            return folder
+        }
+        let trimmedTabName = tab.name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmedTabName.isEmpty ? "Shell" : trimmedTabName
     }
 }
 

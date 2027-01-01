@@ -227,3 +227,93 @@ nonisolated enum TerminalSplitLayout {
         }
     }
 }
+
+// MARK: - Split Pane Drop-Zone Geometry
+
+nonisolated enum SplitPaneDropGeometry {
+    static let edgeZoneFraction: CGFloat = 0.25
+    static let maxEdgeBandWidth: CGFloat = 140
+    static let maxEdgeBandHeight: CGFloat = 120
+
+    /// Classifies `point` within `paneFrame` into outer edge bands (`min(25%, maxEdgeBand)`)
+    /// resolved along corner diagonals by normalized distance within each band, or the interior
+    /// `.center` swap zone.
+    static func dropZone(at point: CGPoint, in paneFrame: CGRect) -> PaneDropZone? {
+        guard paneFrame.width > 0, paneFrame.height > 0, paneFrame.contains(point) else {
+            return nil
+        }
+        let leftRightBand = min(paneFrame.width * edgeZoneFraction, maxEdgeBandWidth)
+        let topBottomBand = min(paneFrame.height * edgeZoneFraction, maxEdgeBandHeight)
+
+        let normLeft = (point.x - paneFrame.minX) / leftRightBand
+        let normRight = (paneFrame.maxX - point.x) / leftRightBand
+        let normTop = (point.y - paneFrame.minY) / topBottomBand
+        let normBottom = (paneFrame.maxY - point.y) / topBottomBand
+
+        let minNorm = min(min(normLeft, normRight), min(normTop, normBottom))
+        if minNorm >= 1 {
+            return .center
+        }
+
+        if normLeft <= normRight && normLeft <= normTop && normLeft <= normBottom {
+            return .left
+        }
+        if normRight <= normLeft && normRight <= normTop && normRight <= normBottom {
+            return .right
+        }
+        if normTop <= normBottom {
+            return .top
+        }
+        return .bottom
+    }
+
+    /// Computes the Calm Monochrome drop preview rect (half-rect for edge splits, full rect for swap).
+    static func previewRect(for zone: PaneDropZone, in paneFrame: CGRect) -> CGRect {
+        switch zone {
+        case .left:
+            CGRect(
+                x: paneFrame.minX,
+                y: paneFrame.minY,
+                width: paneFrame.width * 0.5,
+                height: paneFrame.height
+            )
+        case .right:
+            CGRect(
+                x: paneFrame.minX + paneFrame.width * 0.5,
+                y: paneFrame.minY,
+                width: paneFrame.width * 0.5,
+                height: paneFrame.height
+            )
+        case .top:
+            CGRect(
+                x: paneFrame.minX,
+                y: paneFrame.minY,
+                width: paneFrame.width,
+                height: paneFrame.height * 0.5
+            )
+        case .bottom:
+            CGRect(
+                x: paneFrame.minX,
+                y: paneFrame.minY + paneFrame.height * 0.5,
+                width: paneFrame.width,
+                height: paneFrame.height * 0.5
+            )
+        case .center:
+            paneFrame
+        }
+    }
+
+    /// Hit-tests `point` against `paneFrames`, ignoring `excludingPaneID` so a pane cannot drop onto itself.
+    static func hitTest(
+        point: CGPoint,
+        paneFrames: [UUID: CGRect],
+        excludingPaneID: UUID?
+    ) -> (paneID: UUID, zone: PaneDropZone, previewRect: CGRect)? {
+        for (paneID, frame) in paneFrames where paneID != excludingPaneID {
+            if let zone = dropZone(at: point, in: frame) {
+                return (paneID, zone, previewRect(for: zone, in: frame))
+            }
+        }
+        return nil
+    }
+}

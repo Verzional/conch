@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 // MARK: - Tab Bar View
@@ -6,6 +7,9 @@ import SwiftUI
 struct TabBarView: View {
     let appState: AppState
     let isFullScreen: Bool
+    var windowID: UUID? = nil
+    var activePaneDrag: PaneDragSource? = nil
+    var onExtractPaneToNewTab: ((PaneDragSource, UUID, Int?) -> Bool)? = nil
     var onRequestCloseTab: ((UUID, Workspace) -> Void)? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -31,6 +35,8 @@ struct TabBarView: View {
                         TabStrip(
                             workspace: workspace,
                             availableWidth: proxy.size.width,
+                            windowID: windowID,
+                            activePaneDrag: activePaneDrag,
                             onAddTab: { appState.addTab(to: workspace) },
                             onSelectTab: { tabID in appState.selectTab(id: tabID, in: workspace) },
                             onCloseTab: { tabID in
@@ -49,6 +55,11 @@ struct TabBarView: View {
                             },
                             onRenameTab: { tabID, newName in
                                 appState.renameTab(id: tabID, to: newName, in: workspace)
+                            },
+                            onExtractPaneToNewTab: onExtractPaneToNewTab.map { handler in
+                                { source, insertionIndex in
+                                    handler(source, workspace.id, insertionIndex)
+                                }
                             }
                         )
                         .id(workspace.id)
@@ -87,14 +98,18 @@ struct TabBarView: View {
 private struct TabStrip: View {
     let workspace: Workspace
     let availableWidth: CGFloat
+    let windowID: UUID?
+    let activePaneDrag: PaneDragSource?
     let onAddTab: () -> Void
     let onSelectTab: (UUID) -> Void
     let onCloseTab: (UUID) -> Void
     let onMoveTab: (Int, Int) -> Void
     let onRenameTab: (UUID, String) -> Void
+    let onExtractPaneToNewTab: ((PaneDragSource, Int?) -> Bool)?
 
     @Namespace private var activeTabNamespace
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.conchPalette) private var palette
     @State private var draggedTabID: UUID?
     @State private var dragStartIndex: Int?
     @State private var dragTranslationX: CGFloat = 0
@@ -102,6 +117,10 @@ private struct TabStrip: View {
     @State private var settleOffsetX: CGFloat = 0
     @State private var editingTabID: UUID?
     @State private var hoveredTabIDs: Set<UUID> = []
+    @State private var tabPillFrames: [UUID: CGRect] = [:]
+    @State private var springHoveredTabID: UUID? = nil
+    @State private var isTrailingPaneDropTargeted: Bool = false
+    @State private var springLoadTask: Task<Void, Never>? = nil
 
     private var shouldAllowWindowMove: Bool {
         hoveredTabIDs.isEmpty && draggedTabID == nil
@@ -160,6 +179,15 @@ private struct TabStrip: View {
                 }
 
                 IconButton(symbol: "plus", help: "New Tab (⌘T)", action: onAddTab)
+                    .overlay(alignment: .leading) {
+                        if isTrailingPaneDropTargeted {
+                            Capsule(style: .continuous)
+                                .fill(palette.textSecondary.opacity(0.75))
+                                .frame(width: 2, height: 18)
+                                .offset(x: -5)
+                                .allowsHitTesting(false)
+                        }
+                    }
             }
             .frame(
                 width: layout.isOverflowing
@@ -182,23 +210,103 @@ private struct TabStrip: View {
                     .frame(minWidth: 0, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .coordinateSpace(name: "tabStrip")
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .overlay {
+            if let activePaneDrag,
+                let windowID,
+                let onExtractPaneToNewTab
+            {
+                TabBarPaneDropOverlay(
+                    tabs: workspace.tabs.map(\.id),
+                    tabPillFrames: tabPillFrames,
+                    activeTabID: activeTabID,
+                    activePaneDrag: activePaneDrag,
+                    canExtractSourceToThisWorkspace: canExtractSourceToThisWorkspace(
+                        activePaneDrag,
+                        currentWindowID: windowID
+                    ),
+                    onHoverStateChange: { hoveredTabID, isTrailing in
+                        handlePaneDragHoverChange(hoveredTabID: hoveredTabID, isTrailing: isTrailing)
+                    },
+                    onDropExtract: { source, insertionIndex in
+                        clearPaneDragHoverState()
+                        return onExtractPaneToNewTab(source, insertionIndex)
+                    }
+                )
+            }
+        }
         .background {
             WindowMovabilityBridge(isMovable: shouldAllowWindowMove)
                 .frame(width: 0, height: 0)
+        }
+        .onChange(of: activePaneDrag) { _, newDrag in
+            if newDrag == nil {
+                clearPaneDragHoverState()
+            }
         }
         .onChange(of: tabIDSet) { _, validIDs in
             let filtered = hoveredTabIDs.intersection(validIDs)
             if filtered != hoveredTabIDs {
                 hoveredTabIDs = filtered
             }
+            tabPillFrames = tabPillFrames.filter { validIDs.contains($0.key) }
             if draggedTabID != nil || settlingTabID != nil {
                 resetDragStateImmediately()
             }
         }
         .onDisappear {
             hoveredTabIDs.removeAll()
+            clearPaneDragHoverState()
             resetDragStateImmediately()
+        }
+    }
+
+    private func canExtractSourceToThisWorkspace(
+        _ source: PaneDragSource,
+        currentWindowID: UUID
+    ) -> Bool {
+        let isSameWorkspaceAndWindow =
+            source.sourceWindowID == currentWindowID && source.sourceWorkspaceID == workspace.id
+        if !isSameWorkspaceAndWindow {
+            return true
+        }
+        guard let sourceTab = workspace.tabs.first(where: { $0.id == source.sourceTabID }) else {
+            return false
+        }
+        return sourceTab.isSplit
+    }
+
+    private func handlePaneDragHoverChange(hoveredTabID: UUID?, isTrailing: Bool) {
+        if isTrailingPaneDropTargeted != isTrailing {
+            isTrailingPaneDropTargeted = isTrailing
+        }
+
+        let targetInactiveTab = (hoveredTabID != workspace.activeTab?.id) ? hoveredTabID : nil
+        guard targetInactiveTab != springHoveredTabID else { return }
+
+        springLoadTask?.cancel()
+        springLoadTask = nil
+        springHoveredTabID = targetInactiveTab
+
+        if let tabToActivate = targetInactiveTab {
+            springLoadTask = Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(350))
+                guard !Task.isCancelled, springHoveredTabID == tabToActivate else { return }
+                onSelectTab(tabToActivate)
+                springHoveredTabID = nil
+            }
+        }
+    }
+
+    private func clearPaneDragHoverState() {
+        springLoadTask?.cancel()
+        springLoadTask = nil
+        if springHoveredTabID != nil {
+            springHoveredTabID = nil
+        }
+        if isTrailingPaneDropTargeted {
+            isTrailingPaneDropTargeted = false
         }
     }
 
@@ -243,6 +351,7 @@ private struct TabStrip: View {
                 activeTabNamespace: activeTabNamespace,
                 isEditing: isEditing,
                 isDragging: isDraggedPill,
+                isPaneDropSpringTargeted: springHoveredTabID == tab.id,
                 suppressMatchedGeometry: suppressMatchedGeometry,
                 onSelect: {
                     if settlingTabID != nil {
@@ -292,6 +401,13 @@ private struct TabStrip: View {
                 }
             )
             .id(tab.id)
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named("tabStrip"))
+            } action: { newFrame in
+                if tabPillFrames[tab.id] != newFrame {
+                    tabPillFrames[tab.id] = newFrame
+                }
+            }
             .offset(x: pillOffsetX)
             .transaction { transaction in
                 if isDraggedPill {
@@ -424,6 +540,7 @@ private struct TabPillView: View {
     let activeTabNamespace: Namespace.ID
     let isEditing: Bool
     let isDragging: Bool
+    let isPaneDropSpringTargeted: Bool
     let suppressMatchedGeometry: Bool
     let onSelect: () -> Void
     let onClose: () -> Void
@@ -541,8 +658,10 @@ private struct TabPillView: View {
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
                 .strokeBorder(
-                    isDragging || isEditing ? palette.hairlineElevated : .clear,
-                    lineWidth: 1
+                    isPaneDropSpringTargeted
+                        ? palette.textSecondary.opacity(0.65)
+                        : (isDragging || isEditing ? palette.hairlineElevated : .clear),
+                    lineWidth: isPaneDropSpringTargeted ? 1.5 : 1
                 )
         )
         .shadow(
@@ -689,5 +808,122 @@ private struct DiffCountPill: View {
         .buttonStyle(.plain)
         .help("Unstaged Changes (⌘⇧U)")
         .onHover { isHovered = $0 }
+    }
+}
+
+// MARK: - Tab Bar Pane Drop & Spring-Loading Destination
+
+/// Mounted strictly while `activePaneDrag != nil` so normal tab reordering and window dragging
+/// remain 100% untouched when no pane drag is active.
+@MainActor
+private struct TabBarPaneDropOverlay: NSViewRepresentable {
+    let tabs: [UUID]
+    let tabPillFrames: [UUID: CGRect]
+    let activeTabID: UUID?
+    let activePaneDrag: PaneDragSource
+    let canExtractSourceToThisWorkspace: Bool
+    let onHoverStateChange: (_ hoveredTabID: UUID?, _ isTrailing: Bool) -> Void
+    let onDropExtract: (_ source: PaneDragSource, _ insertionIndex: Int?) -> Bool
+
+    func makeNSView(context: Context) -> DropOverlayNSView {
+        let view = DropOverlayNSView()
+        sync(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: DropOverlayNSView, context: Context) {
+        sync(nsView)
+    }
+
+    private func sync(_ view: DropOverlayNSView) {
+        view.tabs = tabs
+        view.tabPillFrames = tabPillFrames
+        view.activeTabID = activeTabID
+        view.activePaneDrag = activePaneDrag
+        view.canExtractSourceToThisWorkspace = canExtractSourceToThisWorkspace
+        view.onHoverStateChange = onHoverStateChange
+        view.onDropExtract = onDropExtract
+    }
+
+    @MainActor
+    final class DropOverlayNSView: NSView {
+        var tabs: [UUID] = []
+        var tabPillFrames: [UUID: CGRect] = [:]
+        var activeTabID: UUID?
+        var activePaneDrag: PaneDragSource?
+        var canExtractSourceToThisWorkspace: Bool = false
+        var onHoverStateChange: (UUID?, Bool) -> Void = { _, _ in }
+        var onDropExtract: (PaneDragSource, Int?) -> Bool = { _, _ in false }
+
+        override init(frame frameRect: NSRect) {
+            super.init(frame: frameRect)
+            registerForDraggedTypes([PaneDragPasteboard.pasteboardType])
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) {
+            fatalError("init(coder:) has not been implemented")
+        }
+
+        override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+            updateHover(for: sender)
+        }
+
+        override func draggingUpdated(_ sender: any NSDraggingInfo) -> NSDragOperation {
+            updateHover(for: sender)
+        }
+
+        override func draggingExited(_ sender: (any NSDraggingInfo)?) {
+            onHoverStateChange(nil, false)
+        }
+
+        override func draggingEnded(_ sender: any NSDraggingInfo) {
+            onHoverStateChange(nil, false)
+        }
+
+        override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+            defer { onHoverStateChange(nil, false) }
+            guard let source = resolveSource(from: sender), canExtractSourceToThisWorkspace else {
+                return false
+            }
+            let localPoint = topDownPoint(for: sender)
+            if let hit = hitTab(at: localPoint) {
+                return onDropExtract(source, hit.index + 1)
+            }
+            return onDropExtract(source, nil)
+        }
+
+        private func updateHover(for sender: any NSDraggingInfo) -> NSDragOperation {
+            guard resolveSource(from: sender) != nil else {
+                onHoverStateChange(nil, false)
+                return []
+            }
+            let localPoint = topDownPoint(for: sender)
+            if let hit = hitTab(at: localPoint) {
+                let isInactiveTab = hit.tabID != activeTabID
+                onHoverStateChange(isInactiveTab ? hit.tabID : nil, false)
+                return (isInactiveTab || canExtractSourceToThisWorkspace) ? .move : []
+            }
+            onHoverStateChange(nil, canExtractSourceToThisWorkspace)
+            return canExtractSourceToThisWorkspace ? .move : []
+        }
+
+        private func resolveSource(from sender: any NSDraggingInfo) -> PaneDragSource? {
+            PaneDragPasteboard.readSource(from: sender.draggingPasteboard) ?? activePaneDrag
+        }
+
+        private func topDownPoint(for sender: any NSDraggingInfo) -> CGPoint {
+            let localBottomUp = convert(sender.draggingLocation, from: nil)
+            return CGPoint(x: localBottomUp.x, y: bounds.height - localBottomUp.y)
+        }
+
+        private func hitTab(at point: CGPoint) -> (index: Int, tabID: UUID)? {
+            for (index, tabID) in tabs.enumerated() {
+                if let frame = tabPillFrames[tabID], frame.contains(point) {
+                    return (index, tabID)
+                }
+            }
+            return nil
+        }
     }
 }

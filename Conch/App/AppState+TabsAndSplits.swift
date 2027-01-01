@@ -269,6 +269,7 @@ extension AppState {
                 pane.captureScrollbackForPersistence = nil
                 pane.captureScrollbackFilesForUndo = nil
                 pane.needsConfirmClose = nil
+                pane.releasePlatformView()
             }
             workspace.tabs.replaceSubrange(replaceIndex...replaceIndex, with: spawned)
         } else {
@@ -389,6 +390,104 @@ extension AppState {
         }
     }
 
+    // MARK: - Split Pane Drag-and-Drop Helpers (Zero-Teardown)
+
+    @discardableResult
+    func movePaneWithinTab(
+        paneID sourceID: UUID,
+        onto targetPaneID: UUID,
+        zone: PaneDropZone,
+        in tab: TerminalTab,
+        workspace: Workspace
+    ) -> Bool {
+        guard sourceID != targetPaneID,
+            tab.rootNode.pane(id: sourceID) != nil,
+            tab.rootNode.pane(id: targetPaneID) != nil
+        else {
+            return false
+        }
+        tab.rootNode = tab.rootNode.moving(paneID: sourceID, onto: targetPaneID, zone: zone)
+        tab.zoomedPaneID = nil
+        tab.focusedPaneID = sourceID
+        if workspace.id == activeWorkspace?.id && tab.id == workspace.activeTab?.id {
+            closeTerminalSearch()
+        }
+        schedulePersistSession()
+        return true
+    }
+
+    /// Detaches a live `TerminalPane` from `sourceTab` without tearing down its platform view or PTY.
+    /// Guarantees `sourceWorkspace.tabs` never becomes empty by spawning a replacement Shell tab
+    /// if the detached pane was the sole pane of the sole tab in `sourceWorkspace`.
+    func detachPaneForTransfer(
+        paneID: UUID,
+        from sourceTab: TerminalTab,
+        in sourceWorkspace: Workspace
+    ) -> TerminalPane? {
+        guard let pane = sourceTab.rootNode.pane(id: paneID) else { return nil }
+
+        if let remainingRoot = sourceTab.rootNode.removing(paneID: paneID) {
+            let nextPaneID = sourceTab.rootNode.adjacentPaneID(from: paneID, offset: -1)
+            sourceTab.rootNode = remainingRoot
+            sourceTab.zoomedPaneID = nil
+            if sourceTab.focusedPaneID == paneID {
+                if let nextPaneID, nextPaneID != paneID, remainingRoot.pane(id: nextPaneID) != nil {
+                    sourceTab.focusedPaneID = nextPaneID
+                } else {
+                    sourceTab.focusedPaneID = remainingRoot.allPanes[0].id
+                }
+            }
+        } else {
+            notificationCoordinator?.cancelPendingNotification(
+                for: sourceTab.id,
+                evictCooldown: true
+            )
+            if sourceWorkspace.tabs.count > 1,
+                let tabIndex = sourceWorkspace.tabs.firstIndex(where: { $0.id == sourceTab.id })
+            {
+                sourceWorkspace.tabs.remove(at: tabIndex)
+                if sourceWorkspace.activeTabID == sourceTab.id {
+                    let nextIndex = min(tabIndex, sourceWorkspace.tabs.count - 1)
+                    sourceWorkspace.activeTabID = sourceWorkspace.tabs[nextIndex].id
+                }
+            } else {
+                let replacementTab = TerminalTab(name: "Shell", kind: .shell)
+                sourceWorkspace.tabs = [replacementTab]
+                sourceWorkspace.activeTabID = replacementTab.id
+                TerminalSurfaceBootstrapper.configureIfNeeded(
+                    tab: replacementTab,
+                    workingDirectory: sourceWorkspace.rootURL,
+                    config: config,
+                    theme: effectiveTheme,
+                    isActive: sourceWorkspace.id == activeWorkspace?.id
+                )
+            }
+        }
+
+        if sourceWorkspace.id == activeWorkspace?.id {
+            closeTerminalSearch()
+        }
+        schedulePersistSession()
+        return pane
+    }
+
+    func resolvedExtractedTabName(for pane: TerminalPane) -> String {
+        switch pane.kind {
+        case .agent:
+            return "Agent"
+        case .server:
+            return "Server"
+        case .shell:
+            if let liveURL = pane.liveWorkingDirectoryURL {
+                let folder = liveURL.lastPathComponent
+                if !folder.isEmpty && folder != "/" {
+                    return folder
+                }
+            }
+            return "Shell"
+        }
+    }
+
     func closeFocusedPane() {
         guard let workspace = activeWorkspace, let tab = workspace.activeTab else { return }
         if tab.isSplit {
@@ -409,6 +508,7 @@ extension AppState {
             closingPane.captureScrollbackForPersistence = nil
             closingPane.captureScrollbackFilesForUndo = nil
             closingPane.needsConfirmClose = nil
+            closingPane.releasePlatformView()
             if let updatedRoot = tab.rootNode.removing(paneID: closingPane.id) {
                 if let parentInfo {
                     let entryID = UUID()

@@ -272,14 +272,57 @@ private struct ConchWindowRootView: View {
 
     var body: some View {
         let appState = slot.resolve(coordinator: coordinator)
+        let inputBridge = coordinator.session(for: slot.windowID)?.inputBridge
         ContentView(
             appState: appState,
             notificationCoordinator: coordinator.notificationCoordinator,
+            windowID: slot.windowID,
+            inputBridge: inputBridge,
+            activePaneDrag: coordinator.activePaneDrag,
+            regularWindowCount: coordinator.openWindowCount,
             hostWindowProvider: { [weak coordinator] in
                 coordinator?.window(for: slot.windowID)
             },
             configWarnings: coordinator.visibleConfigWarnings,
             showDiagnosticsCopiedToast: coordinator.diagnosticsToastWindowID == slot.windowID,
+            onBeginPaneDrag: { [weak coordinator] source in
+                coordinator?.beginPaneDrag(source)
+            },
+            onEndPaneDrag: { [weak coordinator] source in
+                coordinator?.endPaneDrag(source)
+            },
+            onDropPaneOnPane: {
+                [weak coordinator] source, targetPaneID, zone, targetTabID, targetWorkspaceID in
+                coordinator?.movePane(
+                    source,
+                    onto: targetPaneID,
+                    zone: zone,
+                    in: targetTabID,
+                    targetWorkspaceID: targetWorkspaceID,
+                    targetWindowID: slot.windowID
+                ) ?? false
+            },
+            onExtractPaneToNewTab: { [weak coordinator] source, targetWorkspaceID, insertionIndex in
+                coordinator?.extractPaneToNewTab(
+                    source,
+                    in: targetWorkspaceID,
+                    targetWindowID: slot.windowID,
+                    insertionIndex: insertionIndex
+                ) ?? false
+            },
+            onMovePaneToNewTab: { [weak coordinator] paneID, tabID, workspaceID in
+                _ = coordinator?.extractPaneToNewTab(
+                    PaneDragSource(
+                        paneID: paneID,
+                        sourceWindowID: slot.windowID,
+                        sourceWorkspaceID: workspaceID,
+                        sourceTabID: tabID
+                    ),
+                    in: workspaceID,
+                    targetWindowID: slot.windowID,
+                    insertionIndex: nil
+                )
+            },
             onRequestCloseTab: { [weak coordinator] tabID, workspace in
                 coordinator?.requestCloseTab(id: tabID, in: workspace, appState: appState)
             },

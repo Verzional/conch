@@ -5,9 +5,18 @@ import SwiftUI
 struct ContentView: View {
     let appState: AppState
     var notificationCoordinator: NotificationCoordinator? = nil
+    var windowID: UUID? = nil
+    var inputBridge: ActiveTerminalInputBridge? = nil
+    var activePaneDrag: PaneDragSource? = nil
+    var regularWindowCount: Int = 0
     var hostWindowProvider: (() -> NSWindow?)? = nil
     var configWarnings: [ConfigDiagnostic] = []
     var showDiagnosticsCopiedToast: Bool = false
+    var onBeginPaneDrag: ((PaneDragSource) -> Void)? = nil
+    var onEndPaneDrag: ((PaneDragSource) -> Void)? = nil
+    var onDropPaneOnPane: ((PaneDragSource, UUID, PaneDropZone, UUID, UUID) -> Bool)? = nil
+    var onExtractPaneToNewTab: ((PaneDragSource, UUID, Int?) -> Bool)? = nil
+    var onMovePaneToNewTab: ((UUID, UUID, UUID) -> Void)? = nil
     var onRequestCloseTab: ((UUID, Workspace) -> Void)? = nil
     var onRequestCloseFocusedPane: (() -> Void)? = nil
     var onRequestRemoveWorkspace: ((UUID) -> Void)? = nil
@@ -126,6 +135,9 @@ struct ContentView: View {
                 TabBarView(
                     appState: appState,
                     isFullScreen: isFullScreen,
+                    windowID: windowID,
+                    activePaneDrag: activePaneDrag,
+                    onExtractPaneToNewTab: onExtractPaneToNewTab,
                     onRequestCloseTab: onRequestCloseTab
                 )
 
@@ -135,6 +147,14 @@ struct ContentView: View {
                     TerminalHostView(
                         appState: appState,
                         notificationCoordinator: notificationCoordinator,
+                        externalInputBridge: inputBridge,
+                        windowID: windowID,
+                        activePaneDrag: activePaneDrag,
+                        regularWindowCount: regularWindowCount,
+                        onBeginPaneDrag: onBeginPaneDrag,
+                        onEndPaneDrag: onEndPaneDrag,
+                        onDropPaneOnPane: onDropPaneOnPane,
+                        onMovePaneToNewTab: onMovePaneToNewTab,
                         onRequestCloseFocusedPane: onRequestCloseFocusedPane
                     )
 

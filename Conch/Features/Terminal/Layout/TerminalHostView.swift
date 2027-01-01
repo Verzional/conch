@@ -8,11 +8,23 @@ struct TerminalHostView: View {
     let appState: AppState
     var notificationCoordinator: NotificationCoordinator? = nil
     var isHostVisible: Bool = true
+    var externalInputBridge: ActiveTerminalInputBridge? = nil
+    var windowID: UUID? = nil
+    var activePaneDrag: PaneDragSource? = nil
+    var regularWindowCount: Int = 0
+    var onBeginPaneDrag: ((PaneDragSource) -> Void)? = nil
+    var onEndPaneDrag: ((PaneDragSource) -> Void)? = nil
+    var onDropPaneOnPane: ((PaneDragSource, UUID, PaneDropZone, UUID, UUID) -> Bool)? = nil
+    var onMovePaneToNewTab: ((UUID, UUID, UUID) -> Void)? = nil
     var onRequestCloseFocusedPane: (() -> Void)? = nil
     var onSurfaceClosed: ((_ paneID: UUID, _ tabID: UUID, _ processAlive: Bool) -> Void)? = nil
 
-    @State private var inputBridge = ActiveTerminalInputBridge()
+    @State private var fallbackInputBridge = ActiveTerminalInputBridge()
     @State private var isCanvasDropTargeted = false
+
+    private var inputBridge: ActiveTerminalInputBridge {
+        externalInputBridge ?? fallbackInputBridge
+    }
 
     private var isOverlayActive: Bool {
         appState.isQuickSwitcherOpen
@@ -39,6 +51,21 @@ struct TerminalHostView: View {
                             appState: appState,
                             inputBridge: inputBridge,
                             notificationCoordinator: notificationCoordinator,
+                            windowID: windowID,
+                            activePaneDrag: activePaneDrag,
+                            regularWindowCount: regularWindowCount,
+                            onBeginPaneDrag: onBeginPaneDrag,
+                            onEndPaneDrag: onEndPaneDrag,
+                            onDropPaneOnPane: onDropPaneOnPane.map { handler in
+                                { source, targetPaneID, zone in
+                                    handler(source, targetPaneID, zone, tab.id, workspace.id)
+                                }
+                            },
+                            onMovePaneToNewTab: onMovePaneToNewTab.map { handler in
+                                { paneID in
+                                    handler(paneID, tab.id, workspace.id)
+                                }
+                            },
                             onRequestCloseFocusedPane: onRequestCloseFocusedPane,
                             onSurfaceClosed: onSurfaceClosed
                         )
@@ -133,6 +160,13 @@ private struct TerminalTabContainerView: View {
     let appState: AppState
     let inputBridge: ActiveTerminalInputBridge
     let notificationCoordinator: NotificationCoordinator?
+    let windowID: UUID?
+    let activePaneDrag: PaneDragSource?
+    let regularWindowCount: Int
+    let onBeginPaneDrag: ((PaneDragSource) -> Void)?
+    let onEndPaneDrag: ((PaneDragSource) -> Void)?
+    let onDropPaneOnPane: ((PaneDragSource, UUID, PaneDropZone) -> Bool)?
+    let onMovePaneToNewTab: ((UUID) -> Void)?
     let onRequestCloseFocusedPane: (() -> Void)?
     let onSurfaceClosed: ((_ paneID: UUID, _ tabID: UUID, _ processAlive: Bool) -> Void)?
 
@@ -155,6 +189,13 @@ private struct TerminalTabContainerView: View {
                 appState: appState,
                 inputBridge: inputBridge,
                 notificationCoordinator: notificationCoordinator,
+                windowID: windowID,
+                activePaneDrag: activePaneDrag,
+                regularWindowCount: regularWindowCount,
+                onBeginPaneDrag: onBeginPaneDrag,
+                onEndPaneDrag: onEndPaneDrag,
+                onDropPaneOnPane: onDropPaneOnPane,
+                onMovePaneToNewTab: onMovePaneToNewTab,
                 onRequestCloseFocusedPane: onRequestCloseFocusedPane,
                 onSurfaceClosed: onSurfaceClosed
             )
