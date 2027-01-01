@@ -41,7 +41,8 @@ typeset -g _conch_saved_prompt2="${PROMPT2-}"
 
 # Returns success while Conch's docked input bar owns input. Reads one line from the shared
 # live mode file with builtin `read` (no fork); falls back to the launch-time `CONCH_DOCKED_INPUT`.
-_conch_is_docked() {
+function _conch_is_docked {
+  emulate -L zsh
   local _conch_mode=
   if [[ -n "${CONCH_DOCKED_MODE_FILE:-}" && -r "$CONCH_DOCKED_MODE_FILE" ]]; then
     IFS= builtin read -r _conch_mode < "$CONCH_DOCKED_MODE_FILE" 2>/dev/null
@@ -50,7 +51,8 @@ _conch_is_docked() {
   [[ "$_conch_mode" != "0" ]]
 }
 
-clear() {
+function clear {
+  emulate -L zsh
   command clear "$@"
   if _conch_is_docked; then
     _CONCH_AT_RESTORED_ANCHOR=0
@@ -60,7 +62,8 @@ clear() {
   fi
 }
 
-_conch_zle_clear_anchor() {
+function _conch_zle_clear_anchor {
+  emulate -L zsh
   if _conch_is_docked; then
     _CONCH_AT_RESTORED_ANCHOR=0
     _conch_restored_line_lens=""
@@ -76,7 +79,55 @@ bindkey -M emacs '^L' _conch_zle_clear_anchor 2>/dev/null || true
 bindkey -M viins '^L' _conch_zle_clear_anchor 2>/dev/null || true
 bindkey -M vicmd '^L' _conch_zle_clear_anchor 2>/dev/null || true
 
-_conch_term_size() {
+# Guard against p10k / Starship / vi-mode ZLE widgets repainting PROMPT/RPROMPT while docked.
+function _conch_enforce_docked_prompt {
+  emulate -L zsh
+  if _conch_is_docked; then
+    if [[ "${PROMPT-}" != "$_conch_sentinel_prompt" ]]; then
+      _conch_saved_prompt="${PROMPT-}"
+      _conch_saved_rprompt="${RPROMPT-}"
+      _conch_saved_prompt2="${PROMPT2-}"
+    fi
+    if [[ "${PROMPT-}" != "$_conch_sentinel_prompt" || -n "${RPROMPT-}" || -n "${PROMPT2-}" ]]; then
+      PROMPT="$_conch_sentinel_prompt"
+      PS1="$PROMPT"
+      RPROMPT=""
+      RPS1=""
+      PROMPT2=""
+      PS2=""
+      zle && zle reset-prompt 2>/dev/null || true
+    fi
+  fi
+}
+
+function _conch_zle_line_init {
+  if (( ${+widgets[_conch_orig_zle_line_init]} )); then
+    zle _conch_orig_zle_line_init -- "$@"
+  fi
+  _conch_enforce_docked_prompt
+}
+
+function _conch_zle_keymap_select {
+  if (( ${+widgets[_conch_orig_zle_keymap_select]} )); then
+    zle _conch_orig_zle_keymap_select -- "$@"
+  fi
+  _conch_enforce_docked_prompt
+}
+
+function _conch_wrap_zle_widget {
+  emulate -L zsh
+  local _name="$1" _wrapper="$2" _orig="$3"
+  if (( ${+widgets[$_name]} )) && [[ "${widgets[$_name]}" != "user:${_wrapper}" ]]; then
+    zle -A "$_name" "$_orig" 2>/dev/null || true
+  fi
+  zle -N "$_name" "$_wrapper" 2>/dev/null || true
+}
+
+_conch_wrap_zle_widget zle-line-init _conch_zle_line_init _conch_orig_zle_line_init
+_conch_wrap_zle_widget zle-keymap-select _conch_zle_keymap_select _conch_orig_zle_keymap_select
+
+function _conch_term_size {
+  emulate -L zsh
   local _sz="" _r="" _c=""
   _sz="$(command stty size 2>/dev/null)" || _sz="$(command stty size </dev/tty 2>/dev/null)" || _sz=""
   _r="${_sz%% *}"
@@ -93,8 +144,9 @@ _conch_term_size() {
   _conch_term_cols_out=$_c
 }
 
-_conch_measure_line_lens() {
-  builtin setopt localoptions extendedglob
+function _conch_measure_line_lens {
+  emulate -L zsh
+  builtin setopt extendedglob
   local _text="$1" _line _plain _count=0 _lens=""
   for _line in "${(@ps:\n:)_text}"; do
     _plain="${_line//$'\e'\[[0-9;?]#[^0-9;?]/}"
@@ -110,7 +162,8 @@ _conch_measure_line_lens() {
   _conch_line_count_out=$_count
 }
 
-_conch_visual_rows_for_cols() {
+function _conch_visual_rows_for_cols {
+  emulate -L zsh
   local _cols="$1" _rows=0 _len
   (( _cols < 1 )) && _cols=80
   for _len in ${(s: :)_conch_restored_line_lens}; do
@@ -124,7 +177,8 @@ _conch_visual_rows_for_cols() {
   _conch_visual_rows_out=$_rows
 }
 
-_conch_reanchor_restored() {
+function _conch_reanchor_restored {
+  emulate -L zsh
   (( _CONCH_AT_RESTORED_ANCHOR )) || return
   [[ -n "$_conch_restored_line_lens" ]] || return
   _conch_is_docked || return
@@ -147,10 +201,11 @@ if (( $+functions[TRAPWINCH] )) && (( ! $+functions[_conch_orig_trapwinch] )); t
   functions[_conch_orig_trapwinch]="$functions[TRAPWINCH]"
 fi
 
-TRAPWINCH() {
+function TRAPWINCH {
   if (( $+functions[_conch_orig_trapwinch] )); then
     _conch_orig_trapwinch "$@"
   fi
+  emulate -L zsh
   if ! _conch_is_docked; then
     return
   fi
@@ -161,8 +216,9 @@ TRAPWINCH() {
   fi
 }
 
-_conch_encoded_pwd() {
-  builtin setopt localoptions nomultibyte
+function _conch_encoded_pwd {
+  emulate -L zsh
+  builtin setopt nomultibyte
   local out= byte
   for byte in ${(s::)PWD}; do
     case "$byte" in
@@ -173,8 +229,9 @@ _conch_encoded_pwd() {
   builtin print -rn -- "$out"
 }
 
-_conch_precmd() {
+function _conch_precmd {
   local _conch_exit_code=$?
+  emulate -L zsh
 
   # Keep Conch's prompt suppression last so prompt themes (Starship, p10k, OMZ) and
   # Ghostty's hook run first (preserving OSC 7 pwd and OSC 133 A/B/C/D).
@@ -258,7 +315,8 @@ _conch_precmd() {
   fi
 }
 
-_conch_preexec() {
+function _conch_preexec {
+  emulate -L zsh
   local _conch_cmd="$1"
   _CONCH_AT_RESTORED_ANCHOR=0
   _conch_restored_line_lens=""

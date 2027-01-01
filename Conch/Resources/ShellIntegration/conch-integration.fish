@@ -11,7 +11,7 @@ if set -q CONCH_FISH_XDG_DIR
     set -e CONCH_FISH_XDG_DIR
     if set -q XDG_DATA_DIRS
         set -l _conch_filtered
-        for _conch_dir in (string split : -- "$XDG_DATA_DIRS")
+        for _conch_dir in (string split : -- $XDG_DATA_DIRS)
             if test "$_conch_dir" != "$_conch_xdg_remove"
                 set -a _conch_filtered "$_conch_dir"
             end
@@ -205,6 +205,19 @@ function _conch_wrap_prompts
                 # _conch_right_prompt_wrapper
                 if not _conch_is_docked
                     _conch_orig_fish_right_prompt
+                end
+            end
+        end
+    end
+
+    if functions -q fish_mode_prompt
+        if not string match -q '*_conch_mode_prompt_wrapper*' -- (functions fish_mode_prompt)
+            functions --erase _conch_orig_fish_mode_prompt
+            functions --copy fish_mode_prompt _conch_orig_fish_mode_prompt
+            function fish_mode_prompt
+                # _conch_mode_prompt_wrapper
+                if not _conch_is_docked
+                    _conch_orig_fish_mode_prompt
                 end
             end
         end

@@ -25,6 +25,8 @@ _conch_command_ran=0
 _conch_command_active=0
 _conch_in_prompt_command=1
 _conch_in_winch=0
+_conch_in_debug_trap=0
+_conch_ctrl_l_mode=""
 _conch_sentinel_prompt=$'\[\e]133;B\a\]'
 _conch_saved_ps1="${PS1-}"
 _conch_saved_ps2="${PS2-}"
@@ -51,6 +53,24 @@ clear() {
   fi
 }
 
+_conch_sync_ctrl_l_binding() {
+  if _conch_is_docked; then
+    if [[ "$_conch_ctrl_l_mode" != "docked" ]]; then
+      bind -x '"\C-l": _conch_readline_clear_anchor' 2>/dev/null || true
+      bind -m vi-insert -x '"\C-l": _conch_readline_clear_anchor' 2>/dev/null || true
+      bind -m vi-command -x '"\C-l": _conch_readline_clear_anchor' 2>/dev/null || true
+      _conch_ctrl_l_mode="docked"
+    fi
+  else
+    if [[ "$_conch_ctrl_l_mode" != "classic" ]]; then
+      bind '"\C-l": clear-screen' 2>/dev/null || true
+      bind -m vi-insert '"\C-l": clear-screen' 2>/dev/null || true
+      bind -m vi-command '"\C-l": clear-screen' 2>/dev/null || true
+      _conch_ctrl_l_mode="classic"
+    fi
+  fi
+}
+
 _conch_readline_clear_anchor() {
   if _conch_is_docked; then
     _CONCH_AT_RESTORED_ANCHOR=0
@@ -58,10 +78,18 @@ _conch_readline_clear_anchor() {
     _CONCH_AT_INITIAL_ANCHOR=1
     builtin printf '\e[999;1H\e[?25l'
   else
-    builtin printf '\e[H\e[2J'
+    _CONCH_AT_RESTORED_ANCHOR=0
+    _conch_restored_line_lens=""
+    _CONCH_AT_INITIAL_ANCHOR=0
+    if [[ "$PS1" == "$_conch_sentinel_prompt" ]]; then
+      PS1="$_conch_saved_ps1"
+      PS2="$_conch_saved_ps2"
+    fi
+    _conch_sync_ctrl_l_binding
+    builtin printf '\e[H\e[2J\e[?25h'
   fi
 }
-bind -x '"\C-l": _conch_readline_clear_anchor' 2>/dev/null || true
+_conch_sync_ctrl_l_binding
 
 _conch_term_size() {
   local _sz="" _r="" _c=""
@@ -211,12 +239,28 @@ _conch_encoded_pwd() {
   done
 }
 
-# Ensures `_conch_precmd` is always the final entry in string `PROMPT_COMMAND`
-# without breaking Starship or user-defined hooks.
+# Ensures `_conch_precmd` is always the final entry in `PROMPT_COMMAND` (supporting both
+# Bash 5.1+ arrays and scalar strings with trailing semicolons/newlines from direnv/Starship)
+# while staying 100% syntax-valid on macOS /bin/bash 3.2.
 _conch_ensure_prompt_command() {
+  case "$(declare -p PROMPT_COMMAND 2>/dev/null)" in
+    "declare -a "*)
+      local _conch_new_pc=()
+      local _conch_item=""
+      for _conch_item in "${PROMPT_COMMAND[@]}"; do
+        if [[ -n "$_conch_item" && "$_conch_item" != "_conch_precmd" ]]; then
+          _conch_new_pc+=("$_conch_item")
+        fi
+      done
+      _conch_new_pc+=("_conch_precmd")
+      PROMPT_COMMAND=("${_conch_new_pc[@]}")
+      return
+      ;;
+  esac
+
   local _pc="${PROMPT_COMMAND:-}"
   case "$_pc" in
-    "_conch_precmd"|*"; _conch_precmd"|*";_conch_precmd")
+    "_conch_precmd"|*"; _conch_precmd"|*";_conch_precmd"|*$'\n'"_conch_precmd")
       return
       ;;
   esac
@@ -226,12 +270,18 @@ _conch_ensure_prompt_command() {
   _pc="${_pc//;_conch_precmd/}"
   _pc="${_pc//_conch_precmd; /}"
   _pc="${_pc//_conch_precmd;/}"
+  _pc="${_pc//$'\n'_conch_precmd/}"
+  _pc="${_pc//_conch_precmd$'\n'/}"
   if [[ "$_pc" == "_conch_precmd" ]]; then
     _pc=""
   fi
 
-  # Trim trailing whitespace and semicolons.
-  while [[ "$_pc" == *" " || "$_pc" == *$'\t' || "$_pc" == *";" || "$_pc" == *$'\n' ]]; do
+  # Trim leading/trailing whitespace, semicolons, and newlines so entries like `_direnv_hook;`
+  # never produce `;;` syntax errors.
+  while [[ "$_pc" == " "* || "$_pc" == $'\t'* || "$_pc" == ";"* || "$_pc" == $'\n'* || "$_pc" == $'\r'* ]]; do
+    _pc="${_pc#?}"
+  done
+  while [[ "$_pc" == *" " || "$_pc" == *$'\t' || "$_pc" == *";" || "$_pc" == *$'\n' || "$_pc" == *$'\r' ]]; do
     _pc="${_pc%?}"
   done
 
@@ -247,6 +297,7 @@ _conch_precmd() {
   _conch_in_prompt_command=1
 
   _conch_ensure_prompt_command
+  _conch_sync_ctrl_l_binding
 
   local _conch_docked=1
   _conch_is_docked || _conch_docked=0
@@ -302,21 +353,25 @@ _conch_precmd() {
 }
 
 _conch_debug_trap() {
-  if [[ "${_conch_in_prompt_command:-0}" == "1" || "${_conch_in_winch:-0}" == "1" || "${_conch_command_active:-0}" == "1" ]]; then
+  if [[ "${_conch_in_debug_trap:-0}" == "1" || "${_conch_in_prompt_command:-0}" == "1" || "${_conch_in_winch:-0}" == "1" || "${_conch_command_active:-0}" == "1" ]]; then
     return
   fi
 
+  local _conch_prev_arg="${1-}"
   local _conch_cmd="${BASH_COMMAND:-}"
-  if [[ -z "$_conch_cmd" || "$_conch_cmd" == "_conch_precmd" || "$_conch_cmd" == "_conch_winch_trap" || "$_conch_cmd" == "_conch_readline_clear_anchor" ]]; then
+  if [[ -z "$_conch_cmd" || "$_conch_cmd" == "_conch_precmd" || "$_conch_cmd" == "_conch_winch_trap" || "$_conch_cmd" == "_conch_readline_clear_anchor" || "$_conch_cmd" == _conch_debug_trap* ]]; then
     return
   fi
 
-  if [[ -n "${PROMPT_COMMAND:-}" ]]; then
-    case ";${PROMPT_COMMAND};" in
-      *";${_conch_cmd};"*|*" ${_conch_cmd};"*|*";${_conch_cmd} "*|*" ${_conch_cmd} "*)
-        return
-        ;;
-    esac
+  if [[ ${#PROMPT_COMMAND[@]} -gt 0 ]]; then
+    local _conch_pc_entry=""
+    for _conch_pc_entry in "${PROMPT_COMMAND[@]}"; do
+      case ";${_conch_pc_entry};" in
+        *";${_conch_cmd};"*|*" ${_conch_cmd};"*|*";${_conch_cmd} "*|*" ${_conch_cmd} "*|*$'\n'"${_conch_cmd}"$'\n'*|*$'\n'"${_conch_cmd};"*|*";${_conch_cmd}"$'\n'*)
+          return
+          ;;
+      esac
+    done
   fi
 
   _conch_command_active=1
@@ -327,6 +382,12 @@ _conch_debug_trap() {
   if ! _conch_is_docked; then
     _CONCH_AT_INITIAL_ANCHOR=0
     builtin printf '\e]133;C\a'
+    if [[ -n "${_conch_orig_debug_trap:-}" ]]; then
+      _conch_in_debug_trap=1
+      : "$_conch_prev_arg"
+      eval -- "$_conch_orig_debug_trap"
+      _conch_in_debug_trap=0
+    fi
     return
   fi
 
@@ -380,22 +441,41 @@ _conch_debug_trap() {
 
   builtin printf '\e[2m❯\e[0m \e[1m%s\e[0m\n\e[?25h' "$_conch_cmd"
   builtin printf '\e]133;C\a'
+
+  if [[ -n "${_conch_orig_debug_trap:-}" ]]; then
+    _conch_in_debug_trap=1
+    : "$_conch_prev_arg"
+    eval -- "$_conch_orig_debug_trap"
+    _conch_in_debug_trap=0
+  fi
 }
 
-# Chain any existing WINCH trap safely so resizes preserve bottom-row anchor.
+# Chain any existing WINCH and DEBUG traps safely (preserving bash-preexec / Atuin / Starship).
 _conch_orig_winch_trap=""
+_conch_orig_debug_trap=""
 _conch_extract_trap_action() {
+  _conch_extracted_trap=""
   eval "set -- $1"
   if [[ "${1:-}" == "trap" && "${2:-}" == "--" && $# -ge 4 ]]; then
-    _conch_orig_winch_trap="$3"
+    _conch_extracted_trap="$3"
   fi
 }
 _conch_existing_winch="$(trap -p WINCH 2>/dev/null)"
 if [[ -n "$_conch_existing_winch" ]]; then
   _conch_extract_trap_action "$_conch_existing_winch"
+  if [[ -n "$_conch_extracted_trap" && "$_conch_extracted_trap" != *"_conch_winch_trap"* ]]; then
+    _conch_orig_winch_trap="$_conch_extracted_trap"
+  fi
+fi
+_conch_existing_debug="$(trap -p DEBUG 2>/dev/null)"
+if [[ -n "$_conch_existing_debug" ]]; then
+  _conch_extract_trap_action "$_conch_existing_debug"
+  if [[ -n "$_conch_extracted_trap" && "$_conch_extracted_trap" != *"_conch_debug_trap"* ]]; then
+    _conch_orig_debug_trap="$_conch_extracted_trap"
+  fi
 fi
 unset -f _conch_extract_trap_action
-unset _conch_existing_winch
+unset _conch_existing_winch _conch_existing_debug _conch_extracted_trap
 
 _conch_winch_trap() {
   _conch_in_winch=1
@@ -416,7 +496,7 @@ _conch_winch_trap() {
 
 _conch_ensure_prompt_command
 trap '_conch_winch_trap' WINCH
-trap '_conch_debug_trap' DEBUG
+trap '_conch_debug_trap "$_"' DEBUG
 
 # Restore persisted ANSI scrollback BEFORE the first prompt / OSC 133;A fires.
 if [[ -z "${CONCH_INITIAL_COMMAND:-}" && -n "${CONCH_RESTORE_SCROLLBACK_FILE:-}" && -f "$CONCH_RESTORE_SCROLLBACK_FILE" && ! -L "$CONCH_RESTORE_SCROLLBACK_FILE" && -r "$CONCH_RESTORE_SCROLLBACK_FILE" && "$CONCH_RESTORE_SCROLLBACK_FILE" == *.ansi ]]; then
