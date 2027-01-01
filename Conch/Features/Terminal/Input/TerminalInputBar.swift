@@ -238,6 +238,7 @@ struct TerminalInputBar: View {
                     text: draftBinding,
                     font: resolvedNSFont,
                     textColor: palette.nsTextPrimary,
+                    keybindings: config.keybindings,
                     focusProxy: bridge.focusProxy,
                     isVisible: bridge.isVisible,
                     isFocused: focusBinding,

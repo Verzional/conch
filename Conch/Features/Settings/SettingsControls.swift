@@ -705,3 +705,272 @@ struct MonochromeIconButton: View {
         .onHover { isHovered = $0 }
     }
 }
+
+// MARK: - Shortcut Recorder Controls
+
+/// Monochrome interactive keycap pill used in `Settings → Shortcuts` to record or unbind a chord
+/// without instantiating an `NSTextView` (`LP-002` safe).
+@MainActor
+struct ShortcutRecorderButton: View {
+    let combo: KeyCombo?
+    let isRecording: Bool
+    let actionTitle: String
+    let onToggleRecording: () -> Void
+
+    @State private var isHovered = false
+    @Environment(\.conchPalette) private var palette
+
+    private var fillColor: Color {
+        if isRecording { return palette.activeRow }
+        return isHovered ? palette.activeRow : palette.elevated
+    }
+
+    private var borderColor: Color {
+        if isRecording || isHovered { return palette.hairlineElevated }
+        return palette.hairline
+    }
+
+    var body: some View {
+        Button(action: onToggleRecording) {
+            Group {
+                if isRecording {
+                    Text("Press shortcut…")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.textPrimary)
+                } else if let combo {
+                    HStack(spacing: 3.5) {
+                        ForEach(Array(combo.keycapTokens.enumerated()), id: \.offset) { _, token in
+                            Text(token)
+                                .font(.system(size: 11, weight: .regular, design: .monospaced))
+                                .foregroundStyle(palette.textPrimary)
+                                .fixedSize()
+                        }
+                    }
+                } else {
+                    Text("Unbound")
+                        .font(.system(size: 11, weight: .regular))
+                        .foregroundStyle(palette.textMuted)
+                }
+            }
+            .padding(.horizontal, 9)
+            .frame(minWidth: 62, minHeight: 24, maxHeight: 24)
+            .background(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .fill(fillColor)
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5, style: .continuous)
+                    .strokeBorder(borderColor, lineWidth: 1)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(
+            isRecording
+                ? "Recording shortcut for \(actionTitle)"
+                : "\(actionTitle): \(combo?.keycapTokens.joined(separator: " ") ?? "Unbound")"
+        )
+        .onHover { isHovered = $0 }
+    }
+}
+
+/// Window-scoped temporary local `.keyDown` monitor installed strictly while recording a shortcut
+/// in Settings (`LP-002` safe — zero `NSTextView` allocation). Cancels automatically on `Esc`,
+/// window resign, window close, or view teardown.
+@MainActor
+struct ShortcutRecorderKeyMonitor: NSViewRepresentable {
+    let isActive: Bool
+    let onCapture: (KeyCombo) -> Void
+    let onUnbind: () -> Void
+    let onCancel: () -> Void
+    let onInvalidKey: () -> Void
+
+    func makeNSView(context: Context) -> MonitorView {
+        let view = MonitorView()
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ nsView: MonitorView, context: Context) {
+        update(nsView)
+    }
+
+    static func dismantleNSView(_ nsView: MonitorView, coordinator: ()) {
+        nsView.teardown()
+    }
+
+    private func update(_ view: MonitorView) {
+        view.onCapture = onCapture
+        view.onUnbind = onUnbind
+        view.onCancel = onCancel
+        view.onInvalidKey = onInvalidKey
+        view.setActive(isActive)
+    }
+
+    @MainActor
+    final class MonitorView: NSView {
+        var onCapture: ((KeyCombo) -> Void)?
+        var onUnbind: (() -> Void)?
+        var onCancel: (() -> Void)?
+        var onInvalidKey: (() -> Void)?
+
+        private var isActive = false
+        private weak var observedWindow: NSWindow?
+        nonisolated(unsafe) private var keyDownMonitor: Any?
+        nonisolated(unsafe) private var resignKeyToken: NSObjectProtocol?
+        nonisolated(unsafe) private var willCloseToken: NSObjectProtocol?
+
+        deinit {
+            if let monitor = keyDownMonitor {
+                NSEvent.removeMonitor(monitor)
+            }
+            if let resignKeyToken {
+                NotificationCenter.default.removeObserver(resignKeyToken)
+            }
+            if let willCloseToken {
+                NotificationCenter.default.removeObserver(willCloseToken)
+            }
+        }
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+        override func viewWillMove(toWindow newWindow: NSWindow?) {
+            if newWindow == nil {
+                teardown()
+            }
+            super.viewWillMove(toWindow: newWindow)
+        }
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            syncMonitors()
+        }
+
+        func setActive(_ active: Bool) {
+            guard isActive != active else { return }
+            isActive = active
+            syncMonitors()
+        }
+
+        func teardown() {
+            isActive = false
+            removeKeyMonitor()
+            removeWindowObservers()
+        }
+
+        private func syncMonitors() {
+            guard isActive, let window else {
+                removeKeyMonitor()
+                removeWindowObservers()
+                return
+            }
+            installWindowObserversIfNeeded(for: window)
+            installKeyMonitorIfNeeded()
+        }
+
+        private func installWindowObserversIfNeeded(for window: NSWindow) {
+            guard observedWindow !== window else { return }
+            removeWindowObservers()
+            observedWindow = window
+
+            resignKeyToken = NotificationCenter.default.addObserver(
+                forName: NSWindow.didResignKeyNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.isActive else { return }
+                    self.onCancel?()
+                }
+            }
+            willCloseToken = NotificationCenter.default.addObserver(
+                forName: NSWindow.willCloseNotification,
+                object: window,
+                queue: .main
+            ) { [weak self] _ in
+                MainActor.assumeIsolated {
+                    guard let self, self.isActive else { return }
+                    self.onCancel?()
+                }
+            }
+        }
+
+        private func removeWindowObservers() {
+            if let resignKeyToken {
+                NotificationCenter.default.removeObserver(resignKeyToken)
+                self.resignKeyToken = nil
+            }
+            if let willCloseToken {
+                NotificationCenter.default.removeObserver(willCloseToken)
+                self.willCloseToken = nil
+            }
+            observedWindow = nil
+        }
+
+        private func installKeyMonitorIfNeeded() {
+            guard keyDownMonitor == nil else { return }
+            keyDownMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+                [weak self] event in
+                let consumed = MainActor.assumeIsolated { () -> Bool in
+                    guard let self else { return false }
+                    return self.handleKeyDown(event)
+                }
+                return consumed ? nil : event
+            }
+        }
+
+        private func removeKeyMonitor() {
+            if let monitor = keyDownMonitor {
+                NSEvent.removeMonitor(monitor)
+                keyDownMonitor = nil
+            }
+        }
+
+        private func handleKeyDown(_ event: NSEvent) -> Bool {
+            guard isActive,
+                let window = self.window,
+                window.isKeyWindow,
+                window.attachedSheet == nil,
+                event.window == nil || event.window === window
+            else {
+                return false
+            }
+
+            let modifiers = Self.keyModifierFlags(from: event.modifierFlags)
+
+            // Bare Esc cancels recording.
+            if modifiers.isEmpty && event.keyCode == 53 {
+                onCancel?()
+                return true
+            }
+
+            // Bare Delete / Backspace / Forward Delete unbinds the shortcut (`"none"`).
+            if modifiers.isEmpty && (event.keyCode == 51 || event.keyCode == 117) {
+                onUnbind?()
+                return true
+            }
+
+            if let combo = KeyCombo.fromRecordedEvent(
+                charactersIgnoringModifiers: event.charactersIgnoringModifiers,
+                keyCode: event.keyCode,
+                modifiers: modifiers
+            ) {
+                onCapture?(combo)
+            } else {
+                onInvalidKey?()
+            }
+            return true
+        }
+
+        private static func keyModifierFlags(
+            from flags: NSEvent.ModifierFlags
+        ) -> KeyModifierFlags {
+            var result: KeyModifierFlags = []
+            if flags.contains(.command) { result.insert(.command) }
+            if flags.contains(.shift) { result.insert(.shift) }
+            if flags.contains(.option) { result.insert(.option) }
+            if flags.contains(.control) { result.insert(.control) }
+            return result
+        }
+    }
+}

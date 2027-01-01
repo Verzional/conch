@@ -1,12 +1,25 @@
 import SwiftUI
 
+private struct ShortcutKeycapDisplay: Equatable {
+    let tokens: [String]
+    let isMuted: Bool
+
+    init(_ tokens: [String], isMuted: Bool = false) {
+        self.tokens = tokens
+        self.isMuted = isMuted
+    }
+
+    static let unbound = ShortcutKeycapDisplay(["Unbound"], isMuted: true)
+}
+
 private struct ShortcutEntry: Identifiable {
     let id: String
     let label: String
-    let keycaps: [[String]]
+    let keycaps: [ShortcutKeycapDisplay]
 
-    init(_ label: String, keycaps: [[String]]) {
-        self.id = "\(label)-\(keycaps.map { $0.joined(separator: " ") }.joined(separator: "|"))"
+    init(_ label: String, keycaps: [ShortcutKeycapDisplay]) {
+        self.id =
+            "\(label)-\(keycaps.map { $0.tokens.joined(separator: " ") }.joined(separator: "|"))"
         self.label = label
         self.keycaps = keycaps
     }
@@ -56,66 +69,133 @@ struct ShortcutKeycap: View {
 
 @MainActor
 struct ShortcutCardOverlay: View {
+    var keybindings: KeybindingMap = .default
     let onDismiss: () -> Void
 
     @FocusState private var isCardFocused: Bool
     @Environment(\.conchPalette) private var palette
 
-    private static let leftSections: [ShortcutSection] = [
-        ShortcutSection(
-            "WORKSPACES",
-            entries: [
-                ShortcutEntry("Add Workspace", keycaps: [["⌘", "O"]]),
-                ShortcutEntry("Remove Workspace", keycaps: [["⌃", "⇧", "W"]]),
-                ShortcutEntry("Quick Switcher", keycaps: [["⌘", "P"]]),
-                ShortcutEntry("Toggle Sidebar", keycaps: [["⌘", "B"]]),
-                ShortcutEntry("Unstaged Changes", keycaps: [["⌘", "⇧", "U"]]),
-                ShortcutEntry("Prev / Next", keycaps: [["⌃", "⇧", "↑"], ["⌃", "⇧", "↓"]]),
-                ShortcutEntry("Jump 1–9", keycaps: [["⌃", "⇧", "1–9"]]),
-            ]
-        ),
-        ShortcutSection(
-            "SPLITS",
-            entries: [
-                ShortcutEntry("Split Right", keycaps: [["⌘", "D"]]),
-                ShortcutEntry("Split Down", keycaps: [["⌘", "⇧", "D"]]),
-                ShortcutEntry("Prev / Next Split", keycaps: [["⌘", "["], ["⌘", "]"]]),
-                ShortcutEntry("Focus Direction", keycaps: [["⌘", "⌥", "←", "↑", "↓", "→"]]),
-                ShortcutEntry("Zoom / Equalize", keycaps: [["⌘", "⇧", "↩"], ["⌘", "⌃", "="]]),
-            ]
-        ),
-    ]
+    private func display(for action: KeybindingAction) -> ShortcutKeycapDisplay {
+        if let combo = keybindings.combo(for: action) {
+            return ShortcutKeycapDisplay(combo.keycapTokens)
+        }
+        return .unbound
+    }
 
-    private static let rightSections: [ShortcutSection] = [
-        ShortcutSection(
-            "TABS",
-            entries: [
-                ShortcutEntry("New Tab", keycaps: [["⌘", "T"]]),
-                ShortcutEntry("Close Split / Tab", keycaps: [["⌘", "W"]]),
-                ShortcutEntry("Prev / Next", keycaps: [["⌘", "⇧", "["], ["⌘", "⇧", "]"]]),
-                ShortcutEntry("Jump 1–9", keycaps: [["⌘", "1–9"]]),
-                ShortcutEntry("Rename Tab", keycaps: [["Double-Click"]]),
-            ]
-        ),
-        ShortcutSection(
-            "TERMINAL & APP",
-            entries: [
-                ShortcutEntry("Clear Screen", keycaps: [["⌘", "K"]]),
-                ShortcutEntry(
-                    "Font Size",
-                    keycaps: [["⌘", "+"], ["⌘", "-"], ["⌘", "0"]]
-                ),
-                ShortcutEntry(
-                    "Find / Next / Prev",
-                    keycaps: [["⌘", "F"], ["⌘", "G"], ["⌘", "⇧", "G"]]
-                ),
-                ShortcutEntry("History Search", keycaps: [["⌃", "R"]]),
-                ShortcutEntry("Copy Last Block", keycaps: [["⌘", "⇧", "C"]]),
-                ShortcutEntry("New / Close Window", keycaps: [["⌘", "N"], ["⌘", "⇧", "W"]]),
-                ShortcutEntry("Settings / Reload", keycaps: [["⌘", ","], ["⌘", "⇧", ","]]),
-            ]
-        ),
-    ]
+    private func focusDirectionKeycaps() -> [ShortcutKeycapDisplay] {
+        let directions: [KeybindingAction] = [
+            .focusSplitLeft, .focusSplitUp, .focusSplitDown, .focusSplitRight,
+        ]
+        if directions.allSatisfy({ !keybindings.isCustomized($0) }) {
+            return [ShortcutKeycapDisplay(["⌘", "⌥", "←", "↑", "↓", "→"])]
+        }
+        return directions.map(display(for:))
+    }
+
+    private var leftSections: [ShortcutSection] {
+        [
+            ShortcutSection(
+                "WORKSPACES",
+                entries: [
+                    ShortcutEntry("Add Workspace", keycaps: [display(for: .addWorkspace)]),
+                    ShortcutEntry("Remove Workspace", keycaps: [display(for: .removeWorkspace)]),
+                    ShortcutEntry("Quick Switcher", keycaps: [display(for: .quickSwitcher)]),
+                    ShortcutEntry("Toggle Sidebar", keycaps: [display(for: .toggleSidebar)]),
+                    ShortcutEntry("Unstaged Changes", keycaps: [display(for: .toggleUnstaged)]),
+                    ShortcutEntry(
+                        "Prev / Next",
+                        keycaps: [
+                            display(for: .previousWorkspace),
+                            display(for: .nextWorkspace),
+                        ]
+                    ),
+                    ShortcutEntry("Jump 1–9", keycaps: [ShortcutKeycapDisplay(["⌃", "⇧", "1–9"])]),
+                ]
+            ),
+            ShortcutSection(
+                "SPLITS",
+                entries: [
+                    ShortcutEntry("Split Right", keycaps: [display(for: .splitRight)]),
+                    ShortcutEntry("Split Down", keycaps: [display(for: .splitDown)]),
+                    ShortcutEntry(
+                        "Prev / Next Split",
+                        keycaps: [
+                            display(for: .previousSplit),
+                            display(for: .nextSplit),
+                        ]
+                    ),
+                    ShortcutEntry("Focus Direction", keycaps: focusDirectionKeycaps()),
+                    ShortcutEntry(
+                        "Zoom / Equalize",
+                        keycaps: [
+                            display(for: .toggleSplitZoom),
+                            display(for: .equalizeSplits),
+                        ]
+                    ),
+                ]
+            ),
+        ]
+    }
+
+    private var rightSections: [ShortcutSection] {
+        [
+            ShortcutSection(
+                "TABS",
+                entries: [
+                    ShortcutEntry("New Tab", keycaps: [display(for: .newTab)]),
+                    ShortcutEntry("Close Split / Tab", keycaps: [display(for: .closePaneOrTab)]),
+                    ShortcutEntry("Reopen Closed", keycaps: [display(for: .reopenClosed)]),
+                    ShortcutEntry(
+                        "Prev / Next",
+                        keycaps: [
+                            display(for: .previousTab),
+                            display(for: .nextTab),
+                        ]
+                    ),
+                    ShortcutEntry("Jump 1–9", keycaps: [ShortcutKeycapDisplay(["⌘", "1–9"])]),
+                    ShortcutEntry("Rename Tab", keycaps: [ShortcutKeycapDisplay(["Double-Click"])]),
+                ]
+            ),
+            ShortcutSection(
+                "TERMINAL & APP",
+                entries: [
+                    ShortcutEntry("Clear Screen", keycaps: [display(for: .clearScrollback)]),
+                    ShortcutEntry(
+                        "Font Size",
+                        keycaps: [
+                            display(for: .fontSizeIncrease),
+                            display(for: .fontSizeDecrease),
+                            display(for: .fontSizeReset),
+                        ]
+                    ),
+                    ShortcutEntry(
+                        "Find / Next / Prev",
+                        keycaps: [
+                            display(for: .find),
+                            display(for: .findNext),
+                            display(for: .findPrevious),
+                        ]
+                    ),
+                    ShortcutEntry("History Search", keycaps: [ShortcutKeycapDisplay(["⌃", "R"])]),
+                    ShortcutEntry("Copy Last Block", keycaps: [display(for: .copyLastBlock)]),
+                    ShortcutEntry(
+                        "New / Close Window",
+                        keycaps: [
+                            display(for: .newWindow),
+                            display(for: .closeWindow),
+                        ]
+                    ),
+                    ShortcutEntry(
+                        "Settings / Reload",
+                        keycaps: [
+                            ShortcutKeycapDisplay(["⌘", ","]),
+                            display(for: .reloadConfig),
+                        ]
+                    ),
+                ]
+            ),
+        ]
+    }
 
     var body: some View {
         ZStack(alignment: .center) {
@@ -179,13 +259,13 @@ struct ShortcutCardOverlay: View {
 
     private var shortcutGrid: some View {
         HStack(alignment: .top, spacing: 0) {
-            shortcutColumn(Self.leftSections)
+            shortcutColumn(leftSections)
 
             palette.hairline
                 .frame(width: 1)
                 .padding(.horizontal, 20)
 
-            shortcutColumn(Self.rightSections)
+            shortcutColumn(rightSections)
         }
         .fixedSize(horizontal: false, vertical: true)
         .padding(.horizontal, 22)
@@ -232,13 +312,16 @@ private struct ShortcutRow: View {
             Spacer(minLength: 14)
 
             HStack(spacing: 4) {
-                ForEach(Array(entry.keycaps.enumerated()), id: \.offset) { index, tokens in
+                ForEach(Array(entry.keycaps.enumerated()), id: \.offset) { index, keycap in
                     if index > 0 {
                         Text("/")
                             .font(.system(size: 10, design: .monospaced))
                             .foregroundStyle(palette.textMuted)
                     }
-                    ShortcutKeycap(tokens: tokens)
+                    ShortcutKeycap(
+                        tokens: keycap.tokens,
+                        textColor: keycap.isMuted ? palette.textMuted : nil
+                    )
                 }
             }
             .fixedSize(horizontal: true, vertical: false)

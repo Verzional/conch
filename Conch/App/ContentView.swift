@@ -55,9 +55,12 @@ struct ContentView: View {
             }
 
             if appState.isShortcutCardOpen {
-                ShortcutCardOverlay(onDismiss: { appState.isShortcutCardOpen = false })
-                    .transition(.opacity)
-                    .zIndex(35)
+                ShortcutCardOverlay(
+                    keybindings: appState.config.keybindings,
+                    onDismiss: { appState.isShortcutCardOpen = false }
+                )
+                .transition(.opacity)
+                .zIndex(35)
             }
         }
         .background(palette.canvas.opacity(appState.config.isOpaqueBackground ? 1 : 0))

@@ -608,6 +608,8 @@ final class AppWindowCoordinator {
             backgroundBlur: config.backgroundBlur,
             dockedInputBar: config.dockedInputBar,
             optionAsAlt: config.optionAsAlt,
+            copyOnSelect: config.copyOnSelect,
+            customKeybindingCount: config.keybindings.overrides.count,
             secureKeyboardEntryEnabled: secureKeyboardEntry.isEnabled,
             notificationsEnabled: config.notificationsEnabled,
             notificationThresholdSeconds: config.notificationThresholdSeconds,

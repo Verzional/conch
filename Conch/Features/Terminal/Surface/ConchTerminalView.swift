@@ -7,67 +7,75 @@ import QuartzCore
 
 /// Pure classification of key chords that Conch's menu bar owns and the terminal must not swallow.
 nonisolated enum TerminalHostShortcuts {
-    private static let commandCharacters: Set<String> = [
-        "t", "w", "n", "k", "p", "b", "o", "f", "g", "d", "[", "]", "/", "q", "h", "m", ",",
-        "=", "+", "-", "0", "1", "2", "3", "4", "5", "6", "7", "8", "9",
+    /// Fixed macOS system chords that Conch always routes to AppKit/menu bar.
+    private static let fixedCommandCharacters: Set<String> = [
+        "q", "h", "m", ",",
+        "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
     private static let digitCharacters: Set<String> = [
         "1", "2", "3", "4", "5", "6", "7", "8", "9",
     ]
     /// Hardware key codes for ANSI digits 1–9 (fallback when Shift translates characters to !@#$%^&*().)
     private static let digitKeyCodes: Set<UInt16> = [18, 19, 20, 21, 23, 22, 26, 28, 25]
-    /// Hardware key codes for Left, Right, Down, and Up arrows.
-    private static let arrowKeyCodes: Set<UInt16> = [123, 124, 125, 126]
-    /// Hardware key codes for Down and Up arrows (⌃⇧↑/↓ workspace switching).
-    private static let verticalArrowKeyCodes: Set<UInt16> = [125, 126]
-    /// Hardware key codes for `[`/`{` (33) and `]`/`}` (30) (⌘⇧[/] tab switching).
-    private static let bracketKeyCodes: Set<UInt16> = [33, 30]
-    /// Hardware key code for ANSI `=` / `+` (⌘=, ⌘+, ⌘⌃=).
-    private static let plusEqualsKeyCode: UInt16 = 24
-    /// Hardware key code for ANSI `-` / `_` (⌘-).
-    private static let minusKeyCode: UInt16 = 27
-    /// Hardware key code for ANSI `0` / `)` (⌘0).
-    private static let zeroKeyCode: UInt16 = 29
-    /// Hardware key codes for ANSI Return (36) and Numpad Enter (76) (`⌘⇧↩` split zoom).
-    private static let returnKeyCodes: Set<UInt16> = [36, 76]
-    /// Hardware key code for ANSI `,` / `<` (⌘⇧, reload config).
-    private static let commaKeyCode: UInt16 = 43
+
+    static func keyModifierFlags(from modifierFlags: NSEvent.ModifierFlags) -> KeyModifierFlags {
+        var result: KeyModifierFlags = []
+        if modifierFlags.contains(.command) { result.insert(.command) }
+        if modifierFlags.contains(.shift) { result.insert(.shift) }
+        if modifierFlags.contains(.option) { result.insert(.option) }
+        if modifierFlags.contains(.control) { result.insert(.control) }
+        return result
+    }
 
     static func isHostShortcut(
         charactersIgnoringModifiers: String?,
         keyCode: UInt16,
-        modifierFlags: NSEvent.ModifierFlags
+        modifierFlags: NSEvent.ModifierFlags,
+        keybindings: KeybindingMap = .default
     ) -> Bool {
-        let relevant: NSEvent.ModifierFlags = [.command, .option, .shift, .control]
-        let mods = modifierFlags.intersection(relevant)
+        let mods = keyModifierFlags(from: modifierFlags)
+        guard !mods.isEmpty else { return false }
         let chars = charactersIgnoringModifiers?.lowercased() ?? ""
 
-        switch mods {
-        case [.command]:
-            return commandCharacters.contains(chars)
-                || keyCode == plusEqualsKeyCode
-                || keyCode == minusKeyCode
-                || keyCode == zeroKeyCode
-        case [.command, .shift]:
-            return chars == "d" || chars == "u" || chars == "c" || chars == "g" || chars == "w"
-                || chars == "[" || chars == "]" || chars == "{" || chars == "}"
-                || chars == "+" || chars == "=" || chars == "," || chars == "<" || chars == "\r"
-                || bracketKeyCodes.contains(keyCode)
-                || keyCode == plusEqualsKeyCode
-                || returnKeyCodes.contains(keyCode)
-                || keyCode == commaKeyCode
-        case [.command, .option]:
-            return chars == "h" || arrowKeyCodes.contains(keyCode)
-        case [.command, .control]:
-            return chars == "f" || chars == "=" || keyCode == plusEqualsKeyCode
-        case [.control, .shift]:
-            return chars == "w"
-                || digitCharacters.contains(chars)
-                || digitKeyCodes.contains(keyCode)
-                || verticalArrowKeyCodes.contains(keyCode)
-        default:
+        // LP-001: `⌃R` is strictly terminal-owned (raw PTY/TUI apps & CommandInputTextView only).
+        if mods == .control && (chars == "r" || (chars.isEmpty && keyCode == 15)) {
             return false
         }
+
+        // Fixed macOS system chords & numeric jump banks (`⌘1–9`, `⌃⇧1–9`).
+        switch mods {
+        case [.command]:
+            if fixedCommandCharacters.contains(chars) {
+                return true
+            }
+        case [.command, .option]:
+            if chars == "h" {
+                return true
+            }
+        case [.command, .control]:
+            if chars == "f" {
+                return true
+            }
+        case [.control, .shift]:
+            if digitCharacters.contains(chars) || digitKeyCodes.contains(keyCode) {
+                return true
+            }
+        default:
+            break
+        }
+
+        // Dynamic host actions configured in `keybindings`.
+        for action in KeybindingAction.allCases {
+            guard let combo = keybindings.combo(for: action) else { continue }
+            if combo.matchesEvent(
+                charactersIgnoringModifiers: charactersIgnoringModifiers,
+                keyCode: keyCode,
+                modifiers: mods
+            ) {
+                return true
+            }
+        }
+        return false
     }
 }
 
@@ -213,6 +221,7 @@ final class ConchTerminalView: TerminalView {
     }
 
     var isDockedInputActive: Bool = false
+    var keybindings: KeybindingMap = .default
     var surfaceMetricsProvider: (() -> TerminalGridMetrics?)?
     var isMouseCapturedProvider: (() -> Bool)?
     var contextMenuStateProvider: (() -> TerminalContextMenuState)?
@@ -237,11 +246,13 @@ final class ConchTerminalView: TerminalView {
         backgroundColor: CGColor,
         backgroundOpacity: Double = ConchConfig.fallbackBackgroundOpacity,
         linkUnderlineColor: CGColor = ConchPalette.conchAbyss.nsLinkUnderlineColor.cgColor,
-        isDockedInputActive: Bool = false
+        isDockedInputActive: Bool = false,
+        keybindings: KeybindingMap = .default
     ) {
         self.themeBackgroundColor = backgroundColor
         self.backgroundOpacity = ConchConfig.clampedBackgroundOpacity(backgroundOpacity)
         self.isDockedInputActive = isDockedInputActive
+        self.keybindings = keybindings
         super.init(frame: frame)
         linkUnderlineLayer.backgroundColor = linkUnderlineColor
         wantsLayer = true
@@ -439,7 +450,8 @@ final class ConchTerminalView: TerminalView {
         if TerminalHostShortcuts.isHostShortcut(
             charactersIgnoringModifiers: event.charactersIgnoringModifiers,
             keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags
+            modifierFlags: event.modifierFlags,
+            keybindings: keybindings
         ) {
             return false
         }

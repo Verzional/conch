@@ -6,6 +6,7 @@ nonisolated enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
     case appearance
     case textAndCursor
     case general
+    case shortcuts
 
     var id: Self { self }
 
@@ -14,6 +15,7 @@ nonisolated enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         case .appearance: "Appearance"
         case .textAndCursor: "Text & Cursor"
         case .general: "General"
+        case .shortcuts: "Shortcuts"
         }
     }
 
@@ -22,6 +24,7 @@ nonisolated enum SettingsPane: String, CaseIterable, Identifiable, Sendable {
         case .appearance: "paintpalette"
         case .textAndCursor: "textformat.size"
         case .general: "slider.horizontal.3"
+        case .shortcuts: "command"
         }
     }
 }
@@ -39,6 +42,9 @@ struct SettingsView: View {
     @State private var editorDraft = ""
     @State private var installedFontFamilies: [String] = []
     @State private var openGeneration = 0
+    @State private var recordingAction: KeybindingAction? = nil
+    @State private var shortcutFeedback: String? = nil
+    @State private var shortcutFeedbackTask: Task<Void, Never>? = nil
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
@@ -108,6 +114,13 @@ struct SettingsView: View {
             if oldPane == .general {
                 commitDrafts()
             }
+            if recordingAction != nil {
+                recordingAction = nil
+            }
+            if shortcutFeedback != nil {
+                shortcutFeedbackTask?.cancel()
+                shortcutFeedback = nil
+            }
         }
         .onChange(of: coordinator.config) { _, newConfig in
             if shellDraft != newConfig.defaultShell {
@@ -117,7 +130,12 @@ struct SettingsView: View {
                 editorDraft = newConfig.externalEditor
             }
         }
-        .onDisappear(perform: commitDrafts)
+        .onDisappear {
+            recordingAction = nil
+            shortcutFeedbackTask?.cancel()
+            shortcutFeedback = nil
+            commitDrafts()
+        }
     }
 
     // MARK: Left Navigation Rail
@@ -201,6 +219,8 @@ struct SettingsView: View {
                     textAndCursorPane
                 case .general:
                     generalPane
+                case .shortcuts:
+                    shortcutsPane
                 }
             }
             .padding(.horizontal, Self.detailHorizontalPadding)
@@ -443,107 +463,222 @@ struct SettingsView: View {
     }
 
     private var generalPane: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            section("ENVIRONMENT") {
-                SettingsGroupCard {
-                    SettingsRow(label: "Docked Input Bar") {
-                        MonochromeToggle(
-                            label: "Docked Input Bar",
-                            isOn: dockedInputBarBinding
-                        )
-                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
-                    }
-
-                    SettingsRowDivider()
-
-                    SettingsRow(label: "Default Shell") {
-                        MonochromeTextField(
-                            placeholder: "System default ($SHELL)",
-                            text: $shellDraft,
-                            width: Self.controlWidth,
-                            height: Self.controlHeight,
-                            onCommit: commitDrafts
-                        )
-                    }
-
-                    SettingsRowDivider()
-
-                    SettingsRow(label: "External Editor") {
-                        MonochromeTextField(
-                            placeholder: "System default",
-                            text: $editorDraft,
-                            width: Self.controlWidth,
-                            height: Self.controlHeight,
-                            onCommit: commitDrafts
-                        )
-                    }
-
-                    SettingsRowDivider()
-
-                    SettingsRow(label: "Option as Alt") {
-                        let modes = OptionAsAltMode.allCases
-                        MonochromePopUpMenu(
-                            options: modes.map(\.displayName),
-                            selectedIndex: modes.firstIndex(of: config.optionAsAlt) ?? 0,
-                            width: Self.controlWidth,
-                            height: Self.controlHeight
-                        ) { index in
-                            guard modes.indices.contains(index) else { return }
-                            var updated = coordinator.config
-                            updated.optionAsAlt = modes[index]
-                            coordinator.updateConfig(updated)
-                        }
-                    }
-                }
-            }
-
-            section("NOTIFICATIONS") {
-                SettingsGroupCard {
-                    SettingsRow(label: "Background Alerts") {
-                        MonochromeToggle(
-                            label: "Background Alerts",
-                            isOn: notificationsEnabledBinding
-                        )
-                        .frame(width: Self.controlWidth, height: Self.controlHeight, alignment: .trailing)
-                    }
-
-                    if config.notificationsEnabled {
-                        SettingsRowDivider()
-
-                        SettingsRow(label: "Command Threshold") {
-                            HStack(spacing: 10) {
-                                Text("\(config.notificationThresholdSeconds) s")
-                                    .font(.system(size: 12, design: .monospaced))
-                                    .monospacedDigit()
-                                    .foregroundStyle(palette.textPrimary)
-
-                                MonochromeStepper(
-                                    canDecrement: config.notificationThresholdSeconds
-                                        > ConchConfig.notificationThresholdRange.lowerBound,
-                                    canIncrement: config.notificationThresholdSeconds
-                                        < ConchConfig.notificationThresholdRange.upperBound,
-                                    decrementLabel: "Decrease Command Threshold",
-                                    incrementLabel: "Increase Command Threshold",
-                                    onDecrement: {
-                                        adjustNotificationThreshold(by: -1)
-                                    },
-                                    onIncrement: {
-                                        adjustNotificationThreshold(by: 1)
-                                    }
-                                )
-                            }
+        ScrollView(.vertical, showsIndicators: false) {
+            VStack(alignment: .leading, spacing: 16) {
+                section("ENVIRONMENT") {
+                    SettingsGroupCard {
+                        SettingsRow(label: "Docked Input Bar") {
+                            MonochromeToggle(
+                                label: "Docked Input Bar",
+                                isOn: dockedInputBarBinding
+                            )
                             .frame(
                                 width: Self.controlWidth,
                                 height: Self.controlHeight,
                                 alignment: .trailing
                             )
                         }
+
+                        SettingsRowDivider()
+
+                        SettingsRow(label: "Copy on Select") {
+                            MonochromeToggle(
+                                label: "Copy on Select",
+                                isOn: copyOnSelectBinding
+                            )
+                            .frame(
+                                width: Self.controlWidth,
+                                height: Self.controlHeight,
+                                alignment: .trailing
+                            )
+                        }
+
+                        SettingsRowDivider()
+
+                        SettingsRow(label: "Default Shell") {
+                            MonochromeTextField(
+                                placeholder: "System default ($SHELL)",
+                                text: $shellDraft,
+                                width: Self.controlWidth,
+                                height: Self.controlHeight,
+                                onCommit: commitDrafts
+                            )
+                        }
+
+                        SettingsRowDivider()
+
+                        SettingsRow(label: "External Editor") {
+                            MonochromeTextField(
+                                placeholder: "System default",
+                                text: $editorDraft,
+                                width: Self.controlWidth,
+                                height: Self.controlHeight,
+                                onCommit: commitDrafts
+                            )
+                        }
+
+                        SettingsRowDivider()
+
+                        SettingsRow(label: "Option as Alt") {
+                            let modes = OptionAsAltMode.allCases
+                            MonochromePopUpMenu(
+                                options: modes.map(\.displayName),
+                                selectedIndex: modes.firstIndex(of: config.optionAsAlt) ?? 0,
+                                width: Self.controlWidth,
+                                height: Self.controlHeight
+                            ) { index in
+                                guard modes.indices.contains(index) else { return }
+                                var updated = coordinator.config
+                                updated.optionAsAlt = modes[index]
+                                coordinator.updateConfig(updated)
+                            }
+                        }
+                    }
+                }
+
+                section("NOTIFICATIONS") {
+                    SettingsGroupCard {
+                        SettingsRow(label: "Background Alerts") {
+                            MonochromeToggle(
+                                label: "Background Alerts",
+                                isOn: notificationsEnabledBinding
+                            )
+                            .frame(
+                                width: Self.controlWidth,
+                                height: Self.controlHeight,
+                                alignment: .trailing
+                            )
+                        }
+
+                        if config.notificationsEnabled {
+                            SettingsRowDivider()
+
+                            SettingsRow(label: "Command Threshold") {
+                                HStack(spacing: 10) {
+                                    Text("\(config.notificationThresholdSeconds) s")
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .monospacedDigit()
+                                        .foregroundStyle(palette.textPrimary)
+
+                                    MonochromeStepper(
+                                        canDecrement: config.notificationThresholdSeconds
+                                            > ConchConfig.notificationThresholdRange.lowerBound,
+                                        canIncrement: config.notificationThresholdSeconds
+                                            < ConchConfig.notificationThresholdRange.upperBound,
+                                        decrementLabel: "Decrease Command Threshold",
+                                        incrementLabel: "Increase Command Threshold",
+                                        onDecrement: {
+                                            adjustNotificationThreshold(by: -1)
+                                        },
+                                        onIncrement: {
+                                            adjustNotificationThreshold(by: 1)
+                                        }
+                                    )
+                                }
+                                .frame(
+                                    width: Self.controlWidth,
+                                    height: Self.controlHeight,
+                                    alignment: .trailing
+                                )
+                            }
+                        }
                     }
                 }
             }
-
-            Spacer(minLength: 0)
+            .padding(.bottom, 4)
         }
+        .scrollBounceBehavior(.basedOnSize)
+    }
+
+    private var shortcutsPane: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let shortcutFeedback {
+                HStack(spacing: 6) {
+                    Image(systemName: "info.circle")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(palette.textSecondary)
+                    Text(shortcutFeedback)
+                        .font(.system(size: 11))
+                        .foregroundStyle(palette.textSecondary)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .fill(palette.elevated)
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 6, style: .continuous)
+                        .strokeBorder(palette.hairline, lineWidth: 1)
+                )
+            }
+
+            ScrollView(.vertical, showsIndicators: true) {
+                VStack(alignment: .leading, spacing: 16) {
+                    ForEach(KeybindingCategory.allCases) { category in
+                        let actions = KeybindingAction.actions(in: category)
+                        section(category.rawValue) {
+                            SettingsGroupCard {
+                                ForEach(Array(actions.enumerated()), id: \.element.id) {
+                                    index, action in
+                                    if index > 0 {
+                                        SettingsRowDivider()
+                                    }
+                                    SettingsRow(label: action.displayName) {
+                                        HStack(spacing: 6) {
+                                            if config.keybindings.isCustomized(action) {
+                                                MonochromeIconButton(
+                                                    symbol: "arrow.counterclockwise",
+                                                    help: "Reset \(action.displayName) to default",
+                                                    size: 24
+                                                ) {
+                                                    resetKeybinding(for: action)
+                                                }
+                                            }
+
+                                            ShortcutRecorderButton(
+                                                combo: config.keybindings.combo(for: action),
+                                                isRecording: recordingAction == action,
+                                                actionTitle: action.displayName
+                                            ) {
+                                                if recordingAction == action {
+                                                    recordingAction = nil
+                                                } else {
+                                                    recordingAction = action
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(.bottom, 4)
+            }
+            .scrollBounceBehavior(.basedOnSize)
+        }
+        .background(
+            ShortcutRecorderKeyMonitor(
+                isActive: recordingAction != nil,
+                onCapture: { combo in
+                    handleRecordedShortcut(combo)
+                },
+                onUnbind: {
+                    handleUnbindRecordedAction()
+                },
+                onCancel: {
+                    recordingAction = nil
+                },
+                onInvalidKey: {
+                    showShortcutFeedback("Include a modifier key (⌘, ⌃, ⌥, or ⇧)")
+                }
+            )
+            .allowsHitTesting(false)
+        )
     }
 
     // MARK: Theme Control & Helpers
@@ -747,6 +882,17 @@ struct SettingsView: View {
         )
     }
 
+    private var copyOnSelectBinding: Binding<Bool> {
+        Binding(
+            get: { coordinator.config.copyOnSelect },
+            set: { newValue in
+                var updated = coordinator.config
+                updated.copyOnSelect = newValue
+                coordinator.updateConfig(updated)
+            }
+        )
+    }
+
     private var notificationsEnabledBinding: Binding<Bool> {
         Binding(
             get: { coordinator.config.notificationsEnabled },
@@ -803,8 +949,79 @@ struct SettingsView: View {
     }
 
     private func resetDefaults() {
+        recordingAction = nil
+        shortcutFeedbackTask?.cancel()
+        shortcutFeedback = nil
         coordinator.updateConfig(.default)
         loadDrafts()
+    }
+
+    private func handleRecordedShortcut(_ combo: KeyCombo) {
+        guard let action = recordingAction else { return }
+        if KeybindingMap.isReservedSystemOrTerminalCombo(combo) {
+            let label = combo.keycapTokens.joined()
+            if combo == KeyCombo(modifiers: .control, key: .letter("r")) {
+                showShortcutFeedback("\(label) is reserved for terminal history search")
+            } else {
+                showShortcutFeedback("\(label) is reserved by macOS")
+            }
+            return
+        }
+
+        var updated = coordinator.config
+        if let existing = updated.keybindings.action(matching: combo), existing != action {
+            updated.keybindings.set(nil, for: existing)
+            updated.keybindings.set(combo, for: action)
+            coordinator.updateConfig(updated)
+            recordingAction = nil
+            showShortcutFeedback("Moved \(combo.keycapTokens.joined()) from \(existing.displayName)")
+            return
+        }
+
+        updated.keybindings.set(combo, for: action)
+        coordinator.updateConfig(updated)
+        recordingAction = nil
+        shortcutFeedbackTask?.cancel()
+        shortcutFeedback = nil
+    }
+
+    private func handleUnbindRecordedAction() {
+        guard let action = recordingAction else { return }
+        var updated = coordinator.config
+        updated.keybindings.set(nil, for: action)
+        coordinator.updateConfig(updated)
+        recordingAction = nil
+        shortcutFeedbackTask?.cancel()
+        shortcutFeedback = nil
+    }
+
+    private func resetKeybinding(for action: KeybindingAction) {
+        if recordingAction == action {
+            recordingAction = nil
+        }
+        var updated = coordinator.config
+        let defaultCombo = action.defaultCombo
+        if let existing = updated.keybindings.action(matching: defaultCombo), existing != action {
+            updated.keybindings.set(nil, for: existing)
+            showShortcutFeedback(
+                "Restored \(defaultCombo.keycapTokens.joined()) (unbound \(existing.displayName))"
+            )
+        } else {
+            shortcutFeedbackTask?.cancel()
+            shortcutFeedback = nil
+        }
+        updated.keybindings.reset(action)
+        coordinator.updateConfig(updated)
+    }
+
+    private func showShortcutFeedback(_ message: String) {
+        shortcutFeedback = message
+        shortcutFeedbackTask?.cancel()
+        shortcutFeedbackTask = Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard !Task.isCancelled else { return }
+            shortcutFeedback = nil
+        }
     }
 
     private func openConfig() {

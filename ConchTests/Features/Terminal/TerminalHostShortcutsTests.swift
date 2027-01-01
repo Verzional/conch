@@ -226,5 +226,59 @@ struct TerminalHostShortcutsTests {
         #expect(!ConchAppDelegate.isUnshiftedIncreaseFontSizeEvent(cmdShiftEquals))
         #expect(!ConchAppDelegate.isUnshiftedIncreaseFontSizeEvent(cmdCtrlEquals))
         #expect(!ConchAppDelegate.isUnshiftedIncreaseFontSizeEvent(cmdNumpadPlus))
+
+        // Rebinding `font_size_increase` releases unshifted `⌘=`.
+        var rebound = KeybindingMap.default
+        rebound.set(KeyCombo(modifiers: [.command, .option], key: .equals), for: .fontSizeIncrease)
+        #expect(!ConchAppDelegate.isUnshiftedIncreaseFontSizeEvent(cmdEquals, keybindings: rebound))
+    }
+
+    @Test func dynamicKeybindingsRebindUnbindAndProtectCtrlR() throws {
+        // Default `⌘⇧T` (`reopen_closed`) is host-owned.
+        #expect(isHost("t", [.command, .shift]))
+        #expect(isHost("T", [.command, .shift]))
+
+        // Rebinding `new_tab` from `⌘T` to `⌘J` intercepts `⌘J` and releases `⌘T` to the terminal.
+        var custom = KeybindingMap.default
+        let cmdJ = try #require(KeyCombo.parse("cmd+j"))
+        custom.set(cmdJ, for: .newTab)
+        #expect(
+            TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "j",
+                keyCode: 38,
+                modifierFlags: [.command],
+                keybindings: custom
+            )
+        )
+        #expect(
+            !TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "t",
+                keyCode: 17,
+                modifierFlags: [.command],
+                keybindings: custom
+            )
+        )
+
+        // Unbinding `clear_scrollback` (`"none"`) releases `⌘K` back to the terminal.
+        custom.set(nil, for: .clearScrollback)
+        #expect(
+            !TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "k",
+                keyCode: 40,
+                modifierFlags: [.command],
+                keybindings: custom
+            )
+        )
+
+        // `⌃R` remains unconditionally terminal-owned even if forced into a custom map (LP-001).
+        custom.set(KeyCombo(modifiers: .control, key: .letter("r")), for: .find)
+        #expect(
+            !TerminalHostShortcuts.isHostShortcut(
+                charactersIgnoringModifiers: "r",
+                keyCode: 15,
+                modifierFlags: [.control],
+                keybindings: custom
+            )
+        )
     }
 }

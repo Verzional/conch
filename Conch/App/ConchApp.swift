@@ -41,6 +41,7 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
     var onDidResignActive: (() -> Void)?
     var onOpenExternalFolders: (([URL]) -> Void)?
     var onIncreaseFontSize: (() -> Void)?
+    var shouldHandleUnshiftedIncreaseFontSize: (() -> Bool)?
     private var pendingColdLaunchURLs: [URL] = []
     private nonisolated(unsafe) var fontZoomKeyMonitor: Any?
 
@@ -113,6 +114,7 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
             let consumed = MainActor.assumeIsolated { () -> Bool in
                 guard let self,
                     NSApp.modalWindow == nil,
+                    self.shouldHandleUnshiftedIncreaseFontSize?() ?? true,
                     Self.isUnshiftedIncreaseFontSizeEvent(event)
                 else {
                     return false
@@ -124,7 +126,18 @@ final class ConchAppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    nonisolated static func isUnshiftedIncreaseFontSizeEvent(_ event: NSEvent) -> Bool {
+    nonisolated static func allowsUnshiftedIncreaseFontSize(for keybindings: KeybindingMap) -> Bool {
+        keybindings.combo(for: .fontSizeIncrease) == KeyCombo(modifiers: .command, key: .plus)
+            && keybindings.action(matching: KeyCombo(modifiers: .command, key: .equals)) == nil
+    }
+
+    nonisolated static func isUnshiftedIncreaseFontSizeEvent(
+        _ event: NSEvent,
+        keybindings: KeybindingMap = .default
+    ) -> Bool {
+        guard allowsUnshiftedIncreaseFontSize(for: keybindings) else {
+            return false
+        }
         let relevant: NSEvent.ModifierFlags = [.command, .option, .shift, .control]
         guard event.modifierFlags.intersection(relevant) == [.command] else {
             return false
@@ -202,6 +215,10 @@ struct ConchApp: App {
                     }
                     appDelegate.onIncreaseFontSize = { [weak coord] in
                         coord?.adjustFontSize(by: 1.0)
+                    }
+                    appDelegate.shouldHandleUnshiftedIncreaseFontSize = { [weak coord] in
+                        guard let keybindings = coord?.config.keybindings else { return false }
+                        return ConchAppDelegate.allowsUnshiftedIncreaseFontSize(for: keybindings)
                     }
                     appDelegate.bindExternalFolderHandler { [weak coord] urls in
                         guard let coord else { return }
@@ -302,6 +319,10 @@ private struct ConchCommands: Commands {
         coordinator.activeAppState(focused: focusedAppState)
     }
 
+    private var keybindings: KeybindingMap {
+        coordinator.config.keybindings
+    }
+
     var body: some Commands {
         CommandGroup(after: .appInfo) {
             Button("Check for Updates…") {
@@ -318,7 +339,7 @@ private struct ConchCommands: Commands {
             Button("Reload Configuration") {
                 coordinator.reloadConfigFromDisk()
             }
-            .keyboardShortcut(",", modifiers: [.command, .shift])
+            .conchKeyboardShortcut(.reloadConfig, in: keybindings)
 
             Divider()
 
@@ -339,42 +360,42 @@ private struct ConchCommands: Commands {
                     appState.isSidebarVisible.toggle()
                 }
             }
-            .keyboardShortcut("b", modifiers: .command)
+            .conchKeyboardShortcut(.toggleSidebar, in: keybindings)
 
             Divider()
 
             Button("Increase Font Size") {
                 coordinator.adjustFontSize(by: 1.0)
             }
-            .keyboardShortcut("+", modifiers: .command)
+            .conchKeyboardShortcut(.fontSizeIncrease, in: keybindings)
 
             Button("Decrease Font Size") {
                 coordinator.adjustFontSize(by: -1.0)
             }
-            .keyboardShortcut("-", modifiers: .command)
+            .conchKeyboardShortcut(.fontSizeDecrease, in: keybindings)
 
             Button("Actual Size") {
                 coordinator.resetFontSize()
             }
-            .keyboardShortcut("0", modifiers: .command)
+            .conchKeyboardShortcut(.fontSizeReset, in: keybindings)
         }
 
         CommandGroup(replacing: .newItem) {
             Button("New Tab") { activeAppState?.newTabInActiveWorkspace() }
-                .keyboardShortcut("t", modifiers: .command)
+                .conchKeyboardShortcut(.newTab, in: keybindings)
 
             Button("New Window") { openWindow(id: "main") }
-                .keyboardShortcut("n", modifiers: .command)
+                .conchKeyboardShortcut(.newWindow, in: keybindings)
         }
 
         CommandGroup(replacing: .saveItem) {
             Button((activeAppState?.activeWorkspace?.activeTab?.isSplit ?? false) ? "Close Split" : "Close Tab") {
                 handleCloseShortcut()
             }
-            .keyboardShortcut("w", modifiers: .command)
+            .conchKeyboardShortcut(.closePaneOrTab, in: keybindings)
 
             Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
-                .keyboardShortcut("w", modifiers: [.command, .shift])
+                .conchKeyboardShortcut(.closeWindow, in: keybindings)
         }
 
         CommandGroup(after: .pasteboard) {
@@ -382,7 +403,7 @@ private struct ConchCommands: Commands {
             Button("Copy Last Command & Output") {
                 activeAppState?.requestBlockCopy(mode: .all)
             }
-            .keyboardShortcut("c", modifiers: [.command, .shift])
+            .conchKeyboardShortcut(.copyLastBlock, in: keybindings)
 
             Button("Copy Last Command Output") {
                 activeAppState?.requestBlockCopy(mode: .output)
@@ -397,30 +418,30 @@ private struct ConchCommands: Commands {
             Button("Find…") {
                 activeAppState?.openTerminalSearch()
             }
-            .keyboardShortcut("f", modifiers: .command)
+            .conchKeyboardShortcut(.find, in: keybindings)
 
             Button("Find Next") {
                 activeAppState?.findNextInTerminal()
             }
-            .keyboardShortcut("g", modifiers: .command)
+            .conchKeyboardShortcut(.findNext, in: keybindings)
 
             Button("Find Previous") {
                 activeAppState?.findPreviousInTerminal()
             }
-            .keyboardShortcut("g", modifiers: [.command, .shift])
+            .conchKeyboardShortcut(.findPrevious, in: keybindings)
 
             Divider()
 
             Button("Clear Screen & Scrollback") {
                 activeAppState?.requestClearScrollback()
             }
-            .keyboardShortcut("k", modifiers: .command)
+            .conchKeyboardShortcut(.clearScrollback, in: keybindings)
             .disabled(activeAppState?.activeWorkspace?.activeTab == nil)
         }
 
         CommandMenu("Workspaces") {
             Button("Add Workspace…") { activeAppState?.requestAddWorkspacePicker() }
-                .keyboardShortcut("o", modifiers: .command)
+                .conchKeyboardShortcut(.addWorkspace, in: keybindings)
 
             Button("Remove Workspace") {
                 guard let appState = activeAppState,
@@ -428,24 +449,24 @@ private struct ConchCommands: Commands {
                 else { return }
                 coordinator.requestRemoveWorkspace(id: workspace.id, in: appState)
             }
-            .keyboardShortcut("w", modifiers: [.control, .shift])
+            .conchKeyboardShortcut(.removeWorkspace, in: keybindings)
             .disabled(activeAppState?.activeWorkspace == nil)
 
             Divider()
 
             Button("Quick Switcher...") { activeAppState?.toggleQuickSwitcher() }
-                .keyboardShortcut("p", modifiers: .command)
+                .conchKeyboardShortcut(.quickSwitcher, in: keybindings)
 
             Button("Unstaged Changes") { activeAppState?.toggleUnstagedPopover() }
-                .keyboardShortcut("u", modifiers: [.command, .shift])
+                .conchKeyboardShortcut(.toggleUnstaged, in: keybindings)
 
             Divider()
 
             Button("Previous Workspace") { activeAppState?.selectWorkspace(offset: -1) }
-                .keyboardShortcut(.upArrow, modifiers: [.control, .shift])
+                .conchKeyboardShortcut(.previousWorkspace, in: keybindings)
 
             Button("Next Workspace") { activeAppState?.selectWorkspace(offset: 1) }
-                .keyboardShortcut(.downArrow, modifiers: [.control, .shift])
+                .conchKeyboardShortcut(.nextWorkspace, in: keybindings)
 
             Divider()
 
@@ -473,18 +494,24 @@ private struct ConchCommands: Commands {
             }
             .disabled(activeAppState?.activeWorkspace == nil)
 
+            Button("Reopen Closed Tab / Split") {
+                _ = activeAppState?.reopenLastClosedItem()
+            }
+            .conchKeyboardShortcut(.reopenClosed, in: keybindings)
+            .disabled(!(activeAppState?.canReopenClosedItem ?? false))
+
             Divider()
 
             Button("Split Right") {
                 activeAppState?.splitFocusedPane(axis: .horizontal)
             }
-            .keyboardShortcut("d", modifiers: .command)
+            .conchKeyboardShortcut(.splitRight, in: keybindings)
             .disabled(!hasActiveTab)
 
             Button("Split Down") {
                 activeAppState?.splitFocusedPane(axis: .vertical)
             }
-            .keyboardShortcut("d", modifiers: [.command, .shift])
+            .conchKeyboardShortcut(.splitDown, in: keybindings)
             .disabled(!hasActiveTab)
 
             Divider()
@@ -492,37 +519,37 @@ private struct ConchCommands: Commands {
             Button("Previous Split") {
                 activeAppState?.focusAdjacentPane(offset: -1)
             }
-            .keyboardShortcut("[", modifiers: .command)
+            .conchKeyboardShortcut(.previousSplit, in: keybindings)
             .disabled(!isSplitTab)
 
             Button("Next Split") {
                 activeAppState?.focusAdjacentPane(offset: 1)
             }
-            .keyboardShortcut("]", modifiers: .command)
+            .conchKeyboardShortcut(.nextSplit, in: keybindings)
             .disabled(!isSplitTab)
 
             Button("Focus Split Left") {
                 activeAppState?.focusPane(direction: .left)
             }
-            .keyboardShortcut(.leftArrow, modifiers: [.command, .option])
+            .conchKeyboardShortcut(.focusSplitLeft, in: keybindings)
             .disabled(!isSplitTab)
 
             Button("Focus Split Right") {
                 activeAppState?.focusPane(direction: .right)
             }
-            .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+            .conchKeyboardShortcut(.focusSplitRight, in: keybindings)
             .disabled(!isSplitTab)
 
             Button("Focus Split Up") {
                 activeAppState?.focusPane(direction: .up)
             }
-            .keyboardShortcut(.upArrow, modifiers: [.command, .option])
+            .conchKeyboardShortcut(.focusSplitUp, in: keybindings)
             .disabled(!isSplitTab)
 
             Button("Focus Split Down") {
                 activeAppState?.focusPane(direction: .down)
             }
-            .keyboardShortcut(.downArrow, modifiers: [.command, .option])
+            .conchKeyboardShortcut(.focusSplitDown, in: keybindings)
             .disabled(!isSplitTab)
 
             Divider()
@@ -531,13 +558,13 @@ private struct ConchCommands: Commands {
             Button(isZoomedSplit ? "Unzoom Split" : "Zoom Split") {
                 activeAppState?.toggleZoomFocusedPane()
             }
-            .keyboardShortcut(.return, modifiers: [.command, .shift])
+            .conchKeyboardShortcut(.toggleSplitZoom, in: keybindings)
             .disabled(!isSplitTab)
 
             Button("Equalize Splits") {
                 activeAppState?.equalizeSplitsInActiveTab()
             }
-            .keyboardShortcut("=", modifiers: [.command, .control])
+            .conchKeyboardShortcut(.equalizeSplits, in: keybindings)
             .disabled(!isSplitTab)
 
             Divider()
@@ -545,12 +572,12 @@ private struct ConchCommands: Commands {
             Button("Previous Tab") {
                 activeAppState?.selectTabInActiveWorkspace(offset: -1)
             }
-            .keyboardShortcut("[", modifiers: [.command, .shift])
+            .conchKeyboardShortcut(.previousTab, in: keybindings)
 
             Button("Next Tab") {
                 activeAppState?.selectTabInActiveWorkspace(offset: 1)
             }
-            .keyboardShortcut("]", modifiers: [.command, .shift])
+            .conchKeyboardShortcut(.nextTab, in: keybindings)
 
             Divider()
 
@@ -566,7 +593,7 @@ private struct ConchCommands: Commands {
             Button("Keyboard Shortcuts") {
                 activeAppState?.toggleShortcutCard()
             }
-            .keyboardShortcut("/", modifiers: .command)
+            .conchKeyboardShortcut(.showShortcuts, in: keybindings)
 
             Divider()
 
@@ -608,6 +635,59 @@ private struct ConchCommands: Commands {
             (coordinator.window(for: appState) ?? NSApp.keyWindow)?.performClose(nil)
         case .keepOpen:
             break
+        }
+    }
+}
+
+// MARK: - Dynamic SwiftUI Shortcut Binding Helpers
+
+extension KeyIdentifier {
+    fileprivate var swiftUIKeyEquivalent: KeyEquivalent {
+        switch self {
+        case .letter(let s), .digit(let s):
+            KeyEquivalent(s.first ?? " ")
+        case .leftBracket: "["
+        case .rightBracket: "]"
+        case .slash: "/"
+        case .comma: ","
+        case .equals: "="
+        case .plus: "+"
+        case .minus: "-"
+        case .return: .return
+        case .left: .leftArrow
+        case .right: .rightArrow
+        case .up: .upArrow
+        case .down: .downArrow
+        case .tab: .tab
+        case .space: .space
+        }
+    }
+}
+
+extension KeyModifierFlags {
+    fileprivate var swiftUIEventModifiers: EventModifiers {
+        var result: EventModifiers = []
+        if contains(.command) { result.insert(.command) }
+        if contains(.shift) { result.insert(.shift) }
+        if contains(.option) { result.insert(.option) }
+        if contains(.control) { result.insert(.control) }
+        return result
+    }
+}
+
+extension View {
+    @ViewBuilder
+    fileprivate func conchKeyboardShortcut(
+        _ action: KeybindingAction,
+        in keybindings: KeybindingMap
+    ) -> some View {
+        if let combo = keybindings.combo(for: action) {
+            self.keyboardShortcut(
+                combo.key.swiftUIKeyEquivalent,
+                modifiers: combo.modifiers.swiftUIEventModifiers
+            )
+        } else {
+            self
         }
     }
 }

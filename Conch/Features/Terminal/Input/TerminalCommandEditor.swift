@@ -59,6 +59,7 @@ struct TerminalCommandEditor: NSViewRepresentable {
     @Binding var text: String
     let font: NSFont
     let textColor: NSColor
+    var keybindings: KeybindingMap = .default
     let focusProxy: TerminalInputFocusProxy
     let isVisible: Bool
     @Binding var isFocused: Bool
@@ -131,6 +132,7 @@ struct TerminalCommandEditor: NSViewRepresentable {
 
         applyStyling(to: textView, font: font)
         textView.string = text
+        textView.keybindings = keybindings
         textView.configureInsertionIndicatorIfNeeded()
         textView.setWantsFocus(isVisible && isFocused)
         context.coordinator.lastSyncedFocused = isVisible && isFocused
@@ -147,6 +149,7 @@ struct TerminalCommandEditor: NSViewRepresentable {
         guard let textView = scrollView.documentView as? CommandInputTextView else { return }
 
         focusProxy.textView = textView
+        textView.keybindings = keybindings
         wireCallbacks(on: textView, coordinator: context.coordinator)
 
         if scrollView.isHidden != !isVisible {
@@ -438,6 +441,7 @@ private final class CommandInputTextView: NSTextView {
     private var failedFocusAttemptGeneration: Int = -1
     private var hasPendingFocusRequest = false
     private var hasPendingLayoutNotification = false
+    var keybindings: KeybindingMap = .default
     var isBarVisibleProvider: (() -> Bool)?
     var isAutocompleteVisibleProvider: (() -> Bool)?
     var onSubmit: (() -> Void)?
@@ -614,7 +618,8 @@ private final class CommandInputTextView: NSTextView {
         if TerminalHostShortcuts.isHostShortcut(
             charactersIgnoringModifiers: event.charactersIgnoringModifiers,
             keyCode: event.keyCode,
-            modifierFlags: event.modifierFlags
+            modifierFlags: event.modifierFlags,
+            keybindings: keybindings
         ) {
             return false
         }

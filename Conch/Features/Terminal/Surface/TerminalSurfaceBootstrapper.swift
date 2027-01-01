@@ -124,6 +124,7 @@ enum TerminalSurfaceBootstrapper {
         pane.wantsDockedInputBar = initiallyDocked
 
         let backgroundOpacity = TerminalConfigAdapter.resolvedBackgroundOpacity(for: config)
+        let activeKeybindings = config.keybindings
         if state.makePlatformView == nil {
             state.makePlatformView = {
                 ConchTerminalView(
@@ -131,7 +132,8 @@ enum TerminalSurfaceBootstrapper {
                     backgroundColor: backgroundColor,
                     backgroundOpacity: backgroundOpacity,
                     linkUnderlineColor: linkUnderlineColor,
-                    isDockedInputActive: initiallyDocked
+                    isDockedInputActive: initiallyDocked,
+                    keybindings: activeKeybindings
                 )
             }
         }
@@ -242,9 +244,11 @@ enum TerminalSurfaceBootstrapper {
         )
 
         let backgroundOpacity = TerminalConfigAdapter.resolvedBackgroundOpacity(for: config)
+        let activeKeybindings = config.keybindings
         if let terminalView = state.attachedPlatformView as? ConchTerminalView {
             terminalView.setThemeBackgroundColor(backgroundColor, opacity: backgroundOpacity)
             terminalView.updateLinkUnderlineColor(linkUnderlineColor)
+            terminalView.keybindings = activeKeybindings
         } else {
             let hasShellIntegration = ConchShellIntegration.isIntegrationAvailable(
                 defaultShell: config.normalizedDefaultShell,
@@ -268,7 +272,8 @@ enum TerminalSurfaceBootstrapper {
                     backgroundColor: backgroundColor,
                     backgroundOpacity: backgroundOpacity,
                     linkUnderlineColor: linkUnderlineColor,
-                    isDockedInputActive: initiallyDocked
+                    isDockedInputActive: initiallyDocked,
+                    keybindings: activeKeybindings
                 )
             }
         }
