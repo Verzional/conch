@@ -48,9 +48,9 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 - Press `⌘⇧U` (or click the `± N` pill) for a floating Unstaged Changes popover that opens modified files directly in your `external_editor`.
 
 **5. Native macOS Terminal Craft**
-- Split panes (`⌘D` / `⌘⇧D`) with zero-teardown zoom (`⌘⇧↩`), equalize (`⌘⌃=` / divider double-click), directional focus (`⌘⌥←↑↓→`), and drag-to-reorder tabs with double-click rename.
+- Split panes (`⌘D` / `⌘⇧D`) with zero-teardown zoom (`⌘⇧↩`), equalize (`⌘⌃=` / divider double-click), directional focus (`⌘⌥←↑↓→`), undo close tab / split (`⌘⇧T`), and drag-to-reorder tabs with double-click rename.
 - 14 paired dark/light themes (7 dark, 7 light) with live **Follow System** appearance syncing (`follow_system_appearance`), custom Ghostty/Kitty themes in `~/.config/conch/themes/` with automatic monochrome chrome derivation, curated + installed fixed-pitch font picker, live font zoom (`⌘+` / `⌘-` / `⌘0`), and power-user visual knobs for cursor style/blink, font ligatures & OpenType `font_features`, line height, and optional subtle window opacity/blur.
-- `⌘K` clear screen & scrollback, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `⌘ + Click` URL & `file:line:col` opening, `⌘⇧C` OSC 133 block copy, and a minimal native right-click terminal context menu (with `Shift + Right-Click` bypass for mouse-capturing TUIs).
+- `⌘K` clear screen & scrollback, `⌘F` / `⌘G` / `⌘⇧G` native scrollback search, `⌘ + Click` URL & `file:line:col` opening, `⌘⇧C` OSC 133 block copy, optional `copy_on_select`, customizable `[keybindings]` (in `config.toml` or `⌘,` Settings → **Shortcuts**), and a minimal native right-click terminal context menu (with `Shift + Right-Click` bypass for mouse-capturing TUIs).
 - `⌘N` scratch windows, `⌘⇧,` live config reload, **`Conch → Secure Keyboard Entry`**, Finder *Services → Open in Conch*, Dock and sidebar folder drops, background completion notifications, and active-process close/quit guards.
 
 ---
@@ -77,6 +77,12 @@ notifications_enabled = true
 notification_threshold_seconds = 5  # 1..300
 docked_input_bar = true             # false = classic raw PTY input
 option_as_alt = "false"             # false | true | left | right
+copy_on_select = false              # true = automatically copy mouse selections to clipboard
+
+# Optional shortcut overrides (also editable in ⌘, Settings → Shortcuts; use "none" to unbind)
+# [keybindings]
+# reopen_closed = "cmd+shift+t"
+# new_tab = "cmd+t"
 
 # Named tab presets for `conch spawn [preset]` and `Tabs → Spawn Preset`
 [[presets.default.tabs]]
@@ -113,7 +119,7 @@ kind = "shell"
 
 ## Keyboard Shortcuts
 
-Press `⌘/` inside Conch at any time to open the built-in shortcut card.
+Press `⌘/` inside Conch at any time to open the built-in shortcut card. Rebind or unbind (`"none"`) any host shortcut live in `⌘,` Settings → **Shortcuts** or under `[keybindings]` in `~/.config/conch/config.toml` (macOS system chords, `⌃R`, and `⌘1–9` / `⌃⇧1–9` remain protected).
 
 | Shortcut | Action |
 | :--- | :--- |
@@ -149,6 +155,7 @@ Press `⌘/` inside Conch at any time to open the built-in shortcut card.
 | :--- | :--- |
 | `⌘T` | New tab |
 | `⌘W` | Close active split / tab (or scratch window) |
+| `⌘⇧T` | Reopen closed tab or split |
 | `⌘⇧[` / `⌘⇧]` | Previous / Next tab |
 | `⌘1–9` | Jump to tab 1–9 in active workspace |
 | `Double-Click` | Rename tab |

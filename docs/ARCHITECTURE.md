@@ -68,8 +68,10 @@ Conch/                                  # Outer Git repository root
 │   │   ├── TerminalPane.swift          # Sole Core/ model importing GhosttyTerminal; owns TerminalViewState & scrollback state
 │   │   ├── TerminalTab.swift           # Tab metadata, recursive split layout & focused pane tracking
 │   │   ├── SupportedShell.swift        # Shell identification & integration capability model
+│   │   ├── Keybindings.swift           # Portable KeyCombo, KeybindingAction & KeybindingMap override model
+│   │   ├── ClosedSessionHistory.swift  # Ephemeral per-window LIFO undo stack for closed tabs & split panes
 │   │   ├── CustomTheme.swift           # ~/.config/conch/themes/ Ghostty/Kitty custom theme model, loader & ResolvedConchTheme
-│   │   ├── ConchConfig.swift           # ~/.config/conch/config.toml, diagnostics & global [presets.<name>] schemas
+│   │   ├── ConchConfig.swift           # ~/.config/conch/config.toml, diagnostics, [keybindings] & global [presets.<name>] schemas
 │   │   ├── SessionSnapshots.swift      # Sendable SQLite session & command-frequency snapshot value types
 │   │   ├── SQLiteSessionStore.swift    # Off-MainActor SQLite (WAL, schema v4) session & command history actor
 │   │   ├── SQLiteSessionStore+Schema.swift # Schema creation, v1→v4 migrations & SQLite C-API binding helpers

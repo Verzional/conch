@@ -19,7 +19,7 @@
 | **v1.0.0 Sprint A** | Native Terminal Controls (Clear, Zoom, Reload) | `DONE` | 4 / 4 | `⌘K` clear, `⌘P` switcher, `⌘+`/`⌘-`/`⌘0` font, `⌘⇧↩`/`⌘⌃=` splits, `⌘⇧,` reload |
 | **v1.0.0 Sprint B** | Follow System Theme Mode & Fixed-Pitch Font Picker | `DONE` | 2 / 2 | Live 7:7 macOS Light ↔ Dark theme sync & `NSFontManager` fixed-pitch font picker |
 | **v1.0.0 P1 Polish** | Terminal Context Menu & Secure Keyboard Entry | `DONE` | 2 / 2 | Native right-click terminal menu (`Shift` TUI bypass) & balanced Carbon Secure Keyboard Entry |
-| **Post-1.0 P2** | Custom Themes, Visual Knobs & Shell Hardening | `DONE` | 3 / 3 | Custom themes, visual knobs & p10k/OMZ/Starship/Atuin/direnv/Nix shell hardening |
+| **Post-1.0 P2** | Custom Themes, Visual Knobs, Shell Hardening & Ergonomics | `DONE` | 4 / 4 | Custom themes, visual knobs, shell hardening, `copy_on_select`, `⌘⇧T` undo & `[keybindings]` |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -208,6 +208,10 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Added `cursor_style` (`block` / `bar` / `underline`), `cursor_blink`, `font_ligatures`, OpenType `font_features`, `line_height` (`0.8`–`2.0`), and optional subtle `background_opacity` (`0.5`–`1.0`) / behind-window `background_blur` to `config.toml`, live Ghostty surface & window chrome rendering (preserving the 100% opaque default path with zero vibrancy overhead), `⌘,` Settings controls, privacy-safe Diagnostics reporting, and unit tests.
 - [x] **P2.3 — Real-World Dotfile & Shell Integration Hardening (`ConchShellIntegration`, `SupportedShell`, `ShellIntegration/*`)**
   - Hardened bundled `zsh`, `bash` (3.2 & 5.x), and `fish` integration against Powerlevel10k, Oh My Zsh, Starship, Atuin, direnv, and Nix shells (`emulate -L zsh` isolation, p10k instant-prompt & ZLE widget guards, Bash 5.1+ array `PROMPT_COMMAND` + `DEBUG` trap chaining + Classic `Ctrl+L` prompt redraw, Fish `fish_mode_prompt` wrapping & Nix `XDG_DATA_DIRS` preservation), enforced `0700` + symlink refusal on `baseCacheDirectory`, and safely quoted whitespace `default_shell` paths and Nix versioned shell binaries.
+- [x] **P2.4 — Power-User Ergonomics (`copy_on_select`, Undo Close Tab/Split `⌘⇧T`, Configurable `[keybindings]`)**
+  - Added `copy_on_select` (`copy-on-select = clipboard` / `false`) wired live through `ConchConfig`, `TerminalConfigAdapter`, `TerminalLeafView`, Settings → **General**, and Diagnostics.
+  - Added ephemeral per-window `ClosedSessionStack` (capacity 10) in `ClosedSessionHistory.swift`, `TerminalSplitNode.parentSplitInfo(for:)` + `placeNewFirst` restoration, and `AppState.reopenLastClosedItem()` (`⌘⇧T`) restoring split panes in-place without tearing down sibling PTYs and closed multi-pane tabs at their original index without synchronous quit-style scrollback dumps (`LP-006`).
+  - Added portable `Keybindings.swift` (`KeyModifierFlags`, `KeyIdentifier`, `KeyCombo`, `KeybindingAction`, `KeybindingMap`) with `[keybindings]` TOML parsing/diagnostics/serialization (`"none"` unbinding, reserved system/`⌃R` protection), dynamic routing in `TerminalHostShortcuts` / `ConchTerminalView` / `CommandInputTextView` (`LP-001`), live SwiftUI `ConchCommands`, dynamic `ShortcutCardOverlay` (`⌘/`), and a new **Shortcuts** recorder pane in `⌘,` Settings (`LP-002`/`LP-007` safe, zero extra `NSTextView`s).
 
 ---
 
