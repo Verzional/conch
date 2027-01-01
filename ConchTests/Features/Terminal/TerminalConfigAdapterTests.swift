@@ -1232,4 +1232,40 @@ struct TerminalConfigAdapterTests {
         #expect(abs(window.backgroundColor.alphaComponent - 1.0) < 0.01)
         #expect(syncView.isBlurEffectActive == false)
     }
+
+    @Test func copyOnSelectAndKeybindingsPropagateThroughAdapterAndBootstrapper() throws {
+        var disabled = ConchConfig.default
+        disabled.copyOnSelect = false
+        let disabledConfig = TerminalConfigAdapter.terminalConfiguration(for: disabled)
+        #expect(disabledConfig.rendered.contains("copy-on-select = false"))
+
+        var enabled = ConchConfig.default
+        enabled.copyOnSelect = true
+        let cmdJ = try #require(KeyCombo.parse("cmd+j"))
+        enabled.keybindings.set(cmdJ, for: .newTab)
+        let enabledConfig = TerminalConfigAdapter.terminalConfiguration(for: enabled)
+        #expect(enabledConfig.rendered.contains("copy-on-select = clipboard"))
+
+        // Verify Ghostty runtime accepts `copy-on-select = clipboard` with zero config issues
+        // and bootstrapper threads live keybindings onto `ConchTerminalView`.
+        let tab = TerminalTab(name: "CopyTest", kind: .shell)
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            tab: tab,
+            workingDirectory: URL(fileURLWithPath: "/tmp", isDirectory: true),
+            config: enabled,
+            isActive: true
+        )
+        #expect(tab.focusedPane.terminalState.controller.lastConfigurationIssue == nil)
+        #expect(tab.focusedPane.terminalState.renderedConfig.contains("copy-on-select = clipboard"))
+
+        let view = try #require(
+            tab.focusedPane.terminalState.makePlatformView?() as? ConchTerminalView
+        )
+        #expect(view.keybindings == enabled.keybindings)
+
+        // Updating appearance live propagates updated `copyOnSelect` and `keybindings`.
+        TerminalSurfaceBootstrapper.applyAppearance(config: disabled, to: tab)
+        #expect(tab.focusedPane.terminalState.controller.lastConfigurationIssue == nil)
+        #expect(tab.focusedPane.terminalState.renderedConfig.contains("copy-on-select = false"))
+    }
 }

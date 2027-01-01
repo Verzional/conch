@@ -24,6 +24,8 @@ struct DiagnosticsBuilderTests {
             backgroundBlur: true,
             dockedInputBar: true,
             optionAsAlt: .left,
+            copyOnSelect: true,
+            customKeybindingCount: 2,
             notificationsEnabled: true,
             notificationThresholdSeconds: 5,
             presetCount: 3,
@@ -60,6 +62,8 @@ struct DiagnosticsBuilderTests {
         #expect(report.contains("- background_blur: true"))
         #expect(report.contains("- docked_input_bar: true"))
         #expect(report.contains("- option_as_alt: left"))
+        #expect(report.contains("- copy_on_select: true"))
+        #expect(report.contains("- custom_keybindings: 2"))
         #expect(report.contains("- secure_keyboard_entry: false"))
         #expect(report.contains("- notifications: true (threshold: 5s)"))
         #expect(report.contains("- presets: 3"))
@@ -109,6 +113,8 @@ struct DiagnosticsBuilderTests {
         #expect(followingReport.contains("- line_height: 1.00"))
         #expect(followingReport.contains("- background_opacity: 1.00"))
         #expect(followingReport.contains("- background_blur: false"))
+        #expect(followingReport.contains("- copy_on_select: false"))
+        #expect(followingReport.contains("- custom_keybindings: 0"))
         #expect(followingReport.contains("- secure_keyboard_entry: true"))
     }
 
@@ -164,6 +170,8 @@ struct DiagnosticsBuilderTests {
         let report = coordinator.buildDiagnosticsReport()
 
         #expect(report.contains("- font: JetBrainsMono 13pt"))
+        #expect(report.contains("- copy_on_select: false"))
+        #expect(report.contains("- custom_keybindings: 0"))
         #expect(report.contains("- secure_keyboard_entry: true"))
         #expect(report.contains("- config_warnings: 7"))
         #expect(report.contains("Invalid font_size"))

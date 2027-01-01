@@ -42,6 +42,8 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
     let backgroundBlur: Bool
     let dockedInputBar: Bool
     let optionAsAlt: OptionAsAltMode
+    let copyOnSelect: Bool
+    let customKeybindingCount: Int
     let secureKeyboardEntryEnabled: Bool
     let notificationsEnabled: Bool
     let notificationThresholdSeconds: Int
@@ -79,6 +81,8 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         backgroundBlur: Bool = false,
         dockedInputBar: Bool,
         optionAsAlt: OptionAsAltMode,
+        copyOnSelect: Bool = false,
+        customKeybindingCount: Int = 0,
         secureKeyboardEntryEnabled: Bool = false,
         notificationsEnabled: Bool,
         notificationThresholdSeconds: Int,
@@ -115,6 +119,8 @@ nonisolated struct DiagnosticsSnapshot: Equatable, Sendable {
         self.backgroundBlur = backgroundBlur
         self.dockedInputBar = dockedInputBar
         self.optionAsAlt = optionAsAlt
+        self.copyOnSelect = copyOnSelect
+        self.customKeybindingCount = customKeybindingCount
         self.secureKeyboardEntryEnabled = secureKeyboardEntryEnabled
         self.notificationsEnabled = notificationsEnabled
         self.notificationThresholdSeconds = notificationThresholdSeconds
@@ -207,6 +213,8 @@ nonisolated enum DiagnosticsBuilder {
             "- background_blur: \(snapshot.backgroundBlur)",
             "- docked_input_bar: \(snapshot.dockedInputBar)",
             "- option_as_alt: \(snapshot.optionAsAlt.rawValue)",
+            "- copy_on_select: \(snapshot.copyOnSelect)",
+            "- custom_keybindings: \(snapshot.customKeybindingCount)",
             "- secure_keyboard_entry: \(snapshot.secureKeyboardEntryEnabled)",
             "- notifications: \(snapshot.notificationsEnabled) (threshold: \(snapshot.notificationThresholdSeconds)s)",
             "- presets: \(snapshot.presetCount)",

@@ -23,6 +23,8 @@ struct ConchConfigTests {
         #expect(config.lineHeight == 1.0)
         #expect(config.backgroundOpacity == 1.0)
         #expect(config.backgroundBlur == false)
+        #expect(config.copyOnSelect == false)
+        #expect(config.keybindings == .default)
         #expect(config.isOpaqueBackground == true)
         #expect(config.lineHeightAdjustmentPercent == 0)
         #expect(config.normalizedFontFeatures.isEmpty)
@@ -780,6 +782,94 @@ struct ConchConfigTests {
                 "Out-of-range background_opacity",
                 "Invalid boolean value",
             ]
+        )
+    }
+
+    @Test func copyOnSelectAndKeybindingsParseDiagnoseAndRoundTrip() throws {
+        // Default TOML emits `copy_on_select = false` and omits `[keybindings]`.
+        let defaultTOML = ConchConfig.default.serializedTOML()
+        #expect(defaultTOML.contains("copy_on_select = false"))
+        #expect(!defaultTOML.contains("[keybindings]"))
+
+        // Kebab and snake case `copy_on_select`.
+        #expect(ConchConfig.parse("copy_on_select = true").copyOnSelect == true)
+        #expect(ConchConfig.parse("copy-on-select = 1").copyOnSelect == true)
+        #expect(ConchConfig.parse("copy_on_select = false").copyOnSelect == false)
+
+        let invalidCopyOnSelect = ConchConfig.parseWithDiagnostics("copy_on_select = maybe\n")
+        #expect(invalidCopyOnSelect.config.copyOnSelect == false)
+        #expect(invalidCopyOnSelect.warnings.map(\.line) == [1])
+        #expect(invalidCopyOnSelect.warnings.map(\.diagnosticsSummary) == ["Invalid boolean value"])
+
+        // Valid `[keybindings]` including swap and explicit `"none"` / `""` unbinding.
+        let validTOML = """
+            copy_on_select = true
+
+            [keybindings]
+            new_tab = "cmd+k"
+            clear_scrollback = "cmd+t"
+            reopen_closed = "none"
+            split_down = ""
+            """
+        let validResult = ConchConfig.parseWithDiagnostics(validTOML)
+        #expect(validResult.warnings.isEmpty)
+        #expect(validResult.config.copyOnSelect == true)
+        #expect(
+            validResult.config.keybindings.combo(for: .newTab)
+                == KeyCombo(modifiers: .command, key: .letter("k"))
+        )
+        #expect(
+            validResult.config.keybindings.combo(for: .clearScrollback)
+                == KeyCombo(modifiers: .command, key: .letter("t"))
+        )
+        #expect(validResult.config.keybindings.combo(for: .reopenClosed) == nil)
+        #expect(validResult.config.keybindings.combo(for: .splitDown) == nil)
+
+        // Serialized `[keybindings]` emits sorted keys + `"none"` and round-trips cleanly.
+        let serialized = validResult.config.serializedTOML()
+        #expect(serialized.contains("copy_on_select = true"))
+        #expect(serialized.contains("[keybindings]"))
+        #expect(serialized.contains("clear_scrollback = \"cmd+t\""))
+        #expect(serialized.contains("new_tab = \"cmd+k\""))
+        #expect(serialized.contains("reopen_closed = \"none\""))
+        #expect(serialized.contains("split_down = \"none\""))
+        let reparsed = ConchConfig.parseWithDiagnostics(serialized)
+        #expect(reparsed.warnings.isEmpty)
+        #expect(reparsed.config == validResult.config)
+
+        // Diagnostics for unknown action, malformed combo, reserved chords, and duplicates.
+        let invalidKeybindingsTOML = [
+            "[keybindings]",
+            "not_a_real_action = \"cmd+j\"",
+            "new_tab = \"bare_t\"",
+            "split_right = \"cmd+q\"",
+            "split_down = \"ctrl+r\"",
+            "find = \"cmd+j\"",
+            "find_next = \"cmd+j\"",
+            "toggle_sidebar = \"cmd+o\"",
+        ].joined(separator: "\n")
+
+        let diag = ConchConfig.parseWithDiagnostics(invalidKeybindingsTOML)
+        #expect(diag.warnings.map(\.line) == [2, 3, 4, 5, 7, 8])
+        #expect(
+            diag.warnings.map(\.diagnosticsSummary) == [
+                "Unknown keybinding action",
+                "Invalid keybinding",
+                "Reserved keybinding",
+                "Reserved keybinding",
+                "Duplicate keybinding",
+                "Duplicate keybinding",
+            ]
+        )
+        // Valid first assignment (`find = "cmd+j"`) survived while conflicting ones fell back.
+        #expect(
+            diag.config.keybindings.combo(for: .find)
+                == KeyCombo(modifiers: .command, key: .letter("j"))
+        )
+        #expect(diag.config.keybindings.combo(for: .findNext) == KeybindingAction.findNext.defaultCombo)
+        #expect(
+            diag.config.keybindings.combo(for: .toggleSidebar)
+                == KeybindingAction.toggleSidebar.defaultCombo
         )
     }
 }

@@ -209,6 +209,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var notificationThresholdSeconds: Int = ConchConfig.fallbackNotificationThresholdSeconds
     var dockedInputBar: Bool = true
     var optionAsAlt: OptionAsAltMode = .off
+    var copyOnSelect: Bool = false
+    var keybindings: KeybindingMap = .default
     var presets: [String: [TabRecipe]] = ["default": ConchConfig.builtInDefaultPreset]
 
     var activeThemeName: String {
@@ -390,8 +392,17 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         var parsedPresets: [String: [TabRecipe]] = [:]
         var sawAnyPresetSection = false
         var currentPresetName: String?
+        var inKeybindingsSection = false
         var inUnknownSection = false
         var currentTab: PartialPresetTab?
+
+        struct ParsedKeybindingEntry {
+            let action: KeybindingAction
+            let combo: KeyCombo?
+            let line: Int
+            let rawLine: String
+        }
+        var parsedKeybindingEntries: [ParsedKeybindingEntry] = []
 
         func flushPresetTab() {
             if let presetName = currentPresetName, let tab = currentTab?.resolved() {
@@ -418,10 +429,16 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                 if let presetName = parsePresetTabsHeader(trimmed) {
                     sawAnyPresetSection = true
                     currentPresetName = presetName
+                    inKeybindingsSection = false
                     inUnknownSection = false
                     currentTab = PartialPresetTab()
+                } else if isKeybindingsHeader(trimmed) {
+                    currentPresetName = nil
+                    inKeybindingsSection = true
+                    inUnknownSection = false
                 } else {
                     currentPresetName = nil
+                    inKeybindingsSection = false
                     inUnknownSection = true
                     warnings.append(
                         ConfigDiagnostic(
@@ -448,6 +465,70 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             }
 
             if inUnknownSection {
+                continue
+            }
+
+            if inKeybindingsSection {
+                let normalizedActionKey = key.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                guard let action = KeybindingAction(rawValue: normalizedActionKey) else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Unknown keybinding action '\(key)'",
+                            diagnosticsSummary: "Unknown keybinding action",
+                            rawLine: rawLine
+                        )
+                    )
+                    continue
+                }
+
+                let normalizedValue = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if normalizedValue.isEmpty || normalizedValue.lowercased() == "none" {
+                    parsedKeybindingEntries.append(
+                        ParsedKeybindingEntry(
+                            action: action,
+                            combo: nil,
+                            line: lineNumber,
+                            rawLine: rawLine
+                        )
+                    )
+                    continue
+                }
+
+                guard let combo = KeyCombo.parse(normalizedValue) else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid keybinding '\(value)' for '\(action.rawValue)'",
+                            diagnosticsSummary: "Invalid keybinding",
+                            rawLine: rawLine
+                        )
+                    )
+                    continue
+                }
+
+                if KeybindingMap.isReservedSystemOrTerminalCombo(combo) {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message:
+                                "Reserved keybinding '\(combo.configString)' cannot be assigned to '\(action.rawValue)'",
+                            diagnosticsSummary: "Reserved keybinding",
+                            rawLine: rawLine
+                        )
+                    )
+                    continue
+                }
+
+                parsedKeybindingEntries.append(
+                    ParsedKeybindingEntry(
+                        action: action,
+                        combo: combo,
+                        line: lineNumber,
+                        rawLine: rawLine
+                    )
+                )
                 continue
             }
 
@@ -689,6 +770,19 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         )
                     )
                 }
+            case "copy_on_select", "copy-on-select":
+                if let enabled = parseBool(value) {
+                    config.copyOnSelect = enabled
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid boolean for '\(key)': '\(value)'",
+                            diagnosticsSummary: "Invalid boolean value",
+                            rawLine: rawLine
+                        )
+                    )
+                }
             default:
                 warnings.append(
                     ConfigDiagnostic(
@@ -705,6 +799,55 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         if sawAnyPresetSection {
             config.presets = parsedPresets
         }
+
+        if !parsedKeybindingEntries.isEmpty {
+            // Resolve final effective entries per action (last explicit declaration wins for same action)
+            // while validating against duplicate chords across distinct actions.
+            var lastEntryByAction: [KeybindingAction: ParsedKeybindingEntry] = [:]
+            var orderedActions: [KeybindingAction] = []
+            for entry in parsedKeybindingEntries {
+                if lastEntryByAction[entry.action] == nil {
+                    orderedActions.append(entry.action)
+                }
+                lastEntryByAction[entry.action] = entry
+            }
+
+            // Seed combo ownership from actions that keep their defaults (not explicitly configured).
+            var ownerByCombo: [KeyCombo: KeybindingAction] = [:]
+            for action in KeybindingAction.allCases where lastEntryByAction[action] == nil {
+                ownerByCombo[action.defaultCombo] = action
+            }
+
+            var resolvedKeybindings = KeybindingMap.default
+            for action in orderedActions {
+                guard let entry = lastEntryByAction[action] else { continue }
+                guard let combo = entry.combo else {
+                    resolvedKeybindings.set(nil, for: action)
+                    continue
+                }
+                if let existingOwner = ownerByCombo[combo], existingOwner != action {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: entry.line,
+                            message:
+                                "Duplicate keybinding '\(combo.configString)' for '\(action.rawValue)' (already assigned to '\(existingOwner.rawValue)')",
+                            diagnosticsSummary: "Duplicate keybinding",
+                            rawLine: entry.rawLine
+                        )
+                    )
+                    // Keep the action's default binding unless that default is already claimed.
+                    if ownerByCombo[action.defaultCombo] == nil {
+                        ownerByCombo[action.defaultCombo] = action
+                    }
+                    continue
+                }
+                ownerByCombo[combo] = action
+                resolvedKeybindings.set(combo, for: action)
+            }
+            config.keybindings = resolvedKeybindings
+            warnings.sort { $0.line < $1.line }
+        }
+
         return ConchConfigLoadResult(
             config: config,
             warnings: warnings,
@@ -732,8 +875,17 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             notification_threshold_seconds = \(Self.clampedNotificationThreshold(notificationThresholdSeconds))
             docked_input_bar = \(dockedInputBar ? "true" : "false")
             option_as_alt = \(TOMLLite.quote(optionAsAlt.rawValue))
+            copy_on_select = \(copyOnSelect ? "true" : "false")
 
             """
+
+        if !keybindings.overrides.isEmpty {
+            output += "\n[keybindings]\n"
+            for action in keybindings.overrides.keys.sorted(by: { $0.rawValue < $1.rawValue }) {
+                let value = keybindings.overrides[action]??.configString ?? "none"
+                output += "\(action.rawValue) = \(TOMLLite.quote(value))\n"
+            }
+        }
 
         if !orderedPresetNames.isEmpty {
             output += "\n# Tab presets for `conch spawn` and `conch spawn <name>`\n"
@@ -767,6 +919,14 @@ nonisolated struct ConchConfig: Equatable, Sendable {
         case "false", "0": false
         default: nil
         }
+    }
+
+    private static func isKeybindingsHeader(_ header: String) -> Bool {
+        guard header.hasPrefix("["), header.hasSuffix("]"), !header.hasPrefix("[[") else {
+            return false
+        }
+        let inner = header.dropFirst().dropLast().trimmingCharacters(in: .whitespaces).lowercased()
+        return inner == "keybindings"
     }
 
     private static func parsePresetTabsHeader(_ header: String) -> String? {

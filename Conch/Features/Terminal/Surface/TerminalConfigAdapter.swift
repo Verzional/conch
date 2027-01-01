@@ -250,6 +250,7 @@ enum TerminalConfigAdapter {
             builder.withCustom("link-url", "true")
             builder.withCustom("link-previews", "true")
             builder.withCustom("macos-option-as-alt", config.optionAsAlt.rawValue)
+            builder.withCustom("copy-on-select", config.copyOnSelect ? "clipboard" : "false")
             builder.withCustom("minimum-contrast", theme.isLight ? "3" : "1")
         }
     }
