@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning 2.0.0](https://semver.org/spec/
 - **Undo Close Tab / Split (`⌘⇧T`):** Added ephemeral per-window closed-session undo stack (capacity 10) restoring closed split panes in-place at their exact side and ratio without tearing down sibling PTYs, and restoring closed multi-pane tabs at their original index with fresh IDs and working directories.
 - **Configurable `[keybindings]` & Settings Shortcuts Pane:** Added `[keybindings]` TOML customization (with `"none"` unbinding, reserved-chord protection for macOS chords and `⌃R`, and duplicate/unknown-action diagnostics) synced live across SwiftUI menus, `TerminalHostShortcuts` / `ConchTerminalView` / `CommandInputTextView`, `⌘/` Shortcut Card, and a new **Shortcuts** recorder pane in `⌘,` Settings.
 - **Universal macOS Binary (`arm64` + `x86_64`):** Release packaging now builds and verifies a universal macOS binary for both Apple Silicon and Intel Macs (including `Sparkle.framework` slice verification), and removes the `arm64`-only Homebrew Cask restriction.
+- **Dedicated Git Worktree UI (`⌘⇧B`):** Added a floating Calm Monochrome Git Worktrees overlay (`⌘⇧B` and sidebar context menu) backed by an isolated off-`@MainActor` `GitWorktreeService` to list, filter, open/switch, create (new or existing branch), safely remove (never `--force`, with `ActiveProcessGuard` protection), and prune Git worktrees for parallel agent workflows.
 
 ### Fixed
 

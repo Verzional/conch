@@ -20,6 +20,7 @@
 | **v1.0.0 Sprint B** | Follow System Theme Mode & Fixed-Pitch Font Picker | `DONE` | 2 / 2 | Live 7:7 macOS Light ↔ Dark theme sync & `NSFontManager` fixed-pitch font picker |
 | **v1.0.0 P1 Polish** | Terminal Context Menu & Secure Keyboard Entry | `DONE` | 2 / 2 | Native right-click terminal menu (`Shift` TUI bypass) & balanced Carbon Secure Keyboard Entry |
 | **Post-1.0 P2** | Custom Themes, Visual Knobs, Shell Hardening, Ergonomics & Universal Binary | `DONE` | 5 / 5 | Custom themes, visual knobs, shell hardening, `copy_on_select`, `⌘⇧T`, `[keybindings]` & Universal `arm64`+`x86_64` |
+| **Post-1.0 P3** | Dedicated Git Worktree UI (`⌘⇧B`) | `DONE` | 1 / 1 | Floating `WorktreesOverlay`, isolated `GitWorktreeService`, safe non-forced removal & full test coverage |
 | **Phase 5** | Mini Editor Drawer (CodeMirror 6)                 | `DROPPED` | — | Superseded by read-only `⌘⇧U` + external editor (`ADR-007`)           |
 
 **Status Markers:** `[x]` Done · `[~]` In Progress · `[ ]` Todo · `[!]` Blocked
@@ -214,6 +215,14 @@ Goal: Detect disk edits made by Antigravity CLI or any tool in real time, surfac
   - Added portable `Keybindings.swift` (`KeyModifierFlags`, `KeyIdentifier`, `KeyCombo`, `KeybindingAction`, `KeybindingMap`) with `[keybindings]` TOML parsing/diagnostics/serialization (`"none"` unbinding, reserved system/`⌃R` protection), dynamic routing in `TerminalHostShortcuts` / `ConchTerminalView` / `CommandInputTextView` (`LP-001`), live SwiftUI `ConchCommands`, dynamic `ShortcutCardOverlay` (`⌘/`), and a new **Shortcuts** recorder pane in `⌘,` Settings (`LP-002`/`LP-007` safe, zero extra `NSTextView`s).
 - [x] **P2.5 — Universal Binary (`arm64` + `x86_64`)**
   - Updated Release packaging (`scripts/package.sh`) to build universal `arm64 x86_64` macOS binaries (`-destination 'generic/platform=macOS'`, `ARCHS="arm64 x86_64"`, `ONLY_ACTIVE_ARCH=NO`) with strict post-build `lipo -archs` verification on `Conch` and `Sparkle.framework`, removed the `arm64`-only Homebrew Cask restriction in `scripts/release.sh`, and synced universal platform claims across living docs.
+
+---
+
+## Post-1.0 P3: Parallel Agent Workflows (`DONE`)
+
+- [x] **P3.1 — Dedicated Git Worktree UI (`⌘⇧B`)**
+  - Added pure Foundation-only `GitWorktreeModels.swift` (models, `git worktree list --porcelain -z` parser, branch/destination validator, fuzzy matcher) and stateless off-`@MainActor` `GitWorktreeService.swift` (`list`, `listLocalBranches`, `--`-guarded `add`, strictly non-forced `remove`, `prune`) while keeping `WorkspaceWatcher.swift` read-only (`ADR-007`, `ADR-012`).
+  - Added `WorktreesOverlay.swift` (`10pt` opaque Calm Monochrome floating card with browse/filter/open, inline new/existing branch creation with sibling destination suggestion and window-anchored `NSOpenPanel`, safe removal with `ActiveProcessGuard` via `AppWindowCoordinator`, and stale-worktree pruning) plus `⌘⇧B` (`toggle_worktrees`), sidebar context menu entry, `Workspaces` menu item, and `⌘/` Shortcut Card entry.
 
 ---
 

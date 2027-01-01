@@ -55,14 +55,14 @@ For user-provided custom themes in `~/.config/conch/themes/`, `ConchPalette.deri
 ## Layout, Chrome & Motion (`ConchTheme`)
 
 - **Window Chrome:** `.windowStyle(.hiddenTitleBar)` with zero `"Conch"` title text in terminal windows; Settings (`⌘,`) uses a fixed `560×404pt` two-column Calm Monochrome layout with a footerless `144pt` left navigation rail (`Appearance`, `Text & Cursor`, `General`) on `palette.sidebar` extending behind a transparent `.fullSizeContentView` titlebar (`titleVisibility = .hidden`), inset `SettingsGroupCard` containers with `1pt` `palette.hairline` internal row dividers, uniform `180pt` right-aligned controls (one control per row), and a pinned right-pane footer (`Reset Defaults` / `Open Config`).
-- **Optional Subtle Window Opacity & Blur:** Default `background_opacity = 1.0` (`background_blur = false`) keeps `NSWindow` and `ConchTerminalView` strictly opaque with zero vibrancy/blur overhead. When `background_opacity < 1.0`, base chrome fills (`canvas`, `sidebar`) and the Ghostty surface apply the configured opacity (optionally backed by behind-window `NSVisualEffectView` blur when `background_blur = true`), while all floating overlays (`WorkspaceQuickSwitcher`, `ShortcutCardOverlay`, `UnstagedChangesPopover`, `AutocompletePopover`, `HistorySearchPopover`, `TerminalSearchBar`, `ConfigWarningBanner`) remain 100% opaque for legibility.
+- **Optional Subtle Window Opacity & Blur:** Default `background_opacity = 1.0` (`background_blur = false`) keeps `NSWindow` and `ConchTerminalView` strictly opaque with zero vibrancy/blur overhead. When `background_opacity < 1.0`, base chrome fills (`canvas`, `sidebar`) and the Ghostty surface apply the configured opacity (optionally backed by behind-window `NSVisualEffectView` blur when `background_blur = true`), while all floating overlays (`WorkspaceQuickSwitcher`, `WorktreesOverlay`, `ShortcutCardOverlay`, `UnstagedChangesPopover`, `AutocompletePopover`, `HistorySearchPopover`, `TerminalSearchBar`, `ConfigWarningBanner`) remain 100% opaque for legibility.
 - **Dimensions:**
   - `headerHeight`: `32pt`
   - `sidebarWidth`: `224pt`
   - `collapsedTabLeadingPadding`: `119pt` (windowed) / `51pt` (full screen)
   - Tab pill width: `84pt` min – `144pt` max (hide `⌘1–9` hints below `112pt`)
   - Icon buttons: `24×24pt` hit target with `.contentShape(Rectangle())`
-- **Corner Radii:** `.continuous` rounded rectangles — `10pt` floating modal/list cards (`WorkspaceQuickSwitcher`, `ShortcutCardOverlay`, `UnstagedChangesPopover`), `8pt` compact terminal bars/popovers (`TerminalSearchBar`, `HistorySearchPopover`, `BlockCopyPill`), `6pt` inputs/dropdowns/steppers, `5pt` tab pills/scope pills/action buttons.
+- **Corner Radii:** `.continuous` rounded rectangles — `10pt` floating modal/list cards (`WorkspaceQuickSwitcher`, `WorktreesOverlay`, `ShortcutCardOverlay`, `UnstagedChangesPopover`), `8pt` compact terminal bars/popovers (`TerminalSearchBar`, `HistorySearchPopover`, `BlockCopyPill`), `6pt` inputs/dropdowns/steppers, `5pt` tab pills/scope pills/action buttons.
 - **Motion (honor `accessibilityReduceMotion`):**
   - `sidebarAnimation`: `.snappy(duration: 0.22, extraBounce: 0)` (explicit `withAnimation` on `isSidebarVisible`, GPU `.offset(x:)` on sidebar toggle)
   - `tabAnimation`: `.snappy(duration: 0.16, extraBounce: 0)`

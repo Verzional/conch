@@ -111,6 +111,9 @@ Conch/                                  # Outer Git repository root
 │   │   │   ├── WorkspaceSidebar.swift  # Sidebar UI, drag-to-reorder, context menu
 │   │   │   ├── WorkspaceQuickSwitcher.swift # Centered ⌘P open & recent workspace switcher
 │   │   │   ├── UnstagedChangesPopover.swift # Floating ⌘⇧U read-only unstaged changes launcher popover
+│   │   │   ├── WorktreesOverlay.swift  # Floating ⌘⇧B Git worktrees browse/create/remove/prune overlay
+│   │   │   ├── GitWorktreeModels.swift # Pure Git worktree models, porcelain-z parser, validator & matcher
+│   │   │   ├── GitWorktreeService.swift # Off-MainActor Git worktree lifecycle runner (list/add/remove/prune)
 │   │   │   ├── WorkspaceWatcher.swift  # Off-MainActor read-only FSEvents watcher actor
 │   │   │   ├── GitStatusParsing.swift  # Pure git porcelain/numstat parsing & untracked line counter
 │   │   │   └── GitSubprocessRunner.swift # Hardened read-only /usr/bin/git subprocess runner

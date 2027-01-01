@@ -43,9 +43,10 @@ Download `Conch.dmg` from [GitHub Releases](https://github.com/Verzional/conch/r
 - Contextual autocomplete merging shell history, live `pwd` paths, and 10 bundled command specs (`git`, `pnpm`, `npm`, `bun`, `yarn`, `go`, `cargo`, `docker`, `gh`, `antigravity`), plus dynamic `package.json` scripts and Git branches.
 - `⌃R` reverse fuzzy command history search scoped to the docked input bar so raw PTY/TUI `⌃R` is never intercepted.
 
-**4. Live Read-Only Git Status (`⌘⇧U`)**
+**4. Live Git Status (`⌘⇧U`) & Dedicated Worktree UI (`⌘⇧B`)**
 - `FSEvents` + hardened read-only `/usr/bin/git` show branch names and `+N -M` line deltas right in the sidebar.
 - Press `⌘⇧U` (or click the `± N` pill) for a floating Unstaged Changes popover that opens modified files directly in your `external_editor`.
+- Press `⌘⇧B` (or right-click a Git workspace in the sidebar → **Git Worktrees…**) to list, filter, open/switch, create (new or existing branch), safely remove (never `--force`), and prune Git worktrees for parallel AI CLI agents.
 
 **5. Native macOS Terminal Craft**
 - Split panes (`⌘D` / `⌘⇧D`) with zero-teardown zoom (`⌘⇧↩`), equalize (`⌘⌃=` / divider double-click), directional focus (`⌘⌥←↑↓→`), undo close tab / split (`⌘⇧T`), and drag-to-reorder tabs with double-click rename.
@@ -128,6 +129,7 @@ Press `⌘/` inside Conch at any time to open the built-in shortcut card. Rebind
 | `⌘T` / `⌘W` | New tab / Close active split or tab (or scratch window) |
 | `⌘K` | Clear screen & scrollback |
 | `⌘⇧U` | Toggle Unstaged Changes popover |
+| `⌘⇧B` | Toggle Git Worktrees overlay |
 | `⌃R` | Reverse fuzzy command history search |
 | `⌘⇧C` | Copy last command & output (OSC 133) |
 | `⌘D` / `⌘⇧↩` | Split right / Zoom or unzoom focused split |
@@ -146,6 +148,7 @@ Press `⌘/` inside Conch at any time to open the built-in shortcut card. Rebind
 | `⌘P` | Workspace Quick Switcher (open & recent) |
 | `⌘B` | Toggle workspace sidebar |
 | `⌘⇧U` | Toggle Unstaged Changes popover |
+| `⌘⇧B` | Toggle Git Worktrees overlay |
 | `⌃⇧↑` / `⌃⇧↓` | Previous / Next workspace |
 | `⌃⇧1–9` | Jump to workspace 1–9 |
 
