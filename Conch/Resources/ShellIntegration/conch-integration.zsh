@@ -79,6 +79,18 @@ bindkey -M emacs '^L' _conch_zle_clear_anchor 2>/dev/null || true
 bindkey -M viins '^L' _conch_zle_clear_anchor 2>/dev/null || true
 bindkey -M vicmd '^L' _conch_zle_clear_anchor 2>/dev/null || true
 
+function _conch_zle_reanchor_down {
+  emulate -L zsh
+  if _conch_is_docked; then
+    builtin printf '\e[1T\e[999;1H\e[?25l' >/dev/tty 2>/dev/null || builtin printf '\e[1T\e[999;1H\e[?25l'
+  fi
+}
+zle -N _conch_zle_reanchor_down
+bindkey '\e[9999~' _conch_zle_reanchor_down 2>/dev/null || true
+bindkey -M emacs '\e[9999~' _conch_zle_reanchor_down 2>/dev/null || true
+bindkey -M viins '\e[9999~' _conch_zle_reanchor_down 2>/dev/null || true
+bindkey -M vicmd '\e[9999~' _conch_zle_reanchor_down 2>/dev/null || true
+
 # Guard against p10k / Starship / vi-mode ZLE widgets repainting PROMPT/RPROMPT while docked.
 function _conch_enforce_docked_prompt {
   emulate -L zsh

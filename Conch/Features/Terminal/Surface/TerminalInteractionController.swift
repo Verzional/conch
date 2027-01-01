@@ -2,6 +2,33 @@ import AppKit
 import Foundation
 import GhosttyTerminal
 
+// MARK: - Docked Vertical-Grow Re-Anchor Policy
+
+/// Pure policy computing how many rows to shift sparse docked terminal output downward
+/// when the viewport grows vertically while idle at the prompt.
+nonisolated enum DockedBottomAnchorPolicy {
+    static func scrollDownRows(
+        viewportLines: [String],
+        previousRows: Int,
+        currentRows: Int
+    ) -> Int {
+        guard previousRows > 0, currentRows > previousRows, !viewportLines.isEmpty else {
+            return 0
+        }
+        let inspectedCount = min(currentRows, viewportLines.count)
+        guard
+            let lastNonEmptyRow = (0..<inspectedCount).last(where: { index in
+                viewportLines[index].contains(where: { !$0.isWhitespace })
+            })
+        else {
+            return 0
+        }
+        let trailingBlankRows = (currentRows - 1) - lastNonEmptyRow
+        let excessBlankRows = max(0, trailingBlankRows - 1)
+        return min(currentRows - previousRows, excessBlankRows)
+    }
+}
+
 // MARK: - Terminal Interaction Controller
 
 /// Bridges Ghostty's synchronous `onOpenURL`/`onHoverLink` hooks, `Cmd+Click` file-path fallback,
@@ -621,6 +648,12 @@ final class TerminalInteractionController {
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
         return text
+    }
+
+    /// Reads the live top-down viewport rows directly from Ghostty's grid (`readCells`, zero temp files).
+    func readViewportLines() -> [String]? {
+        guard let state, let surface = state.surface else { return nil }
+        return captureViewportLines(from: surface, metrics: state.surfaceSize)
     }
 
     /// Reads exact top-down viewport rows `0..<metrics.rows` directly from Ghostty's live grid

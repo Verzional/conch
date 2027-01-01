@@ -1268,4 +1268,82 @@ struct TerminalConfigAdapterTests {
         #expect(tab.focusedPane.terminalState.controller.lastConfigurationIssue == nil)
         #expect(tab.focusedPane.terminalState.renderedConfig.contains("copy-on-select = false"))
     }
+
+    @Test func dockedBottomAnchorPolicyComputesExactVerticalGrowthGap() {
+        // 1. Sparse 2-line output (`ls`) growing from 18 -> 32 rows:
+        //    output at rows 15 & 16, 15 blank rows below (1 sentinel + 14 excess) => gap == 14.
+        var sparse = Array(repeating: "", count: 32)
+        sparse[15] = "❯ ls"
+        sparse[16] = "README.md  Conch"
+        #expect(
+            DockedBottomAnchorPolicy.scrollDownRows(
+                viewportLines: sparse,
+                previousRows: 18,
+                currentRows: 32
+            ) == 14
+        )
+
+        // 2. Full scrollback output growing from 18 -> 32 rows where Ghostty pulls lines down
+        //    to fill rows 0..30 leaving 1 bottom sentinel row => gap == 0.
+        var fullScrollback = Array(repeating: "log line", count: 32)
+        fullScrollback[31] = ""
+        #expect(
+            DockedBottomAnchorPolicy.scrollDownRows(
+                viewportLines: fullScrollback,
+                previousRows: 18,
+                currentRows: 32
+            ) == 0
+        )
+
+        // 3. Partial scrollback growing from 18 -> 32 rows: 4 lines pulled from scrollback
+        //    (rows 0..20 populated), 11 blank rows below (1 sentinel + 10 excess) => gap == 10.
+        var partialScrollback = Array(repeating: "", count: 32)
+        for row in 0...20 {
+            partialScrollback[row] = "line \(row)"
+        }
+        #expect(
+            DockedBottomAnchorPolicy.scrollDownRows(
+                viewportLines: partialScrollback,
+                previousRows: 18,
+                currentRows: 32
+            ) == 10
+        )
+
+        // 4. Intentional trailing blank lines preserved by `min(deltaRows, excessBlankRows)`:
+        //    before grow (18 rows): last non-empty row at 13 (3 intentional blanks + 1 sentinel).
+        //    after grow to 22 rows (+4): 8 trailing blanks (7 excess), clamped to delta == 4.
+        var intentionalBlanks = Array(repeating: "", count: 22)
+        intentionalBlanks[13] = "output with trailing blanks"
+        #expect(
+            DockedBottomAnchorPolicy.scrollDownRows(
+                viewportLines: intentionalBlanks,
+                previousRows: 18,
+                currentRows: 22
+            ) == 4
+        )
+
+        // 5. Empty viewport and vertical shrink both return 0.
+        let emptyViewport = Array(repeating: "   ", count: 32)
+        #expect(
+            DockedBottomAnchorPolicy.scrollDownRows(
+                viewportLines: emptyViewport,
+                previousRows: 18,
+                currentRows: 32
+            ) == 0
+        )
+        #expect(
+            DockedBottomAnchorPolicy.scrollDownRows(
+                viewportLines: sparse,
+                previousRows: 32,
+                currentRows: 18
+            ) == 0
+        )
+        #expect(
+            DockedBottomAnchorPolicy.scrollDownRows(
+                viewportLines: sparse,
+                previousRows: 18,
+                currentRows: 18
+            ) == 0
+        )
+    }
 }

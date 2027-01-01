@@ -412,6 +412,51 @@ struct ShellIntegrationHardeningTests {
         #expect(smokeOut.contains("XDG_AFTER=/nix/store/a/share:/opt/homebrew/share:/usr/share"))
     }
 
+    @MainActor @Test func allThreeShellsBindPrivateReanchorDownSequenceAndExcludeBashDebugTrap()
+        throws
+    {
+        let zshDir = try #require(
+            ConchShellIntegration.preparedStagingDirectory(defaultShell: "/bin/zsh", bundle: .main)
+        )
+        let zshSource = try String(
+            contentsOf: zshDir.appendingPathComponent("conch-integration"),
+            encoding: .utf8
+        )
+        #expect(zshSource.contains("function _conch_zle_reanchor_down"))
+        #expect(zshSource.contains("bindkey '\\e[9999~' _conch_zle_reanchor_down"))
+        #expect(zshSource.contains("bindkey -M emacs '\\e[9999~' _conch_zle_reanchor_down"))
+        #expect(zshSource.contains("bindkey -M viins '\\e[9999~' _conch_zle_reanchor_down"))
+        #expect(zshSource.contains("bindkey -M vicmd '\\e[9999~' _conch_zle_reanchor_down"))
+
+        let bashDir = try #require(
+            ConchShellIntegration.preparedStagingDirectory(defaultShell: "/bin/bash", bundle: .main)
+        )
+        let bashSource = try String(
+            contentsOf: bashDir.appendingPathComponent("conch-integration"),
+            encoding: .utf8
+        )
+        #expect(bashSource.contains("_conch_readline_reanchor_down()"))
+        #expect(bashSource.contains("bind -x '\"\\e[9999~\": _conch_readline_reanchor_down'"))
+        #expect(bashSource.contains("\"$_conch_cmd\" == \"_conch_readline_reanchor_down\""))
+
+        let fishDir = try #require(
+            ConchShellIntegration.preparedStagingDirectory(
+                defaultShell: "/opt/homebrew/bin/fish",
+                bundle: .main
+            )
+        )
+        let fishSource = try String(
+            contentsOf: fishDir.appendingPathComponent(
+                "fish/vendor_conf.d/conch-integration.fish"
+            ),
+            encoding: .utf8
+        )
+        #expect(fishSource.contains("function _conch_reanchor_down"))
+        #expect(fishSource.contains("bind \\e\\[9999~ _conch_reanchor_down"))
+        #expect(fishSource.contains("bind -M insert \\e\\[9999~ _conch_reanchor_down"))
+        #expect(fishSource.contains("bind -M default \\e\\[9999~ _conch_reanchor_down"))
+    }
+
     // MARK: - Subprocess Helper
 
     private func runProcess(

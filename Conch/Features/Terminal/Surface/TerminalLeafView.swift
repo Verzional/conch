@@ -30,6 +30,7 @@ struct TerminalLeafView: View {
     let onRequestClearScrollback: () -> Void
     let onSplitPane: (SplitAxis) -> Void
     let onRequestCloseFocusedPane: () -> Void
+    let onSurfaceClosed: ((Bool) -> Void)?
     let onSpawnPreset: (String?) -> Void
     let onWorkingDirectoryChange: (URL) -> Void
     let onNotify: (TerminalNotificationPayload, Bool) -> Void
@@ -62,6 +63,8 @@ struct TerminalLeafView: View {
     @State var searchFocusRequestID = UUID()
     @State var lastDispatchedSearchQuery = ""
     @State var lastSubmittedCommand: String?
+    @State var lastObservedSurfaceRows: Int = 0
+    @State var verticalGrowAnchorTask: Task<Void, Never>?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.conchPalette) private var palette
@@ -93,6 +96,7 @@ struct TerminalLeafView: View {
         onRequestClearScrollback: @escaping () -> Void = {},
         onSplitPane: @escaping (SplitAxis) -> Void = { _ in },
         onRequestCloseFocusedPane: @escaping () -> Void = {},
+        onSurfaceClosed: ((Bool) -> Void)? = nil,
         onSpawnPreset: @escaping (String?) -> Void = { _ in },
         onWorkingDirectoryChange: @escaping (URL) -> Void = { _ in },
         onNotify: @escaping (TerminalNotificationPayload, Bool) -> Void = { _, _ in }
@@ -121,6 +125,7 @@ struct TerminalLeafView: View {
         self.onRequestClearScrollback = onRequestClearScrollback
         self.onSplitPane = onSplitPane
         self.onRequestCloseFocusedPane = onRequestCloseFocusedPane
+        self.onSurfaceClosed = onSurfaceClosed
         self.onSpawnPreset = onSpawnPreset
         self.onWorkingDirectoryChange = onWorkingDirectoryChange
         self.onNotify = onNotify
@@ -268,6 +273,11 @@ struct TerminalLeafView: View {
             pane.wantsDockedInputBar = shouldShowInputBar
             pane.isCommandRunning = executionVisibility.isCommandInFlight
             configureInteractionController()
+            if let onSurfaceClosed {
+                state.onClose = { processAlive in
+                    onSurfaceClosed(processAlive)
+                }
+            }
             let controller = interactionController
             let targetPane = pane
             pane.needsConfirmClose = { [weak controller, weak targetPane] in
@@ -397,6 +407,16 @@ struct TerminalLeafView: View {
         }
         .onChange(of: executionVisibility.isCommandInFlight) { _, running in
             pane.isCommandRunning = running
+            if running {
+                verticalGrowAnchorTask?.cancel()
+                verticalGrowAnchorTask = nil
+                if let rows = state.surfaceSize?.rows, rows > 0 {
+                    lastObservedSurfaceRows = Int(rows)
+                }
+            }
+        }
+        .onChange(of: state.surfaceSize?.rows) { _, newRows in
+            handleSurfaceRowCountChange(newRows.map(Int.init))
         }
         .onChange(of: executionVisibility.isBarHidden) { _, hidden in
             interactionController.setBlockHoverSuppressed(hidden || historySearchState.isOpen)
@@ -541,6 +561,7 @@ struct TerminalLeafView: View {
             handleSearchCommand(request)
         }
         .onDisappear {
+            state.onClose = nil
             inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
             pane.captureScrollbackForPersistence = nil
             pane.captureScrollbackFilesForUndo = nil
@@ -548,6 +569,8 @@ struct TerminalLeafView: View {
             interactionController.cancelPendingHoverCapture()
             clearBlockHoverTask?.cancel()
             hideBarGraceTask?.cancel()
+            verticalGrowAnchorTask?.cancel()
+            verticalGrowAnchorTask = nil
             bootRevealTask?.cancel()
             bootSafetyTask?.cancel()
             autocompleteTask?.cancel()

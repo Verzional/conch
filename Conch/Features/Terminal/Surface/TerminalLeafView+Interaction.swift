@@ -145,6 +145,73 @@ extension TerminalLeafView {
         }
     }
 
+    func handleSurfaceRowCountChange(_ newRows: Int?) {
+        guard let currentRows = newRows, currentRows > 0 else { return }
+        let previousRows = lastObservedSurfaceRows
+        if previousRows <= 0 {
+            lastObservedSurfaceRows = currentRows
+            return
+        }
+        if currentRows <= previousRows {
+            verticalGrowAnchorTask?.cancel()
+            verticalGrowAnchorTask = nil
+            lastObservedSurfaceRows = currentRows
+            return
+        }
+
+        verticalGrowAnchorTask?.cancel()
+        verticalGrowAnchorTask = Task {
+            try? await Task.sleep(for: .milliseconds(60))
+            guard !Task.isCancelled else { return }
+            reanchorDockedViewportAfterVerticalGrowth(
+                previousRows: previousRows,
+                currentRows: currentRows
+            )
+        }
+    }
+
+    private func reanchorDockedViewportAfterVerticalGrowth(
+        previousRows: Int,
+        currentRows: Int
+    ) {
+        defer {
+            lastObservedSurfaceRows = currentRows
+            verticalGrowAnchorTask = nil
+        }
+
+        guard isVisibleInTab,
+            shouldShowInputBar,
+            usesShellIntegration,
+            pane.kind == .shell,
+            bootState.isReady,
+            pane.hasCompletedInitialBoot,
+            !executionVisibility.isCommandInFlight,
+            !executionVisibility.isBarHidden,
+            !pane.terminalState.isMouseCaptured,
+            !(pane.terminalState.surface?.isMouseCaptured ?? false)
+        else {
+            return
+        }
+
+        if let scrollbar = pane.terminalState.scrollbar,
+            scrollbar.offset + scrollbar.len < scrollbar.total
+        {
+            return
+        }
+
+        guard let viewportLines = interactionController.readViewportLines() else { return }
+        let gap = DockedBottomAnchorPolicy.scrollDownRows(
+            viewportLines: viewportLines,
+            previousRows: previousRows,
+            currentRows: currentRows
+        )
+        guard gap > 0 else { return }
+
+        for _ in 0..<gap {
+            _ = pane.terminalState.performBindingAction("csi:9999~")
+        }
+    }
+
     // MARK: - Hover & Block Copy
 
     func handleHoveredBlockChange(_ target: HoveredBlockTarget?, immediate: Bool) {

@@ -59,6 +59,9 @@ _conch_sync_ctrl_l_binding() {
       bind -x '"\C-l": _conch_readline_clear_anchor' 2>/dev/null || true
       bind -m vi-insert -x '"\C-l": _conch_readline_clear_anchor' 2>/dev/null || true
       bind -m vi-command -x '"\C-l": _conch_readline_clear_anchor' 2>/dev/null || true
+      bind -x '"\e[9999~": _conch_readline_reanchor_down' 2>/dev/null || true
+      bind -m vi-insert -x '"\e[9999~": _conch_readline_reanchor_down' 2>/dev/null || true
+      bind -m vi-command -x '"\e[9999~": _conch_readline_reanchor_down' 2>/dev/null || true
       _conch_ctrl_l_mode="docked"
     fi
   else
@@ -66,8 +69,17 @@ _conch_sync_ctrl_l_binding() {
       bind '"\C-l": clear-screen' 2>/dev/null || true
       bind -m vi-insert '"\C-l": clear-screen' 2>/dev/null || true
       bind -m vi-command '"\C-l": clear-screen' 2>/dev/null || true
+      bind -r '"\e[9999~"' 2>/dev/null || true
+      bind -m vi-insert -r '"\e[9999~"' 2>/dev/null || true
+      bind -m vi-command -r '"\e[9999~"' 2>/dev/null || true
       _conch_ctrl_l_mode="classic"
     fi
+  fi
+}
+
+_conch_readline_reanchor_down() {
+  if _conch_is_docked; then
+    builtin printf '\e[1T\e[999;1H\e[?25l' >/dev/tty 2>/dev/null || builtin printf '\e[1T\e[999;1H\e[?25l'
   fi
 }
 
@@ -359,7 +371,7 @@ _conch_debug_trap() {
 
   local _conch_prev_arg="${1-}"
   local _conch_cmd="${BASH_COMMAND:-}"
-  if [[ -z "$_conch_cmd" || "$_conch_cmd" == "_conch_precmd" || "$_conch_cmd" == "_conch_winch_trap" || "$_conch_cmd" == "_conch_readline_clear_anchor" || "$_conch_cmd" == _conch_debug_trap* ]]; then
+  if [[ -z "$_conch_cmd" || "$_conch_cmd" == "_conch_precmd" || "$_conch_cmd" == "_conch_winch_trap" || "$_conch_cmd" == "_conch_readline_clear_anchor" || "$_conch_cmd" == "_conch_readline_reanchor_down" || "$_conch_cmd" == _conch_debug_trap* ]]; then
     return
   fi
 

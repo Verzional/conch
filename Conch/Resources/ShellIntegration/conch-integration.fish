@@ -80,6 +80,12 @@ function _conch_clear_anchor
     end
 end
 
+function _conch_reanchor_down
+    if _conch_is_docked
+        printf '\e[1T\e[999;1H\e[?25l'
+    end
+end
+
 function _conch_term_rows
     set -l _sz (command stty size 2>/dev/null)
     if test -z "$_sz"
@@ -233,6 +239,9 @@ function _conch_precmd --on-event fish_prompt
         bind \cl _conch_clear_anchor 2>/dev/null; or true
         bind -M insert \cl _conch_clear_anchor 2>/dev/null; or true
         bind -M default \cl _conch_clear_anchor 2>/dev/null; or true
+        bind \e\[9999~ _conch_reanchor_down 2>/dev/null; or true
+        bind -M insert \e\[9999~ _conch_reanchor_down 2>/dev/null; or true
+        bind -M default \e\[9999~ _conch_reanchor_down 2>/dev/null; or true
 
         if not set -q CONCH_INITIAL_COMMAND; or test -z "$CONCH_INITIAL_COMMAND"
             if set -q CONCH_RESTORE_SCROLLBACK_FILE; and test -n "$CONCH_RESTORE_SCROLLBACK_FILE"; and test -f "$CONCH_RESTORE_SCROLLBACK_FILE"; and not test -L "$CONCH_RESTORE_SCROLLBACK_FILE"; and test -r "$CONCH_RESTORE_SCROLLBACK_FILE"; and string match -q '*.ansi' -- "$CONCH_RESTORE_SCROLLBACK_FILE"
