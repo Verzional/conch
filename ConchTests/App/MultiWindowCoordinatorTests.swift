@@ -1,5 +1,7 @@
 import AppKit
 import Foundation
+import GhosttyTerminal
+import SwiftUI
 import Testing
 
 @testable import Conch
@@ -738,5 +740,425 @@ struct MultiWindowCoordinatorTests {
         #expect(coordinator.configWarnings.isEmpty)
         #expect(coordinator.visibleConfigWarnings.isEmpty)
         #expect(coordinator.dismissedWarningsFingerprint == nil)
+    }
+
+    @Test func sameTabMoveAndSwapPreservesExactPaneAndViewStateIdentities() async throws {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsDir = root.appendingPathComponent("repo", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsDir, withIntermediateDirectories: true)
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let windowID = UUID()
+        let appState = coordinator.makeWindowState(windowID: windowID)
+        let workspace = appState.addWorkspace(url: wsDir)
+        let tab = try #require(workspace.activeTab)
+        let paneA = tab.focusedPane
+        let stateA = paneA.terminalState
+
+        appState.splitFocusedPane(axis: .horizontal)
+        let paneB = tab.focusedPane
+        let stateB = paneB.terminalState
+        appState.toggleZoomFocusedPane()
+        #expect(tab.isZoomed)
+
+        // Same-tab center swap preserves identities, clears zoom, and focuses dragged pane.
+        let sourceA = PaneDragSource(
+            paneID: paneA.id,
+            sourceWindowID: windowID,
+            sourceWorkspaceID: workspace.id,
+            sourceTabID: tab.id
+        )
+        let didSwap = coordinator.movePane(
+            sourceA,
+            onto: paneB.id,
+            zone: .center,
+            in: tab.id,
+            targetWorkspaceID: workspace.id,
+            targetWindowID: windowID
+        )
+        #expect(didSwap)
+        #expect(tab.zoomedPaneID == nil)
+        #expect(tab.focusedPaneID == paneA.id)
+        #expect(tab.allPanes.map(\.id) == [paneB.id, paneA.id])
+        #expect(tab.rootNode.pane(id: paneA.id) === paneA)
+        #expect(tab.rootNode.pane(id: paneA.id)?.terminalState === stateA)
+        #expect(tab.rootNode.pane(id: paneB.id) === paneB)
+        #expect(tab.rootNode.pane(id: paneB.id)?.terminalState === stateB)
+
+        // Same-tab edge move rearranges axis cleanly while keeping identities intact.
+        let didMoveTop = coordinator.movePane(
+            sourceA,
+            onto: paneB.id,
+            zone: .top,
+            in: tab.id,
+            targetWorkspaceID: workspace.id,
+            targetWindowID: windowID
+        )
+        #expect(didMoveTop)
+        #expect(tab.focusedPaneID == paneA.id)
+        #expect(tab.allPanes.map(\.id) == [paneA.id, paneB.id])
+        if case .split(_, let axis, _, _, _) = tab.rootNode {
+            #expect(axis == .vertical)
+        } else {
+            Issue.record("Expected vertical split after dropping onto .top")
+        }
+        #expect(tab.rootNode.pane(id: paneA.id) === paneA)
+        #expect(tab.rootNode.pane(id: paneB.id) === paneB)
+    }
+
+    @Test func crossTabMoveSwapAndExtractPreserveIdentitiesNonEmptyWorkspaceAndPersistPrimary()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsDir = root.appendingPathComponent("alpha", isDirectory: true)
+        let wsDirTwo = root.appendingPathComponent("beta", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: wsDirTwo, withIntermediateDirectories: true)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            startWatchingWorkspaces: false
+        )
+
+        let windowID = UUID()
+        let appState = coordinator.makeWindowState(windowID: windowID)
+        if let initialWS = appState.workspaces.first {
+            appState.removeWorkspace(id: initialWS.id)
+        }
+        let ws1 = appState.addWorkspace(url: wsDir)
+        let ws2 = appState.addWorkspace(url: wsDirTwo)
+        appState.activeWorkspaceID = ws1.id
+
+        let tab1 = try #require(ws1.activeTab)
+        let pane1A = tab1.focusedPane
+        let state1A = pane1A.terminalState
+        appState.splitFocusedPane(axis: .horizontal)
+        let pane1B = tab1.focusedPane
+        let state1B = pane1B.terminalState
+
+        let tab2 = appState.addTab(to: ws1, name: "Second")
+        let pane2 = tab2.focusedPane
+        let state2 = pane2.terminalState
+
+        // 1. Cross-tab center swap exchanges pane1B and pane2 preserving exact instances.
+        let didSwap = coordinator.movePane(
+            PaneDragSource(
+                paneID: pane1B.id,
+                sourceWindowID: windowID,
+                sourceWorkspaceID: ws1.id,
+                sourceTabID: tab1.id
+            ),
+            onto: pane2.id,
+            zone: .center,
+            in: tab2.id,
+            targetWorkspaceID: ws1.id,
+            targetWindowID: windowID
+        )
+        #expect(didSwap)
+        #expect(tab1.rootNode.pane(id: pane2.id) === pane2)
+        #expect(tab1.rootNode.pane(id: pane2.id)?.terminalState === state2)
+        #expect(tab2.rootNode.pane(id: pane1B.id) === pane1B)
+        #expect(tab2.rootNode.pane(id: pane1B.id)?.terminalState === state1B)
+
+        // 2. Extracting a single-pane tab into the same workspace & window is a no-op.
+        let singleTabExtractNoOp = coordinator.extractPaneToNewTab(
+            PaneDragSource(
+                paneID: pane1B.id,
+                sourceWindowID: windowID,
+                sourceWorkspaceID: ws1.id,
+                sourceTabID: tab2.id
+            ),
+            in: ws1.id,
+            targetWindowID: windowID
+        )
+        #expect(!singleTabExtractNoOp)
+
+        // 3. Extracting a split pane pops it into its own tab with exact identity.
+        let didExtract = coordinator.extractPaneToNewTab(
+            PaneDragSource(
+                paneID: pane2.id,
+                sourceWindowID: windowID,
+                sourceWorkspaceID: ws1.id,
+                sourceTabID: tab1.id
+            ),
+            in: ws1.id,
+            targetWindowID: windowID,
+            insertionIndex: 1
+        )
+        #expect(didExtract)
+        #expect(ws1.tabs.count == 3)
+        #expect(!tab1.isSplit)
+        #expect(tab1.allPanes.map(\.id) == [pane1A.id])
+        #expect(tab1.rootNode.pane(id: pane1A.id)?.terminalState === state1A)
+        let extractedTab = ws1.tabs[1]
+        #expect(extractedTab.focusedPane === pane2)
+        #expect(extractedTab.focusedPane.terminalState === state2)
+
+        // 4. Moving the sole pane of the sole tab of ws2 into ws1 keeps ws2.tabs non-empty!
+        let ws2SoleTab = try #require(ws2.tabs.first)
+        let ws2SolePane = ws2SoleTab.focusedPane
+        let ws2SoleState = ws2SolePane.terminalState
+        let didMoveSole = coordinator.movePane(
+            PaneDragSource(
+                paneID: ws2SolePane.id,
+                sourceWindowID: windowID,
+                sourceWorkspaceID: ws2.id,
+                sourceTabID: ws2SoleTab.id
+            ),
+            onto: pane1A.id,
+            zone: .bottom,
+            in: tab1.id,
+            targetWorkspaceID: ws1.id,
+            targetWindowID: windowID
+        )
+        #expect(didMoveSole)
+        #expect(!ws2.tabs.isEmpty)
+        #expect(ws2.tabs.count == 1)
+        #expect(ws2.tabs[0].focusedPane.id != ws2SolePane.id)
+        #expect(tab1.rootNode.pane(id: ws2SolePane.id) === ws2SolePane)
+        #expect(tab1.rootNode.pane(id: ws2SolePane.id)?.terminalState === ws2SoleState)
+
+        await appState.flushPersistence()
+        let persisted = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        let persistedWS1 = try #require(persisted.workspaces.first { $0.id == ws1.id })
+        let persistedTab1 = try #require(persistedWS1.tabs.first { $0.id == tab1.id })
+        #expect(persistedTab1.splitLayout?.allPaneIDs == [pane1A.id, ws2SolePane.id])
+    }
+
+    @Test
+    func crossWindowTransferPreservesIdentityClearsBridgeRespectsPersistenceAndRefusesQuickTerminal()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsDir = root.appendingPathComponent("primary-proj", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsDir, withIntermediateDirectories: true)
+
+        let dbURL = root.appendingPathComponent("conch.sqlite")
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: dbURL,
+            startWatchingWorkspaces: false
+        )
+
+        let primaryID = UUID()
+        let primary = coordinator.makeWindowState(windowID: primaryID)
+        if let initial = primary.workspaces.first {
+            primary.removeWorkspace(id: initial.id)
+        }
+        let primaryWS = primary.addWorkspace(url: wsDir)
+        let primaryTab = try #require(primaryWS.activeTab)
+        let primaryPane = primaryTab.focusedPane
+        let primaryViewState = primaryPane.terminalState
+        await primary.flushPersistence()
+
+        let secondaryID = UUID()
+        let secondary = coordinator.makeWindowState(windowID: secondaryID)
+        let secondaryWS = try #require(secondary.activeWorkspace)
+        let secondaryTab = try #require(secondaryWS.activeTab)
+        let secondaryPane = secondaryTab.focusedPane
+        let secondaryViewState = secondaryPane.terminalState
+
+        // Simulate source bridge ownership in secondary window (LP-002).
+        let secondarySession = try #require(coordinator.session(for: secondaryID))
+        secondarySession.inputBridge.activePaneID = secondaryPane.id
+        secondarySession.inputBridge.isVisible = true
+        secondarySession.inputBridge.isFocused = true
+
+        // Transfer secondaryPane -> primary window right split.
+        let transferredToPrimary = coordinator.movePane(
+            PaneDragSource(
+                paneID: secondaryPane.id,
+                sourceWindowID: secondaryID,
+                sourceWorkspaceID: secondaryWS.id,
+                sourceTabID: secondaryTab.id
+            ),
+            onto: primaryPane.id,
+            zone: .right,
+            in: primaryTab.id,
+            targetWorkspaceID: primaryWS.id,
+            targetWindowID: primaryID
+        )
+        #expect(transferredToPrimary)
+        #expect(secondarySession.inputBridge.activePaneID == nil)
+        #expect(!secondarySession.inputBridge.isVisible)
+        #expect(!secondaryWS.tabs.isEmpty)
+        #expect(primaryTab.rootNode.pane(id: secondaryPane.id) === secondaryPane)
+        #expect(primaryTab.rootNode.pane(id: secondaryPane.id)?.terminalState === secondaryViewState)
+        #expect(primaryTab.rootNode.pane(id: primaryPane.id) === primaryPane)
+        #expect(primaryTab.rootNode.pane(id: primaryPane.id)?.terminalState === primaryViewState)
+
+        // Primary persists the moved pane; secondary never writes to SQLite (ADR-005).
+        await primary.flushPersistence()
+        await secondary.flushPersistence()
+        let persisted = SQLiteSessionStore.loadSnapshotSync(from: dbURL)
+        #expect(persisted.workspaces.map(\.id) == [primaryWS.id])
+        #expect(
+            persisted.workspaces.first?.tabs.first?.splitLayout?.allPaneIDs
+                == [primaryPane.id, secondaryPane.id]
+        )
+
+        // Quick Terminal targets and sources are strictly refused.
+        let quickState = try #require(coordinator.quickTerminalController.ensureAppState())
+        let quickWS = try #require(quickState.activeWorkspace)
+        let quickTab = try #require(quickWS.activeTab)
+        let quickPane = quickTab.focusedPane
+        let fakeQuickWindowID = UUID()
+
+        let refusedIntoQuick = coordinator.movePane(
+            PaneDragSource(
+                paneID: primaryPane.id,
+                sourceWindowID: primaryID,
+                sourceWorkspaceID: primaryWS.id,
+                sourceTabID: primaryTab.id
+            ),
+            onto: quickPane.id,
+            zone: .right,
+            in: quickTab.id,
+            targetWorkspaceID: quickWS.id,
+            targetWindowID: fakeQuickWindowID
+        )
+        #expect(!refusedIntoQuick)
+
+        let refusedOutOfQuick = coordinator.extractPaneToNewTab(
+            PaneDragSource(
+                paneID: quickPane.id,
+                sourceWindowID: fakeQuickWindowID,
+                sourceWorkspaceID: quickWS.id,
+                sourceTabID: quickTab.id
+            ),
+            in: primaryWS.id,
+            targetWindowID: primaryID
+        )
+        #expect(!refusedOutOfQuick)
+    }
+
+    @Test func livePTYReparentingAcrossTabsAndWindowsPreservesExactSurfaceWithoutRestart()
+        async throws
+    {
+        let root = try makeTempDirectory()
+        defer { try? FileManager.default.removeItem(at: root) }
+
+        let wsDir = root.appendingPathComponent("live-pty", isDirectory: true)
+        try FileManager.default.createDirectory(at: wsDir, withIntermediateDirectories: true)
+
+        let coordinator = AppWindowCoordinator(
+            userDefaults: makeIsolatedDefaults(),
+            configURL: root.appendingPathComponent("config.toml"),
+            detectFirstRun: { .none },
+            dockedModeFileURL: nil,
+            databaseURL: root.appendingPathComponent("conch.sqlite"),
+            startWatchingWorkspaces: false
+        )
+
+        let window1ID = UUID()
+        let appState1 = coordinator.makeWindowState(windowID: window1ID)
+        let ws1 = appState1.addWorkspace(url: wsDir)
+        let tab1 = try #require(ws1.activeTab)
+        let livePane = tab1.focusedPane
+        let liveState = livePane.terminalState
+
+        let window2ID = UUID()
+        let appState2 = coordinator.makeWindowState(windowID: window2ID)
+        let ws2 = try #require(appState2.activeWorkspace)
+        let tab2 = try #require(ws2.activeTab)
+        let targetPane2 = tab2.focusedPane
+
+        let window1 = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 640, height: 420),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window1.isReleasedWhenClosed = false
+        let host1 = NSHostingView(
+            rootView: PersistentTerminalSurfaceHost(pane: livePane, state: liveState)
+                .frame(width: 640, height: 420)
+        )
+        window1.contentView = host1
+        host1.layoutSubtreeIfNeeded()
+        coordinator.attachWindow(window1, for: window1ID)
+
+        let surfaceBooted = try await TestFixtures.waitUntil(timeout: .seconds(5)) {
+            livePane.retainedPlatformView != nil && liveState.surface != nil
+        }
+        #expect(surfaceBooted)
+
+        let originalPlatformView = try #require(livePane.retainedPlatformView)
+        let originalSurface = try #require(liveState.surface)
+        livePane.hasCompletedInitialBoot = true
+
+        // 1. Transfer across windows (window1 -> window2) via coordinator.
+        let window2 = NSWindow(
+            contentRect: NSRect(x: 40, y: 40, width: 640, height: 420),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window2.isReleasedWhenClosed = false
+        coordinator.attachWindow(window2, for: window2ID)
+
+        let moved = coordinator.movePane(
+            PaneDragSource(
+                paneID: livePane.id,
+                sourceWindowID: window1ID,
+                sourceWorkspaceID: ws1.id,
+                sourceTabID: tab1.id
+            ),
+            onto: targetPane2.id,
+            zone: .right,
+            in: tab2.id,
+            targetWorkspaceID: ws2.id,
+            targetWindowID: window2ID
+        )
+        #expect(moved)
+
+        // Mount destination host in window2 FIRST (simulating SwiftUI cross-window race where
+        // destination mounts before source dismantles), then tear down window1's host.
+        let host2 = NSHostingView(
+            rootView: PersistentTerminalSurfaceHost(pane: livePane, state: liveState)
+                .frame(width: 320, height: 420)
+        )
+        window2.contentView = host2
+        host2.layoutSubtreeIfNeeded()
+
+        window1.contentView = NSView(frame: window1.contentLayoutRect)
+        window1.contentView?.layoutSubtreeIfNeeded()
+
+        // Verify zero teardown: exact same TerminalPane, TerminalViewState, ConchTerminalView,
+        // and live Ghostty TerminalSurface stay alive in window2 with hasCompletedInitialBoot == true.
+        #expect(tab2.rootNode.pane(id: livePane.id) === livePane)
+        #expect(livePane.terminalState === liveState)
+        #expect(livePane.retainedPlatformView === originalPlatformView)
+        #expect(liveState.surface === originalSurface)
+        #expect(liveState.sendKey(.enter) == true)
+        #expect(originalPlatformView.window === window2)
+        #expect(livePane.hasCompletedInitialBoot == true)
+
+        // Clean up windows and release live PTY deterministically.
+        window1.close()
+        window2.close()
+        livePane.releasePlatformView()
     }
 }

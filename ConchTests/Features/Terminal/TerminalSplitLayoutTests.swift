@@ -150,4 +150,114 @@ struct TerminalSplitLayoutTests {
         #expect(siblingA.width > 0 && siblingA.height > 0)
         #expect(siblingC.width > 0 && siblingC.height > 0)
     }
+
+    @Test func dropZoneClassifiesOuterBandsCornerDiagonalsCenterAndOutOfBounds() {
+        let frame = CGRect(x: 100, y: 200, width: 400, height: 200)
+
+        // Out of bounds & empty frame return nil.
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 99, y: 250), in: frame) == nil)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 500, y: 250), in: frame) == nil)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 200, y: 199), in: frame) == nil)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 200, y: 400), in: frame) == nil)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 0, y: 0), in: .zero) == nil)
+
+        // Interior 50% × 50% maps to .center (including the exact 25% boundary).
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 300, y: 300), in: frame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 200, y: 250), in: frame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 399, y: 349), in: frame) == .center)
+
+        // Pure 25% edge bands.
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 140, y: 300), in: frame) == .left)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 460, y: 300), in: frame) == .right)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 300, y: 220), in: frame) == .top)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 300, y: 380), in: frame) == .bottom)
+
+        // Corner diagonal disambiguation using normalized distance to each edge.
+        // Top-left corner: nx=0.05 (x=120), ny=0.15 (y=230) -> closer to left.
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 120, y: 230), in: frame) == .left)
+        // Top-left corner: nx=0.15 (x=160), ny=0.05 (y=210) -> closer to top.
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 160, y: 210), in: frame) == .top)
+        // Bottom-right corner: nx=0.95 (x=480), ny=0.85 (y=370) -> closer to right.
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 480, y: 370), in: frame) == .right)
+        // Bottom-right corner: nx=0.85 (x=440), ny=0.95 (y=390) -> closer to bottom.
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 440, y: 390), in: frame) == .bottom)
+    }
+
+    @Test func dropZoneCapsEdgeBandsOnWideAndTallPanesForGenerousCenterSwapZone() {
+        // Wide horizontal pane (1400×300): left/right bands cap at 140pt (not 350pt);
+        // top/bottom stay at 25% (75pt < 120pt).
+        let wideFrame = CGRect(x: 0, y: 0, width: 1400, height: 300)
+
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 139, y: 150), in: wideFrame) == .left)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 140, y: 150), in: wideFrame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 200, y: 150), in: wideFrame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 1200, y: 150), in: wideFrame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 1260, y: 150), in: wideFrame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 1261, y: 150), in: wideFrame) == .right)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 700, y: 74), in: wideFrame) == .top)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 700, y: 75), in: wideFrame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 700, y: 225), in: wideFrame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 700, y: 226), in: wideFrame) == .bottom)
+
+        // Corner diagonal disambiguation uses normalized distance within capped bands:
+        // (70, 30) -> normLeft = 70/140 = 0.50, normTop = 30/75 = 0.40 -> .top
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 70, y: 30), in: wideFrame) == .top)
+        // (35, 30) -> normLeft = 35/140 = 0.25, normTop = 30/75 = 0.40 -> .left
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 35, y: 30), in: wideFrame) == .left)
+
+        // Tall pane (400×800): top/bottom bands cap at 120pt (not 200pt); left/right stay at 100pt.
+        let tallFrame = CGRect(x: 0, y: 0, width: 400, height: 800)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 200, y: 119), in: tallFrame) == .top)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 200, y: 120), in: tallFrame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 200, y: 680), in: tallFrame) == .center)
+        #expect(SplitPaneDropGeometry.dropZone(at: CGPoint(x: 200, y: 681), in: tallFrame) == .bottom)
+    }
+
+    @Test func previewRectAndHitTestComputeExactHalfAndFullRectsWhileExcludingDraggedPane() throws {
+        let frameA = CGRect(x: 0, y: 0, width: 400, height: 300)
+        let frameB = CGRect(x: 401, y: 0, width: 400, height: 300)
+
+        #expect(
+            SplitPaneDropGeometry.previewRect(for: .left, in: frameA)
+                == CGRect(x: 0, y: 0, width: 200, height: 300)
+        )
+        #expect(
+            SplitPaneDropGeometry.previewRect(for: .right, in: frameA)
+                == CGRect(x: 200, y: 0, width: 200, height: 300)
+        )
+        #expect(
+            SplitPaneDropGeometry.previewRect(for: .top, in: frameA)
+                == CGRect(x: 0, y: 0, width: 400, height: 150)
+        )
+        #expect(
+            SplitPaneDropGeometry.previewRect(for: .bottom, in: frameA)
+                == CGRect(x: 0, y: 150, width: 400, height: 150)
+        )
+        #expect(SplitPaneDropGeometry.previewRect(for: .center, in: frameA) == frameA)
+
+        let paneA = UUID()
+        let paneB = UUID()
+        let frames: [UUID: CGRect] = [paneA: frameA, paneB: frameB]
+
+        // Dropping onto the excluded dragged pane yields nil.
+        #expect(
+            SplitPaneDropGeometry.hitTest(
+                point: CGPoint(x: 200, y: 150),
+                paneFrames: frames,
+                excludingPaneID: paneA
+            ) == nil
+        )
+
+        // Dropping onto a sibling pane returns its zone and preview rect.
+        let hit = try #require(
+            SplitPaneDropGeometry.hitTest(
+                point: CGPoint(x: 420, y: 150),
+                paneFrames: frames,
+                excludingPaneID: paneA
+            )
+        )
+        #expect(hit.paneID == paneB)
+        #expect(hit.zone == .left)
+        #expect(hit.previewRect == CGRect(x: 401, y: 0, width: 200, height: 300))
+    }
 }

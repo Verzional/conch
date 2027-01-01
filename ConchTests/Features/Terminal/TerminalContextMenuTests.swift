@@ -64,13 +64,40 @@ struct TerminalContextMenuTests {
                 isSplit: true
             )
         )
+        #expect(
+            splitItems[splitItems.count - 2]
+                == .action(title: "Move Pane to New Tab", action: .movePaneToNewTab, isEnabled: true)
+        )
         #expect(splitItems.last == .action(title: "Close Split", action: .close, isEnabled: true))
+
+        let quickTerminalSplitItems = TerminalContextMenuBuilder.items(
+            for: TerminalContextMenuState(
+                hasSelection: true,
+                hasPasteboardText: true,
+                isSplit: true,
+                canMovePaneToNewTab: false
+            )
+        )
+        #expect(
+            !quickTerminalSplitItems.contains(
+                .action(title: "Move Pane to New Tab", action: .movePaneToNewTab, isEnabled: true)
+            )
+        )
+        #expect(
+            quickTerminalSplitItems.last
+                == .action(title: "Close Split", action: .close, isEnabled: true)
+        )
 
         let singlePaneItems = TerminalContextMenuBuilder.items(
             for: TerminalContextMenuState(
                 hasSelection: true,
                 hasPasteboardText: true,
                 isSplit: false
+            )
+        )
+        #expect(
+            !singlePaneItems.contains(
+                .action(title: "Move Pane to New Tab", action: .movePaneToNewTab, isEnabled: true)
             )
         )
         #expect(singlePaneItems.last == .action(title: "Close Tab", action: .close, isEnabled: true))
@@ -133,7 +160,7 @@ struct TerminalContextMenuTests {
         let menu = try #require(view.menu(for: rightClick))
         #expect(focusCount == 1)
         #expect(!menu.autoenablesItems)
-        #expect(menu.items.count == 9)
+        #expect(menu.items.count == 10)
         #expect(menu.items[0].title == "Copy")
         #expect(!menu.items[0].isEnabled)
         #expect(menu.items[1].title == "Paste")
@@ -144,12 +171,14 @@ struct TerminalContextMenuTests {
         #expect(menu.items[5].isSeparatorItem)
         #expect(menu.items[6].title == "Split Right")
         #expect(menu.items[7].title == "Split Down")
-        #expect(menu.items[8].title == "Close Split")
+        #expect(menu.items[8].title == "Move Pane to New Tab")
+        #expect(menu.items[9].title == "Close Split")
 
         // Triggering a menu item dispatches its mapped action.
         menu.performActionForItem(at: 6)
         menu.performActionForItem(at: 8)
-        #expect(receivedActions == [.splitRight, .close])
+        menu.performActionForItem(at: 9)
+        #expect(receivedActions == [.splitRight, .movePaneToNewTab, .close])
 
         // When TUI mouse capture is active without Shift, menu(for:) returns nil and does not focus.
         mouseCaptured = true

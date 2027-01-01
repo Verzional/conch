@@ -529,4 +529,134 @@ struct TerminalPaneTreeTests {
         #expect(workspace.tabs.count == 1)
         #expect(workspace.activeTab?.id == firstTab.id)
     }
+
+    @Test func swappingPanesPreservesSplitIDsAxesRatiosAndExactIdentities() {
+        let paneA = TerminalPane()
+        let paneB = TerminalPane()
+        let paneC = TerminalPane()
+
+        let tree = TerminalSplitNode.leaf(paneA)
+            .splitting(paneID: paneA.id, axis: .horizontal, newPane: paneB, ratio: 0.35)
+            .splitting(paneID: paneB.id, axis: .vertical, newPane: paneC, ratio: 0.65)
+
+        func collectSplitMetadata(_ node: TerminalSplitNode) -> [(UUID, SplitAxis, CGFloat)] {
+            switch node {
+            case .leaf:
+                return []
+            case .split(let id, let axis, let ratio, let first, let second):
+                return [(id, axis, ratio)] + collectSplitMetadata(first) + collectSplitMetadata(second)
+            }
+        }
+
+        let beforeMeta = collectSplitMetadata(tree)
+        let swapped = tree.swapping(paneID: paneA.id, with: paneC.id)
+        let afterMeta = collectSplitMetadata(swapped)
+
+        #expect(swapped.allPanes.map(\.id) == [paneC.id, paneB.id, paneA.id])
+        #expect(swapped.pane(id: paneA.id) === paneA)
+        #expect(swapped.pane(id: paneB.id) === paneB)
+        #expect(swapped.pane(id: paneC.id) === paneC)
+        #expect(beforeMeta.map(\.0) == afterMeta.map(\.0))
+        #expect(beforeMeta.map(\.1) == afterMeta.map(\.1))
+        #expect(beforeMeta.map(\.2) == afterMeta.map(\.2))
+
+        // No-op for self-swap or missing pane ID.
+        let selfSwapped = tree.swapping(paneID: paneA.id, with: paneA.id)
+        #expect(selfSwapped.allPanes.map(\.id) == [paneA.id, paneB.id, paneC.id])
+        let missingSwapped = tree.swapping(paneID: paneA.id, with: UUID())
+        #expect(missingSwapped.allPanes.map(\.id) == [paneA.id, paneB.id, paneC.id])
+    }
+
+    @Test func movingPaneWithinTreeAcrossAllFiveZonesAndNestedFourPaneTree() {
+        let paneA = TerminalPane()
+        let paneB = TerminalPane()
+        let paneC = TerminalPane()
+        let paneD = TerminalPane()
+
+        let fourPane = TerminalSplitNode.leaf(paneA)
+            .splitting(paneID: paneA.id, axis: .horizontal, newPane: paneB, ratio: 0.4)
+            .splitting(paneID: paneB.id, axis: .vertical, newPane: paneC, ratio: 0.6)
+            .splitting(paneID: paneA.id, axis: .vertical, newPane: paneD, ratio: 0.5)
+
+        // Self-drop and missing pane ID are no-ops.
+        #expect(
+            fourPane.moving(paneID: paneA.id, onto: paneA.id, zone: .left).allPanes.map(\.id)
+                == fourPane.allPanes.map(\.id)
+        )
+        #expect(
+            fourPane.moving(paneID: UUID(), onto: paneB.id, zone: .right).allPanes.map(\.id)
+                == fourPane.allPanes.map(\.id)
+        )
+
+        // Center zone swaps in place.
+        let centered = fourPane.moving(paneID: paneD.id, onto: paneC.id, zone: .center)
+        #expect(centered.allPanes.map(\.id) == [paneA.id, paneC.id, paneB.id, paneD.id])
+        #expect(centered.pane(id: paneC.id) === paneC)
+        #expect(centered.pane(id: paneD.id) === paneD)
+
+        // Edge zones remove source cleanly and insert on the requested side at ratio 0.5.
+        for zone in [PaneDropZone.left, .right, .top, .bottom] {
+            let moved = fourPane.moving(paneID: paneD.id, onto: paneB.id, zone: zone)
+            #expect(moved.allPanes.count == 4)
+            #expect(moved.pane(id: paneD.id) === paneD)
+            #expect(moved.pane(id: paneB.id) === paneB)
+
+            let parentInfo = moved.parentSplitInfo(for: paneD.id)
+            #expect(parentInfo?.siblingPaneID == paneB.id)
+            #expect(parentInfo?.ratio == 0.5)
+            switch zone {
+            case .left:
+                #expect(parentInfo?.axis == .horizontal)
+                #expect(parentInfo?.isFirstChild == true)
+            case .right:
+                #expect(parentInfo?.axis == .horizontal)
+                #expect(parentInfo?.isFirstChild == false)
+            case .top:
+                #expect(parentInfo?.axis == .vertical)
+                #expect(parentInfo?.isFirstChild == true)
+            case .bottom:
+                #expect(parentInfo?.axis == .vertical)
+                #expect(parentInfo?.isFirstChild == false)
+            case .center:
+                break
+            }
+        }
+    }
+
+    @Test func insertingExternalPaneAcrossAllZonesPreservesExactInstance() {
+        let paneA = TerminalPane()
+        let external = TerminalPane()
+        let root = TerminalSplitNode.leaf(paneA)
+
+        // Missing target is a no-op.
+        let missing = root.inserting(pane: external, onto: UUID(), zone: .left)
+        #expect(missing.allPanes.map(\.id) == [paneA.id])
+
+        let leftTree = root.inserting(pane: external, onto: paneA.id, zone: .left)
+        #expect(leftTree.allPanes.map(\.id) == [external.id, paneA.id])
+        #expect(leftTree.pane(id: external.id) === external)
+        if case .split(_, let axis, let ratio, _, _) = leftTree {
+            #expect(axis == .horizontal)
+            #expect(ratio == 0.5)
+        } else {
+            Issue.record("Expected horizontal split")
+        }
+
+        let rightTree = root.inserting(pane: external, onto: paneA.id, zone: .right)
+        #expect(rightTree.allPanes.map(\.id) == [paneA.id, external.id])
+
+        let topTree = root.inserting(pane: external, onto: paneA.id, zone: .top)
+        #expect(topTree.allPanes.map(\.id) == [external.id, paneA.id])
+        if case .split(_, let axis, _, _, _) = topTree {
+            #expect(axis == .vertical)
+        } else {
+            Issue.record("Expected vertical split")
+        }
+
+        let bottomTree = root.inserting(pane: external, onto: paneA.id, zone: .bottom)
+        #expect(bottomTree.allPanes.map(\.id) == [paneA.id, external.id])
+
+        let centerTree = root.inserting(pane: external, onto: paneA.id, zone: .center)
+        #expect(centerTree.allPanes.map(\.id) == [paneA.id, external.id])
+    }
 }
