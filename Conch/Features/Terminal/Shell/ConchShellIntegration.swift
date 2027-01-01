@@ -52,24 +52,7 @@ enum ConchShellIntegration {
             defaultShell: defaultShell,
             userEnvironment: userEnvironment
         )
-        let firstToken =
-            effectiveShell.split(whereSeparator: \.isWhitespace).first.map(String.init)
-            ?? effectiveShell
-        var executableName = URL(fileURLWithPath: firstToken).lastPathComponent.lowercased()
-        while executableName.hasPrefix("-") {
-            executableName.removeFirst()
-        }
-
-        switch executableName {
-        case "zsh":
-            return .zsh
-        case "bash":
-            return .bash
-        case "fish":
-            return .fish
-        default:
-            return .unsupported
-        }
+        return SupportedShell.classify(effectiveShell)
     }
 
     /// Returns `true` only when `defaultShell` is a supported shell AND its bundled integration
@@ -225,7 +208,7 @@ enum ConchShellIntegration {
 
     // MARK: - Live Docked Mode File
 
-    private nonisolated static func baseCacheDirectory(fileManager: FileManager = .default) -> URL {
+    nonisolated static func baseCacheDirectory(fileManager: FileManager = .default) -> URL {
         let cachesRoot =
             fileManager.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? fileManager.homeDirectoryForCurrentUser
@@ -249,8 +232,8 @@ enum ConchShellIntegration {
         let target = url ?? defaultDockedModeFileURL(fileManager: fileManager)
         let payload = Data((enabled ? "1\n" : "0\n").utf8)
         do {
-            try ensurePrivateDirectory(
-                target.deletingLastPathComponent(),
+            try ensurePrivateDirectoryHierarchy(
+                to: target.deletingLastPathComponent(),
                 fileManager: fileManager
             )
             if !isSymbolicLink(atPath: target.path),
@@ -287,7 +270,7 @@ enum ConchShellIntegration {
         let directory =
             stagingDirectory ?? defaultScrollbackRestoreDirectory(fileManager: fileManager)
         do {
-            try ensurePrivateDirectory(directory, fileManager: fileManager)
+            try ensurePrivateDirectoryHierarchy(to: directory, fileManager: fileManager)
             let fileURL = directory.appendingPathComponent("\(tabID.uuidString).ansi", isDirectory: false)
             try writePrivateFile(Data(content.utf8), to: fileURL, fileManager: fileManager)
             return fileURL
@@ -357,23 +340,25 @@ enum ConchShellIntegration {
             )
         }
 
+        let (executable, arguments) = SupportedShell.splitExecutableAndArguments(effectiveShell)
+
         switch shell {
         case .zsh, .fish:
-            if effectiveShell.contains(where: \.isWhitespace) {
-                return effectiveShell
+            if let arguments {
+                return "\(shellToken(executable)) \(arguments)"
             }
-            return "\(shellToken(effectiveShell)) -l"
+            return "\(shellToken(executable)) -l"
 
         case .bash:
-            if effectiveShell.contains(where: \.isWhitespace) {
-                return effectiveShell
+            if let arguments {
+                return "\(shellToken(executable)) \(arguments)"
             }
             let rcPath =
                 bashRcFilePath
                 ?? defaultStagingDirectory(for: .bash)
                 .appendingPathComponent(".bashrc", isDirectory: false)
                 .path
-            let bashInvocation = "\(shellToken(effectiveShell)) --rcfile \(shellToken(rcPath)) -i"
+            let bashInvocation = "\(shellToken(executable)) --rcfile \(shellToken(rcPath)) -i"
             return "/bin/sh -c \(singleQuoted("exec \(bashInvocation)"))"
 
         case .unsupported:
@@ -390,16 +375,24 @@ enum ConchShellIntegration {
         defaultShell: String?,
         effectiveShell: String
     ) -> String? {
+        let (executable, arguments) = SupportedShell.splitExecutableAndArguments(effectiveShell)
+        let shellExecutable = executable.isEmpty ? "/bin/zsh" : executable
+
         if let rawInitial = initialCommand?.trimmingCharacters(in: .whitespacesAndNewlines),
             !rawInitial.isEmpty
         {
-            let shellExecutable =
-                effectiveShell.split(whereSeparator: \.isWhitespace).first.map(String.init)
-                ?? "/bin/zsh"
             let wrappedCommand = "\(rawInitial)\nexec \(shellToken(shellExecutable)) -l"
             return "\(shellToken(shellExecutable)) -lic \(singleQuoted(wrappedCommand))"
         }
-        return defaultShell
+        guard let configured = defaultShell?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !configured.isEmpty
+        else {
+            return defaultShell
+        }
+        if let arguments {
+            return "\(shellToken(shellExecutable)) \(arguments)"
+        }
+        return shellToken(shellExecutable)
     }
 
     nonisolated static func shellToken(_ argument: String) -> String {
@@ -502,7 +495,7 @@ enum ConchShellIntegration {
         fileManager: FileManager
     ) -> URL? {
         do {
-            try ensurePrivateDirectory(stagingDirectory, fileManager: fileManager)
+            try ensurePrivateDirectoryHierarchy(to: stagingDirectory, fileManager: fileManager)
 
             for file in files {
                 guard
@@ -519,8 +512,8 @@ enum ConchShellIntegration {
                     file.stagedRelativePath,
                     isDirectory: false
                 )
-                try ensurePrivateDirectory(
-                    destinationURL.deletingLastPathComponent(),
+                try ensurePrivateDirectoryHierarchy(
+                    to: destinationURL.deletingLastPathComponent(),
                     fileManager: fileManager
                 )
 
@@ -543,16 +536,46 @@ enum ConchShellIntegration {
         }
     }
 
+    private nonisolated static func ensurePrivateDirectoryHierarchy(
+        to directory: URL,
+        fileManager: FileManager
+    ) throws {
+        let base = baseCacheDirectory(fileManager: fileManager).standardizedFileURL
+        let target = directory.standardizedFileURL
+        let basePath = base.path
+        let targetPath = target.path
+
+        if targetPath == basePath || targetPath.hasPrefix(basePath + "/") {
+            try ensurePrivateDirectory(base, fileManager: fileManager)
+            if targetPath != basePath {
+                let relative = String(targetPath.dropFirst(basePath.count + 1))
+                var current = base
+                for component in relative.split(separator: "/") {
+                    current = current.appendingPathComponent(String(component), isDirectory: true)
+                    try ensurePrivateDirectory(current, fileManager: fileManager)
+                }
+            }
+        } else {
+            try ensurePrivateDirectory(target, fileManager: fileManager)
+        }
+    }
+
     private nonisolated static func ensurePrivateDirectory(
         _ directory: URL,
         fileManager: FileManager
     ) throws {
+        if isSymbolicLink(atPath: directory.path) {
+            throw CocoaError(.fileWriteNoPermission)
+        }
         try fileManager.createDirectory(
             at: directory,
             withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700]
         )
-        try? fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        if isSymbolicLink(atPath: directory.path) {
+            throw CocoaError(.fileWriteNoPermission)
+        }
+        try fileManager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
     }
 
     private nonisolated static func isSymbolicLink(atPath path: String) -> Bool {
