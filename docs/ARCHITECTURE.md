@@ -18,7 +18,7 @@ Conch uses **Vertical Slice Architecture (VSA)** for code organization and **Mod
 
 - **No per-view ViewModels:** SwiftUI's `@Observable` macro tracks reads at the property level. Mutating `workspace.linesAdded` redraws only that specific sidebar row—never the terminal surface or sibling rows.
 - **Single Source of Truth:** `AppWindowCoordinator` owns app-wide shared singletons (`SQLiteSessionStore`, `ConchConfig`, `NotificationCoordinator`) and coordinates per-window `AppState` → `[Workspace]` → `[TerminalTab]` → `[TerminalPane]` sessions under **Option A** (the primary window loads and persists the SQLite session; secondary `⌘N` windows share config and read-only command history while keeping scratch workspaces/tabs isolated from SQLite session writes).
-- **PTY Lifecycle Independence:** Live terminal processes cannot be tied to SwiftUI view lifetimes. Owning `TerminalViewState` inside long-lived `TerminalPane` instances managed by `TerminalTab` guarantees background dev servers, splits, and CLI agents survive workspace switches, sidebar animations, and view recompositions.
+- **PTY Lifecycle Independence:** Live terminal processes cannot be tied to SwiftUI view lifetimes. Owning `TerminalViewState` and its strongly retained `TerminalView` inside long-lived `TerminalPane` instances—mounted through `PersistentTerminalSurfaceHost` and transferred atomically by `AppWindowCoordinator` (`movePane`, `extractPaneToNewTab`)—guarantees background dev servers, splits, and CLI agents survive workspace switches, sidebar animations, view recompositions, and cross-tab / cross-window pane drag-and-drop without PTY teardown.
 
 ---
 
@@ -86,8 +86,10 @@ Conch/                                  # Outer Git repository root
 │   │   │   │   ├── TerminalHostView.swift # Persistent ZStack mounting all workspaces & tabs + single TerminalInputBar overlay
 │   │   │   │   ├── EmptyTerminalLauncherView.swift # Zero-workspace launcher with uniform GET STARTED rows & recent workspaces
 │   │   │   │   ├── TerminalSplitContainerView.swift # Flat ForEach(tab.allPanes) split-pane renderer & divider dragging
-│   │   │   │   └── TerminalSplitLayout.swift # Pure split tree geometry, directional focus & serialization
+│   │   │   │   ├── SplitPaneDragAndDrop.swift # Hover-only pane drag handle, 5-zone drop destination & monochrome preview overlay
+│   │   │   │   └── TerminalSplitLayout.swift # Pure split tree geometry, drop-zone hit-testing, directional focus & serialization
 │   │   │   ├── Surface/
+│   │   │   │   ├── PersistentTerminalSurfaceHost.swift # Container-isolated NSViewRepresentable reparenting retained ConchTerminalView without PTY teardown
 │   │   │   │   ├── TerminalLeafView.swift # @ObservedObject wrapper + boot veil + resize throttle
 │   │   │   │   ├── TerminalLeafView+InputAndSearch.swift # Input bridge submission, history & search wiring
 │   │   │   │   ├── TerminalLeafView+Interaction.swift # Hover, Cmd+Click, scrollback debounce & notification hooks
@@ -148,6 +150,7 @@ Conch/                                  # Outer Git repository root
 │       ├── ExternalFolderResolver.swift # Pure folder/package validation, pasteboard reader & FolderDropHandler
 │       ├── GlobalHotKeyController.swift # Testable Carbon RegisterEventHotKey global hotkey lifecycle controller
 │       ├── NotificationCoordinator.swift # Native macOS UNUserNotificationCenter alerts & cross-window click-to-focus
+│       ├── PaneDragSession.swift       # Pure PaneDragSource & com.Verzional.Conch.pane-drag pasteboard helpers (zero Ghostty import)
 │       ├── PathDisplayFormatter.swift  # Compact home-relative & truncated path display formatter
 │       ├── ProcessLimits.swift         # Startup RLIMIT_NOFILE elevation above macOS GUI 256 default
 │       ├── ReorderCalculator.swift     # Pure 1D direct-manipulation reorder math
