@@ -1,3 +1,4 @@
+import AppKit
 import CoreGraphics
 import Foundation
 import GhosttyTerminal
@@ -29,6 +30,14 @@ nonisolated enum SplitDirection: Equatable, Sendable {
     case right
     case up
     case down
+}
+
+nonisolated enum PaneDropZone: Equatable, Hashable, Sendable {
+    case left
+    case right
+    case top
+    case bottom
+    case center
 }
 
 /// Parent split metadata captured before closing a pane so `⌘⇧T` can restore it on the same side
@@ -90,6 +99,53 @@ final class TerminalPane: Identifiable {
     @ObservationIgnored
     let terminalState = TerminalViewState()
 
+    /// Strongly retained Ghostty platform view owned by this pane so cross-tab and cross-window
+    /// transfers reparent the exact live `NSView` + PTY without triggering `AppTerminalView.deinit`
+    /// (`TerminalSurfaceCoordinator.tearDownSurface`).
+    @ObservationIgnored
+    var retainedPlatformView: TerminalView?
+
+    /// Mount token of the currently active `TerminalLeafView` owning pane callbacks so outgoing
+    /// `onDisappear` during a cross-tab or cross-window move never clobbers the destination mount.
+    @ObservationIgnored
+    var activeMountToken: UUID?
+
+    /// Identity of the `ActiveTerminalInputBridge` currently bound to this pane.
+    @ObservationIgnored
+    var activeInputBridgeID: ObjectIdentifier?
+
+    /// Last display-visibility value pushed to `retainedPlatformView` to avoid redundant C calls.
+    @ObservationIgnored
+    var lastDeclaredSurfaceVisible: Bool?
+
+    @ObservationIgnored
+    var pendingProgrammaticFocus: Bool = false
+
+    @ObservationIgnored
+    var inputDraft: String = ""
+
+    var platformView: TerminalView? {
+        retainedPlatformView ?? terminalState.attachedPlatformView
+    }
+
+    /// Resolves the pane's live working directory URL from Ghostty OSC 7 (falling back to
+    /// `lastWorkingDirectory`) without leaking `GhosttyTerminal` imports outside `Core/TerminalPane.swift`.
+    var liveWorkingDirectoryURL: URL? {
+        if let livePath = terminalState.workingDirectory?
+            .trimmingCharacters(in: .whitespacesAndNewlines),
+            !livePath.isEmpty
+        {
+            if livePath.lowercased().hasPrefix("file://"),
+                let parsed = URL(string: livePath),
+                parsed.isFileURL
+            {
+                return parsed.standardizedFileURL
+            }
+            return URL(fileURLWithPath: livePath, isDirectory: true).standardizedFileURL
+        }
+        return lastWorkingDirectory?.standardizedFileURL
+    }
+
     @ObservationIgnored
     var hasConfiguredSurface: Bool = false
 
@@ -135,6 +191,42 @@ final class TerminalPane: Identifiable {
     func markScrollbackPersisted(generation: Int) {
         if scrollbackGeneration == generation {
             lastCapturedScrollbackGeneration = generation
+        }
+    }
+
+    /// Requests keyboard focus on the pane's live Ghostty surface view, replaying once attached to
+    /// a window if invoked mid-transfer.
+    func requestTerminalFocus() {
+        if let view = retainedPlatformView {
+            pendingProgrammaticFocus = true
+            DispatchQueue.main.async { [weak self, weak view] in
+                guard let self, self.pendingProgrammaticFocus, let view else { return }
+                if view.acquireProgrammaticFocus() {
+                    self.pendingProgrammaticFocus = false
+                }
+            }
+        } else {
+            terminalState.requestFocus()
+        }
+    }
+
+    func replayPendingTerminalFocusIfNeeded() {
+        guard pendingProgrammaticFocus, let view = retainedPlatformView else { return }
+        if view.acquireProgrammaticFocus() {
+            pendingProgrammaticFocus = false
+        }
+    }
+
+    /// Releases the retained Ghostty surface view when the pane is genuinely closed (never called
+    /// during pane drag-and-drop transfers).
+    func releasePlatformView() {
+        pendingProgrammaticFocus = false
+        lastDeclaredSurfaceVisible = nil
+        activeMountToken = nil
+        activeInputBridgeID = nil
+        if let view = retainedPlatformView {
+            view.removeFromSuperview()
+            retainedPlatformView = nil
         }
     }
 
@@ -335,6 +427,134 @@ indirect enum TerminalSplitNode: Identifiable {
                 ratio: 0.5,
                 first: first.equalizingRatios(),
                 second: second.equalizingRatios()
+            )
+        }
+    }
+
+    /// Swaps two `TerminalPane` leaves in place while preserving all split IDs, axes, and ratios.
+    func swapping(paneID firstID: UUID, with secondID: UUID) -> TerminalSplitNode {
+        guard firstID != secondID,
+            let firstPane = pane(id: firstID),
+            let secondPane = pane(id: secondID)
+        else {
+            return self
+        }
+        return replacingLeaves(
+            firstID: firstID,
+            firstReplacement: secondPane,
+            secondID: secondID,
+            secondReplacement: firstPane
+        )
+    }
+
+    /// Replaces a single leaf matching `paneID` with `replacement` while preserving split structure.
+    func replacing(paneID: UUID, with replacement: TerminalPane) -> TerminalSplitNode {
+        switch self {
+        case .leaf(let pane):
+            return pane.id == paneID ? .leaf(replacement) : self
+        case .split(let id, let axis, let ratio, let first, let second):
+            return .split(
+                id: id,
+                axis: axis,
+                ratio: ratio,
+                first: first.replacing(paneID: paneID, with: replacement),
+                second: second.replacing(paneID: paneID, with: replacement)
+            )
+        }
+    }
+
+    /// Moves `sourceID` onto `targetPaneID` in the chosen `zone` within this split tree.
+    func moving(paneID sourceID: UUID, onto targetPaneID: UUID, zone: PaneDropZone)
+        -> TerminalSplitNode
+    {
+        guard sourceID != targetPaneID,
+            let sourcePane = pane(id: sourceID),
+            pane(id: targetPaneID) != nil
+        else {
+            return self
+        }
+        if zone == .center {
+            return swapping(paneID: sourceID, with: targetPaneID)
+        }
+        guard let withoutSource = removing(paneID: sourceID) else {
+            return self
+        }
+        return withoutSource.inserting(pane: sourcePane, onto: targetPaneID, zone: zone)
+    }
+
+    /// Inserts an external `pane` next to `targetPaneID` for cross-tab / cross-window drops.
+    func inserting(pane: TerminalPane, onto targetPaneID: UUID, zone: PaneDropZone)
+        -> TerminalSplitNode
+    {
+        guard self.pane(id: targetPaneID) != nil else { return self }
+        switch zone {
+        case .left:
+            return splitting(
+                paneID: targetPaneID,
+                axis: .horizontal,
+                newPane: pane,
+                ratio: 0.5,
+                placeNewFirst: true
+            )
+        case .right, .center:
+            return splitting(
+                paneID: targetPaneID,
+                axis: .horizontal,
+                newPane: pane,
+                ratio: 0.5,
+                placeNewFirst: false
+            )
+        case .top:
+            return splitting(
+                paneID: targetPaneID,
+                axis: .vertical,
+                newPane: pane,
+                ratio: 0.5,
+                placeNewFirst: true
+            )
+        case .bottom:
+            return splitting(
+                paneID: targetPaneID,
+                axis: .vertical,
+                newPane: pane,
+                ratio: 0.5,
+                placeNewFirst: false
+            )
+        }
+    }
+
+    private func replacingLeaves(
+        firstID: UUID,
+        firstReplacement: TerminalPane,
+        secondID: UUID,
+        secondReplacement: TerminalPane
+    ) -> TerminalSplitNode {
+        switch self {
+        case .leaf(let pane):
+            if pane.id == firstID {
+                return .leaf(firstReplacement)
+            }
+            if pane.id == secondID {
+                return .leaf(secondReplacement)
+            }
+            return self
+        case .split(let id, let axis, let ratio, let first, let second):
+            return .split(
+                id: id,
+                axis: axis,
+                ratio: ratio,
+                first: first.replacingLeaves(
+                    firstID: firstID,
+                    firstReplacement: firstReplacement,
+                    secondID: secondID,
+                    secondReplacement: secondReplacement
+                ),
+                second: second.replacingLeaves(
+                    firstID: firstID,
+                    firstReplacement: firstReplacement,
+                    secondID: secondID,
+                    secondReplacement: secondReplacement
+                )
             )
         }
     }

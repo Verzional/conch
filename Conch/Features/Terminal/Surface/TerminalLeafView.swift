@@ -29,6 +29,7 @@ struct TerminalLeafView: View {
     let onOpenSearch: () -> Void
     let onRequestClearScrollback: () -> Void
     let onSplitPane: (SplitAxis) -> Void
+    let onMovePaneToNewTab: (() -> Void)?
     let onRequestCloseFocusedPane: () -> Void
     let onSurfaceClosed: ((Bool) -> Void)?
     let onSpawnPreset: (String?) -> Void
@@ -36,6 +37,7 @@ struct TerminalLeafView: View {
     let onNotify: (TerminalNotificationPayload, Bool) -> Void
 
     @ObservedObject private var state: TerminalViewState
+    @State private var mountToken = UUID()
     @State var interactionController = TerminalInteractionController()
     @State var hoveredLinkPreview: String?
     @State var hoveredBlockTarget: HoveredBlockTarget?
@@ -95,6 +97,7 @@ struct TerminalLeafView: View {
         onOpenSearch: @escaping () -> Void = {},
         onRequestClearScrollback: @escaping () -> Void = {},
         onSplitPane: @escaping (SplitAxis) -> Void = { _ in },
+        onMovePaneToNewTab: (() -> Void)? = nil,
         onRequestCloseFocusedPane: @escaping () -> Void = {},
         onSurfaceClosed: ((Bool) -> Void)? = nil,
         onSpawnPreset: @escaping (String?) -> Void = { _ in },
@@ -124,6 +127,7 @@ struct TerminalLeafView: View {
         self.onOpenSearch = onOpenSearch
         self.onRequestClearScrollback = onRequestClearScrollback
         self.onSplitPane = onSplitPane
+        self.onMovePaneToNewTab = onMovePaneToNewTab
         self.onRequestCloseFocusedPane = onRequestCloseFocusedPane
         self.onSurfaceClosed = onSurfaceClosed
         self.onSpawnPreset = onSpawnPreset
@@ -135,6 +139,7 @@ struct TerminalLeafView: View {
             initialHistory.append(entry)
         }
         self._commandHistory = State(initialValue: initialHistory)
+        self._inputDraft = State(initialValue: pane.inputDraft)
         let sanitizedInitialCommand =
             TerminalInputBarPolicy.sanitizedSubmission(pane.initialCommand ?? "")
         let hasInitialCommand = sanitizedInitialCommand != nil
@@ -142,9 +147,13 @@ struct TerminalLeafView: View {
         let initialCommandAlreadyFinished =
             pane.terminalState.lastCommandDurationNanos != nil
             || pane.terminalState.lastCommandExitCode != nil
+        let initiallyRunningCommand =
+            pane.hasCompletedInitialBoot
+            ? pane.isCommandRunning
+            : (pane.isCommandRunning || (hasInitialCommand && !initialCommandAlreadyFinished))
         self._executionVisibility = State(
             initialValue: CommandExecutionVisibilityState(
-                initiallyRunningCommand: hasInitialCommand && !initialCommandAlreadyFinished
+                initiallyRunningCommand: initiallyRunningCommand
             )
         )
         let usesShellIntegration =
@@ -224,7 +233,7 @@ struct TerminalLeafView: View {
     }
 
     private var isFrontmostTab: Bool {
-        isVisibleInTab && (state.attachedPlatformView?.window?.isKeyWindow ?? true)
+        isVisibleInTab && (pane.platformView?.window?.isKeyWindow ?? true)
     }
 
     private var isAgentNotificationSession: Bool {
@@ -237,12 +246,27 @@ struct TerminalLeafView: View {
 
     var body: some View {
         ZStack {
-            TerminalSurfaceView(context: state)
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .opacity(isVisibleInTab ? 1 : 0)
-                .animation(nil, value: isVisibleInTab)
-                .allowsHitTesting(isVisibleInTab)
+            PersistentTerminalSurfaceHost(
+                pane: pane,
+                state: state,
+                onPlatformViewAttached: { _ in
+                    interactionController.setDockedInputActive(
+                        shouldShowInputBar,
+                        on: pane.terminalState,
+                        platformView: pane.platformView
+                    )
+                    interactionController.attachPlatformViewHooks(
+                        on: pane.terminalState,
+                        platformView: pane.platformView,
+                        isActive: isVisibleInTab
+                    )
+                }
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .clipped()
+            .opacity(isVisibleInTab ? 1 : 0)
+            .animation(nil, value: isVisibleInTab)
+            .allowsHitTesting(isVisibleInTab)
 
             if isVisibleInTab && !bootState.isReady {
                 TerminalConfigAdapter.backgroundColor(for: config, theme: effectiveTheme)
@@ -261,60 +285,21 @@ struct TerminalLeafView: View {
                 terminalOverlays
             }
         }
-        .onAppear {
-            TerminalSurfaceBootstrapper.configureIfNeeded(
-                pane: pane,
-                tab: tab,
-                workingDirectory: workingDirectory,
-                config: config,
-                theme: effectiveTheme,
-                isActive: isVisibleInTab
-            )
-            pane.wantsDockedInputBar = shouldShowInputBar
-            pane.isCommandRunning = executionVisibility.isCommandInFlight
-            configureInteractionController()
-            if let onSurfaceClosed {
-                state.onClose = { processAlive in
-                    onSurfaceClosed(processAlive)
-                }
-            }
-            let controller = interactionController
-            let targetPane = pane
-            pane.needsConfirmClose = { [weak controller, weak targetPane] in
-                guard let targetPane else { return false }
-                return controller?.needsConfirmClose(paneIsCommandRunning: targetPane.isCommandRunning)
-                    ?? targetPane.isCommandRunning
-            }
-            if persistsSession {
-                pane.captureScrollbackForPersistence = { [weak controller] in
-                    controller?.captureScrollbackForPersistence() ?? .skipped
-                }
-            }
-            if !hasReconciledInitialCommand {
-                hasReconciledInitialCommand = true
-                if executionVisibility.isBarHidden,
-                    state.lastCommandDurationNanos != nil || state.lastCommandExitCode != nil
-                {
-                    pane.hasError = (state.lastCommandExitCode ?? 0) != 0
-                    handleCommandFinished()
-                }
-            }
-            if state.isSurfaceVisible != isVisibleInTab {
-                state.isSurfaceVisible = isVisibleInTab
-            }
-            seedTabHistoryIfNeeded()
-            armBootSafetyTimeoutIfNeeded()
-            if isFocused {
-                syncInputBridge()
-                syncFocus()
-            }
-        }
+        .onAppear(perform: handleOnAppear)
         .onChange(of: isVisibleInTab) { _, visible in
             state.isSurfaceVisible = visible
             interactionController.invalidateBlockCache(clearHover: true)
-            interactionController.setDockedInputActive(shouldShowInputBar, on: state)
+            interactionController.setDockedInputActive(
+                shouldShowInputBar,
+                on: state,
+                platformView: pane.platformView
+            )
             interactionController.setBlockHoverSuppressed(executionVisibility.isBarHidden)
-            interactionController.attachPlatformViewHooks(on: state, isActive: visible)
+            interactionController.attachPlatformViewHooks(
+                on: state,
+                platformView: pane.platformView,
+                isActive: visible
+            )
             if visible {
                 if pane.hasCompletedInitialBoot && !bootState.isReady {
                     completeInitialBoot()
@@ -329,6 +314,7 @@ struct TerminalLeafView: View {
         }
         .onChange(of: isFocused) { _, focused in
             if focused {
+                pane.activeInputBridgeID = ObjectIdentifier(inputBridge)
                 syncInputBridge()
                 scheduleSurfaceGeometrySync()
                 syncFocus()
@@ -339,7 +325,11 @@ struct TerminalLeafView: View {
                 if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
                     teardownSearchSession()
                 }
-                inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
+                if pane.activeMountToken == mountToken
+                    || pane.activeInputBridgeID != ObjectIdentifier(inputBridge)
+                {
+                    inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
+                }
             }
         }
         .onChange(of: isOverlayActive) { _, overlayActive in
@@ -350,7 +340,7 @@ struct TerminalLeafView: View {
                 if isFocused {
                     inputBridge.isFocused = false
                 }
-                if let terminalView = state.attachedPlatformView,
+                if let terminalView = pane.platformView,
                     let window = terminalView.window,
                     window.firstResponder === terminalView
                 {
@@ -364,6 +354,7 @@ struct TerminalLeafView: View {
             }
         }
         .onChange(of: inputDraft) { _, newDraft in
+            pane.inputDraft = newDraft
             handleDraftChange(newDraft)
         }
         .onChange(of: activeFolderName) { _, newFolder in
@@ -394,7 +385,11 @@ struct TerminalLeafView: View {
         }
         .onChange(of: shouldShowInputBar) { _, visible in
             pane.wantsDockedInputBar = visible
-            interactionController.setDockedInputActive(visible, on: state)
+            interactionController.setDockedInputActive(
+                visible,
+                on: state,
+                platformView: pane.platformView
+            )
             if !visible {
                 dismissAutocomplete(reset: true)
                 dismissHistorySearchSilently()
@@ -560,32 +555,96 @@ struct TerminalLeafView: View {
             guard isFocused, let request else { return }
             handleSearchCommand(request)
         }
-        .onDisappear {
+        .onDisappear(perform: handleOnDisappear)
+    }
+
+    private func handleOnAppear() {
+        pane.activeMountToken = mountToken
+        TerminalSurfaceBootstrapper.configureIfNeeded(
+            pane: pane,
+            tab: tab,
+            workingDirectory: workingDirectory,
+            config: config,
+            theme: effectiveTheme,
+            isActive: isVisibleInTab
+        )
+        pane.wantsDockedInputBar = shouldShowInputBar
+        pane.isCommandRunning = executionVisibility.isCommandInFlight
+        configureInteractionController()
+        if let onSurfaceClosed {
+            state.onClose = { processAlive in
+                onSurfaceClosed(processAlive)
+            }
+        }
+        let controller = interactionController
+        let targetPane = pane
+        pane.needsConfirmClose = { [weak controller, weak targetPane] in
+            guard let targetPane else { return false }
+            return controller?.needsConfirmClose(paneIsCommandRunning: targetPane.isCommandRunning)
+                ?? targetPane.isCommandRunning
+        }
+        if persistsSession {
+            pane.captureScrollbackForPersistence = { [weak controller] in
+                controller?.captureScrollbackForPersistence() ?? .skipped
+            }
+        } else {
+            pane.captureScrollbackForPersistence = nil
+        }
+        if !hasReconciledInitialCommand {
+            hasReconciledInitialCommand = true
+            if executionVisibility.isBarHidden,
+                state.lastCommandDurationNanos != nil || state.lastCommandExitCode != nil
+            {
+                pane.hasError = (state.lastCommandExitCode ?? 0) != 0
+                handleCommandFinished()
+            }
+        }
+        if state.isSurfaceVisible != isVisibleInTab {
+            state.isSurfaceVisible = isVisibleInTab
+        }
+        seedTabHistoryIfNeeded()
+        armBootSafetyTimeoutIfNeeded()
+        if isFocused {
+            pane.activeInputBridgeID = ObjectIdentifier(inputBridge)
+            syncInputBridge()
+            syncFocus()
+        }
+    }
+
+    private func handleOnDisappear() {
+        let ownsMount = (pane.activeMountToken == mountToken)
+        if ownsMount {
             state.onClose = nil
-            inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
             pane.captureScrollbackForPersistence = nil
             pane.captureScrollbackFilesForUndo = nil
             pane.needsConfirmClose = nil
-            interactionController.cancelPendingHoverCapture()
-            clearBlockHoverTask?.cancel()
-            hideBarGraceTask?.cancel()
-            verticalGrowAnchorTask?.cancel()
-            verticalGrowAnchorTask = nil
-            bootRevealTask?.cancel()
-            bootSafetyTask?.cancel()
-            autocompleteTask?.cancel()
-            historySearchTask?.cancel()
-            historySearchTask = nil
-            historySearchState.close()
-            seedHistoryTask?.cancel()
-            seedHistoryTask = nil
-            scrollbackSaveTask?.cancel()
-            if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
-                teardownSearchSession()
-            } else {
-                searchDebounceTask?.cancel()
-                searchDebounceTask = nil
+            pane.activeMountToken = nil
+        }
+        if ownsMount || pane.activeInputBridgeID != ObjectIdentifier(inputBridge) {
+            inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
+            if pane.activeInputBridgeID == ObjectIdentifier(inputBridge) {
+                pane.activeInputBridgeID = nil
             }
+        }
+        interactionController.cancelPendingHoverCapture()
+        clearBlockHoverTask?.cancel()
+        hideBarGraceTask?.cancel()
+        verticalGrowAnchorTask?.cancel()
+        verticalGrowAnchorTask = nil
+        bootRevealTask?.cancel()
+        bootSafetyTask?.cancel()
+        autocompleteTask?.cancel()
+        historySearchTask?.cancel()
+        historySearchTask = nil
+        historySearchState.close()
+        seedHistoryTask?.cancel()
+        seedHistoryTask = nil
+        scrollbackSaveTask?.cancel()
+        if searchState.hasQuery || !lastDispatchedSearchQuery.isEmpty {
+            teardownSearchSession()
+        } else {
+            searchDebounceTask?.cancel()
+            searchDebounceTask = nil
         }
     }
 

@@ -311,6 +311,7 @@ final class AppState {
             for pane in tab.allPanes {
                 pane.captureScrollbackForPersistence = nil
                 pane.needsConfirmClose = nil
+                pane.releasePlatformView()
             }
         }
         if activeWorkspaceID == id {

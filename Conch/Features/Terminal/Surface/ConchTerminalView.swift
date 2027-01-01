@@ -240,6 +240,7 @@ final class ConchTerminalView: TerminalView {
     var onRestoreFocusAfterCommandClick: (() -> Void)?
     var onNonZeroLayout: (() -> Void)?
     var onRawPTYInput: (() -> Void)?
+    var onDidMoveToWindow: (() -> Void)?
 
     init(
         frame: NSRect,
@@ -303,9 +304,11 @@ final class ConchTerminalView: TerminalView {
     }
 
     override func viewWillMove(toWindow newWindow: NSWindow?) {
-        if newWindow == nil {
+        if newWindow !== window {
             removeFlagsChangedMonitor()
             removeHoverTrackingArea()
+            clearCommandHover()
+            lastPassiveHoverRow = nil
         }
         super.viewWillMove(toWindow: newWindow)
     }
@@ -324,6 +327,7 @@ final class ConchTerminalView: TerminalView {
             removeFlagsChangedMonitor()
             removeHoverTrackingArea()
         }
+        onDidMoveToWindow?()
     }
 
     override func updateTrackingAreas() {

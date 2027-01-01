@@ -52,11 +52,15 @@ extension TerminalLeafView {
             break
         case .hideImmediately:
             pane.isCommandRunning = executionVisibility.isCommandInFlight
-            interactionController.setDockedInputActive(false, on: pane.terminalState)
+            interactionController.setDockedInputActive(
+                false,
+                on: pane.terminalState,
+                platformView: pane.platformView
+            )
             if isFocused {
                 inputBridge.isVisible = false
                 inputBridge.isFocused = false
-                pane.terminalState.requestFocus()
+                pane.requestTerminalFocus()
             }
         case .startGraceTimer:
             pane.isCommandRunning = executionVisibility.isCommandInFlight
@@ -66,12 +70,16 @@ extension TerminalLeafView {
                 )
                 guard !Task.isCancelled else { return }
                 if executionVisibility.graceTimerFired() {
-                    interactionController.setDockedInputActive(false, on: pane.terminalState)
+                    interactionController.setDockedInputActive(
+                        false,
+                        on: pane.terminalState,
+                        platformView: pane.platformView
+                    )
                     if tab.focusedPaneID == pane.id && pane.terminalState.isSurfaceVisible {
                         inputBridge.isVisible = false
                         inputBridge.isFocused = false
                         if !inputBridge.isOverlayActive {
-                            pane.terminalState.requestFocus()
+                            pane.requestTerminalFocus()
                         }
                     }
                 }
@@ -89,8 +97,16 @@ extension TerminalLeafView {
         hideBarGraceTask = nil
         let didRestoreBar = executionVisibility.commandFinished()
         pane.isCommandRunning = executionVisibility.isCommandInFlight
-        interactionController.setDockedInputActive(shouldShowInputBar, on: pane.terminalState)
-        interactionController.attachPlatformViewHooks(on: pane.terminalState, isActive: isVisibleInTab)
+        interactionController.setDockedInputActive(
+            shouldShowInputBar,
+            on: pane.terminalState,
+            platformView: pane.platformView
+        )
+        interactionController.attachPlatformViewHooks(
+            on: pane.terminalState,
+            platformView: pane.platformView,
+            isActive: isVisibleInTab
+        )
         if isFocused {
             syncInputBridge()
             if didRestoreBar {
@@ -127,10 +143,10 @@ extension TerminalLeafView {
         inputBridge.onSubmit = handleSubmitCommand
         inputBridge.onForwardCtrlC = forwardCtrlCToPTY
         inputBridge.hasTerminalSelection = {
-            (pane.terminalState.attachedPlatformView as? ConchTerminalView)?.selectionRegion != nil
+            (pane.platformView as? ConchTerminalView)?.selectionRegion != nil
         }
         inputBridge.onCopyTerminalSelection = {
-            (pane.terminalState.attachedPlatformView as? ConchTerminalView)?.copy(nil)
+            (pane.platformView as? ConchTerminalView)?.copy(nil)
         }
         inputBridge.onAutocompleteTab = handleAutocompleteTab
         inputBridge.onAutocompleteMoveUp = { autocompleteState.moveUp() }
@@ -233,7 +249,7 @@ extension TerminalLeafView {
             inputBridge.isFocused = true
             inputBridge.focusProxy.focusAndPaste()
         } else {
-            if let terminalView = pane.terminalState.attachedPlatformView as? ConchTerminalView {
+            if let terminalView = pane.platformView as? ConchTerminalView {
                 terminalView.paste(nil)
             } else if let text = NSPasteboard.general.string(forType: .string), !text.isEmpty {
                 _ = pane.terminalState.paste(text: text)
@@ -259,11 +275,12 @@ extension TerminalLeafView {
             isBarVisible: pane.wantsDockedInputBar
         ) {
             guard inputBridge.activePaneID == pane.id else { return }
+            pane.pendingProgrammaticFocus = false
             inputBridge.isFocused = true
             inputBridge.focusProxy.focusImmediately()
         } else {
             inputBridge.isFocused = false
-            pane.terminalState.requestFocus()
+            pane.requestTerminalFocus()
         }
     }
 
@@ -297,6 +314,7 @@ extension TerminalLeafView {
             isOverlayActive: isOverlayActive,
             isBarVisible: shouldShowInputBar
         ) {
+            pane.pendingProgrammaticFocus = false
             DispatchQueue.main.async {
                 if !historySearchState.isOpen,
                     !inputBridge.isOverlayActive,
@@ -314,7 +332,7 @@ extension TerminalLeafView {
             }
         } else {
             inputBridge.isFocused = false
-            pane.terminalState.requestFocus()
+            pane.requestTerminalFocus()
         }
     }
 

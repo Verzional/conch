@@ -245,7 +245,7 @@ enum TerminalSurfaceBootstrapper {
 
         let backgroundOpacity = TerminalConfigAdapter.resolvedBackgroundOpacity(for: config)
         let activeKeybindings = config.keybindings
-        if let terminalView = state.attachedPlatformView as? ConchTerminalView {
+        if let terminalView = pane.platformView as? ConchTerminalView {
             terminalView.setThemeBackgroundColor(backgroundColor, opacity: backgroundOpacity)
             terminalView.updateLinkUnderlineColor(linkUnderlineColor)
             terminalView.keybindings = activeKeybindings

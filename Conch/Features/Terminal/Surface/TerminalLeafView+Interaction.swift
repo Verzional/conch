@@ -104,6 +104,9 @@ extension TerminalLeafView {
         interactionController.isSplitProvider = {
             tab.isSplit
         }
+        interactionController.canMovePaneToNewTabProvider = {
+            onMovePaneToNewTab != nil
+        }
         interactionController.onContextMenuAction = { action in
             handleContextMenuAction(action)
         }
@@ -119,16 +122,18 @@ extension TerminalLeafView {
             }
             return controller.captureScrollbackFilesForPersistence()
         }
-        interactionController.attach(to: pane.terminalState)
+        interactionController.attach(to: pane.terminalState, platformView: pane.platformView)
 
-        // Ensure platform-view hooks attach once makeNSView has installed ConchTerminalView.
+        // Ensure platform-view hooks attach once PersistentTerminalSurfaceHost has installed ConchTerminalView.
         DispatchQueue.main.async {
             interactionController.setDockedInputActive(
                 pane.wantsDockedInputBar,
-                on: pane.terminalState
+                on: pane.terminalState,
+                platformView: pane.platformView
             )
             interactionController.attachPlatformViewHooks(
                 on: pane.terminalState,
+                platformView: pane.platformView,
                 isActive: pane.terminalState.isSurfaceVisible
             )
         }
@@ -137,7 +142,7 @@ extension TerminalLeafView {
     func scheduleSurfaceGeometrySync() {
         DispatchQueue.main.async {
             guard pane.terminalState.isSurfaceVisible,
-                let terminalView = pane.terminalState.attachedPlatformView as? ConchTerminalView
+                let terminalView = pane.platformView as? ConchTerminalView
             else {
                 return
             }
@@ -268,7 +273,7 @@ extension TerminalLeafView {
     func handleContextMenuAction(_ action: TerminalContextMenuAction) {
         switch action {
         case .copy:
-            (pane.terminalState.attachedPlatformView as? ConchTerminalView)?.copy(nil)
+            (pane.platformView as? ConchTerminalView)?.copy(nil)
         case .paste:
             pasteFromContextMenu()
         case .clearScreenAndScrollback:
@@ -279,6 +284,8 @@ extension TerminalLeafView {
             onSplitPane(.horizontal)
         case .splitDown:
             onSplitPane(.vertical)
+        case .movePaneToNewTab:
+            onMovePaneToNewTab?()
         case .close:
             onRequestCloseFocusedPane()
         }

@@ -111,6 +111,7 @@ final class Workspace: Identifiable {
         for pane in removed.allPanes {
             pane.captureScrollbackForPersistence = nil
             pane.needsConfirmClose = nil
+            pane.releasePlatformView()
         }
         if activeTabID == id {
             let nextIndex = min(index, tabs.count - 1)

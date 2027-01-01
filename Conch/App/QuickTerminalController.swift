@@ -464,6 +464,7 @@ final class QuickTerminalController {
                         pane.captureScrollbackForPersistence = nil
                         pane.captureScrollbackFilesForUndo = nil
                         pane.needsConfirmClose = nil
+                        pane.releasePlatformView()
                     }
                 }
             }

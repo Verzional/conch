@@ -52,6 +52,7 @@ final class TerminalInteractionController {
     var onRawPTYInput: (() -> Void)?
     var onSearchEvent: ((TerminalSearchEvent) -> Void)?
     var isSplitProvider: (() -> Bool)?
+    var canMovePaneToNewTabProvider: (() -> Bool)?
     var onContextMenuAction: ((TerminalContextMenuAction) -> Void)?
 
     private var pendingTextCapture: ((String) -> Void)?
@@ -82,7 +83,7 @@ final class TerminalInteractionController {
 
     // MARK: - Hook Attachment & Lifecycle
 
-    func attach(to state: TerminalViewState) {
+    func attach(to state: TerminalViewState, platformView: TerminalView? = nil) {
         self.state = state
 
         state.onOpenURL = { [weak self] url, kind in
@@ -97,12 +98,16 @@ final class TerminalInteractionController {
             self?.onSearchEvent?(event)
         }
 
-        attachPlatformViewHooks(on: state)
+        attachPlatformViewHooks(on: state, platformView: platformView)
     }
 
-    func setDockedInputActive(_ active: Bool, on state: TerminalViewState) {
+    func setDockedInputActive(
+        _ active: Bool,
+        on state: TerminalViewState,
+        platformView: TerminalView? = nil
+    ) {
         isDockedInputActive = active
-        if let view = state.attachedPlatformView as? ConchTerminalView {
+        if let view = (platformView ?? state.attachedPlatformView) as? ConchTerminalView {
             view.isDockedInputActive = active
         }
     }
@@ -117,8 +122,14 @@ final class TerminalInteractionController {
         }
     }
 
-    func attachPlatformViewHooks(on state: TerminalViewState, isActive: Bool? = nil) {
-        guard let view = state.attachedPlatformView as? ConchTerminalView else { return }
+    func attachPlatformViewHooks(
+        on state: TerminalViewState,
+        platformView: TerminalView? = nil,
+        isActive: Bool? = nil
+    ) {
+        guard let view = (platformView ?? state.attachedPlatformView) as? ConchTerminalView else {
+            return
+        }
 
         if let isActive {
             view.isInteractionEnabled = isActive
@@ -136,10 +147,12 @@ final class TerminalInteractionController {
         }
 
         view.contextMenuStateProvider = { [weak self, weak view] in
-            TerminalContextMenuState(
+            let isSplit = self?.isSplitProvider?() ?? false
+            return TerminalContextMenuState(
                 hasSelection: view?.selectionRegion != nil,
                 hasPasteboardText: ConchTerminalView.hasPasteboardText(),
-                isSplit: self?.isSplitProvider?() ?? false
+                isSplit: isSplit,
+                canMovePaneToNewTab: isSplit && (self?.canMovePaneToNewTabProvider?() ?? true)
             )
         }
 
