@@ -49,6 +49,80 @@ extension AppState {
     func closeTab(id: UUID, in workspace: Workspace) {
         let beforeCount = workspace.tabs.count
         let previousActiveTabID = workspace.activeTabID
+        if workspace.tabs.count > 1,
+            let closingIndex = workspace.tabs.firstIndex(where: { $0.id == id })
+        {
+            let closingTab = workspace.tabs[closingIndex]
+            let entryID = UUID()
+            var paneWorkingDirectories: [UUID: URL] = [:]
+            var paneScrollbacks: [UUID: String] = [:]
+            var paneCommandHistories: [UUID: [String]] = [:]
+            var pendingScrollbackCaptures: [(paneID: UUID, files: ScrollbackFilePaths, hasActivity: Bool)] = []
+
+            for pane in closingTab.allPanes {
+                if let cwd = pane.lastWorkingDirectory {
+                    paneWorkingDirectories[pane.id] = cwd
+                }
+                if !pane.commandHistory.isEmpty {
+                    paneCommandHistories[pane.id] = pane.commandHistory
+                }
+                // Read existing in-memory scrollback only; never read/sanitize Ghostty files on @MainActor (LP-006).
+                if let existingScrollback = pane.cachedScrollback ?? pane.restoredScrollback {
+                    paneScrollbacks[pane.id] = existingScrollback
+                }
+                if pane.hasCompletedInitialBoot,
+                    pane.hasPendingScrollbackCapture,
+                    case .files(let files) = pane.captureScrollbackFilesForUndo?()
+                {
+                    pendingScrollbackCaptures.append(
+                        (paneID: pane.id, files: files, hasActivity: pane.hasUserCommandActivity)
+                    )
+                }
+                pane.captureScrollbackForPersistence = nil
+                pane.captureScrollbackFilesForUndo = nil
+                pane.needsConfirmClose = nil
+            }
+            closedSessionStack.push(
+                .tab(
+                    ClosedTabSnapshot(
+                        id: entryID,
+                        workspaceID: workspace.id,
+                        insertionIndex: closingIndex,
+                        name: closingTab.name,
+                        kind: closingTab.kind,
+                        iconSymbol: closingTab.iconSymbol,
+                        splitLayout: closingTab.rootNode.toPersisted(),
+                        focusedPaneID: closingTab.focusedPaneID,
+                        paneWorkingDirectories: paneWorkingDirectories,
+                        paneScrollbacks: paneScrollbacks,
+                        paneCommandHistories: paneCommandHistories
+                    )
+                )
+            )
+
+            for capture in pendingScrollbackCaptures {
+                Task.detached(priority: .utility) { [weak self] in
+                    guard
+                        case .captured(let content) =
+                            TerminalInteractionController.readAndSanitizeScrollbackFiles(
+                                capture.files
+                            )
+                    else {
+                        return
+                    }
+                    if (content?.isEmpty ?? true) && !capture.hasActivity {
+                        return
+                    }
+                    await MainActor.run { [weak self] in
+                        _ = self?.closedSessionStack.updateTabPaneScrollback(
+                            content,
+                            paneID: capture.paneID,
+                            forEntryID: entryID
+                        )
+                    }
+                }
+            }
+        }
         workspace.closeTab(id: id)
         if workspace.id == activeWorkspace?.id && workspace.activeTabID != previousActiveTabID {
             if let nextActiveTabID = workspace.activeTab?.id {
@@ -193,6 +267,7 @@ extension AppState {
             )
             for pane in workspace.tabs[replaceIndex].allPanes {
                 pane.captureScrollbackForPersistence = nil
+                pane.captureScrollbackFilesForUndo = nil
                 pane.needsConfirmClose = nil
             }
             workspace.tabs.replaceSubrange(replaceIndex...replaceIndex, with: spawned)
@@ -318,10 +393,67 @@ extension AppState {
         guard let workspace = activeWorkspace, let tab = workspace.activeTab else { return }
         if tab.isSplit {
             let closingPane = tab.focusedPane
+            let parentInfo = tab.rootNode.parentSplitInfo(for: closingPane.id)
             let nextPaneID = tab.rootNode.adjacentPaneID(from: closingPane.id, offset: -1)
+            let pendingFiles: ScrollbackFilePaths? =
+                if parentInfo != nil,
+                    closingPane.hasCompletedInitialBoot,
+                    closingPane.hasPendingScrollbackCapture,
+                    case .files(let files) = closingPane.captureScrollbackFilesForUndo?()
+                {
+                    files
+                } else {
+                    nil
+                }
+            let hasActivity = closingPane.hasUserCommandActivity
             closingPane.captureScrollbackForPersistence = nil
+            closingPane.captureScrollbackFilesForUndo = nil
             closingPane.needsConfirmClose = nil
             if let updatedRoot = tab.rootNode.removing(paneID: closingPane.id) {
+                if let parentInfo {
+                    let entryID = UUID()
+                    // Read existing in-memory scrollback only; never read/sanitize Ghostty files on @MainActor (LP-006).
+                    closedSessionStack.push(
+                        .pane(
+                            ClosedPaneSnapshot(
+                                id: entryID,
+                                workspaceID: workspace.id,
+                                tabID: tab.id,
+                                siblingPaneID: parentInfo.siblingPaneID,
+                                axis: parentInfo.axis,
+                                ratio: parentInfo.ratio,
+                                wasFirstChild: parentInfo.isFirstChild,
+                                kind: closingPane.kind,
+                                workingDirectory: closingPane.lastWorkingDirectory,
+                                initialCommand: closingPane.initialCommand,
+                                restoredScrollback: closingPane.cachedScrollback
+                                    ?? closingPane.restoredScrollback,
+                                commandHistory: closingPane.commandHistory
+                            )
+                        )
+                    )
+                    if let pendingFiles {
+                        Task.detached(priority: .utility) { [weak self] in
+                            guard
+                                case .captured(let content) =
+                                    TerminalInteractionController.readAndSanitizeScrollbackFiles(
+                                        pendingFiles
+                                    )
+                            else {
+                                return
+                            }
+                            if (content?.isEmpty ?? true) && !hasActivity {
+                                return
+                            }
+                            await MainActor.run { [weak self] in
+                                _ = self?.closedSessionStack.updatePaneScrollback(
+                                    content,
+                                    forEntryID: entryID
+                                )
+                            }
+                        }
+                    }
+                }
                 tab.rootNode = updatedRoot
                 tab.zoomedPaneID = nil
                 if let nextPaneID, nextPaneID != closingPane.id,
@@ -336,6 +468,176 @@ extension AppState {
             }
         } else {
             closeActiveTab()
+        }
+    }
+
+    // MARK: - Undo Close Tab / Split
+
+    @discardableResult
+    func reopenLastClosedItem() -> Bool {
+        while let entry = closedSessionStack.pop() {
+            switch entry {
+            case .pane(let snapshot):
+                guard let workspace = workspaces.first(where: { $0.id == snapshot.workspaceID })
+                else {
+                    continue
+                }
+                if let tab = workspace.tabs.first(where: { $0.id == snapshot.tabID }),
+                    tab.rootNode.pane(id: snapshot.siblingPaneID) != nil
+                {
+                    let restoredPane = TerminalPane(
+                        kind: snapshot.kind,
+                        initialCommand: snapshot.initialCommand,
+                        lastWorkingDirectory: snapshot.workingDirectory,
+                        restoredScrollback: snapshot.restoredScrollback,
+                        commandHistory: snapshot.commandHistory
+                    )
+                    TerminalSurfaceBootstrapper.configureIfNeeded(
+                        pane: restoredPane,
+                        tab: tab,
+                        workingDirectory: workspace.rootURL,
+                        config: config,
+                        theme: effectiveTheme,
+                        isActive: true
+                    )
+                    tab.rootNode = tab.rootNode.splitting(
+                        paneID: snapshot.siblingPaneID,
+                        axis: snapshot.axis,
+                        newPane: restoredPane,
+                        ratio: snapshot.ratio,
+                        placeNewFirst: snapshot.wasFirstChild
+                    )
+                    tab.zoomedPaneID = nil
+                    tab.focusedPaneID = restoredPane.id
+                    activeWorkspaceID = workspace.id
+                    workspace.activeTabID = tab.id
+                    closeTerminalSearch()
+                    schedulePersistSession()
+                    return true
+                }
+
+                // Target tab or sibling was closed later; restore the pane as a fresh tab in the same workspace.
+                let fallbackTab = TerminalTab(
+                    name: Self.defaultRestoredTabName(for: snapshot.kind),
+                    kind: snapshot.kind,
+                    initialCommand: snapshot.initialCommand,
+                    lastWorkingDirectory: snapshot.workingDirectory,
+                    restoredScrollback: snapshot.restoredScrollback,
+                    commandHistory: snapshot.commandHistory
+                )
+                workspace.tabs.append(fallbackTab)
+                activeWorkspaceID = workspace.id
+                workspace.activeTabID = fallbackTab.id
+                TerminalSurfaceBootstrapper.configureIfNeeded(
+                    tab: fallbackTab,
+                    workingDirectory: workspace.rootURL,
+                    config: config,
+                    theme: effectiveTheme,
+                    isActive: true
+                )
+                closeTerminalSearch()
+                schedulePersistSession()
+                return true
+
+            case .tab(let snapshot):
+                guard let workspace = workspaces.first(where: { $0.id == snapshot.workspaceID })
+                else {
+                    continue
+                }
+                var idMap: [UUID: UUID] = [:]
+                let rootNode = Self.reconstructFreshSplitNode(
+                    from: snapshot.splitLayout,
+                    kind: snapshot.kind,
+                    paneWorkingDirectories: snapshot.paneWorkingDirectories,
+                    paneScrollbacks: snapshot.paneScrollbacks,
+                    paneCommandHistories: snapshot.paneCommandHistories,
+                    idMap: &idMap
+                )
+                let mappedFocusID = snapshot.focusedPaneID.flatMap { idMap[$0] }
+                let restoredTab = TerminalTab(
+                    id: UUID(),
+                    name: snapshot.name,
+                    kind: snapshot.kind,
+                    iconSymbol: snapshot.iconSymbol,
+                    rootNode: rootNode,
+                    focusedPaneID: mappedFocusID
+                )
+                let clampedIndex = min(max(snapshot.insertionIndex, 0), workspace.tabs.count)
+                workspace.tabs.insert(restoredTab, at: clampedIndex)
+                activeWorkspaceID = workspace.id
+                workspace.activeTabID = restoredTab.id
+                TerminalSurfaceBootstrapper.configureIfNeeded(
+                    tab: restoredTab,
+                    workingDirectory: workspace.rootURL,
+                    config: config,
+                    theme: effectiveTheme,
+                    isActive: true
+                )
+                closeTerminalSearch()
+                schedulePersistSession()
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func defaultRestoredTabName(for kind: TerminalTab.Kind) -> String {
+        switch kind {
+        case .agent: "Agent"
+        case .server: "Server"
+        case .shell: "Shell"
+        }
+    }
+
+    private static func reconstructFreshSplitNode(
+        from persisted: PersistedSplitNode,
+        kind: TerminalTab.Kind,
+        paneWorkingDirectories: [UUID: URL],
+        paneScrollbacks: [UUID: String],
+        paneCommandHistories: [UUID: [String]],
+        idMap: inout [UUID: UUID]
+    ) -> TerminalSplitNode {
+        switch persisted {
+        case .leaf(let oldPaneID, let oldWorkingDirectoryPath):
+            let freshID = UUID()
+            idMap[oldPaneID] = freshID
+            let resolvedCWD =
+                paneWorkingDirectories[oldPaneID]
+                ?? oldWorkingDirectoryPath.map {
+                    URL(fileURLWithPath: $0, isDirectory: true).standardizedFileURL
+                }
+            return .leaf(
+                TerminalPane(
+                    id: freshID,
+                    kind: kind,
+                    initialCommand: nil,
+                    lastWorkingDirectory: resolvedCWD,
+                    restoredScrollback: paneScrollbacks[oldPaneID],
+                    commandHistory: paneCommandHistories[oldPaneID] ?? []
+                )
+            )
+        case .split(_, let axis, let ratio, let first, let second):
+            return .split(
+                id: UUID(),
+                axis: axis,
+                ratio: TerminalSplitNode.clampedRatio(CGFloat(ratio)),
+                first: reconstructFreshSplitNode(
+                    from: first,
+                    kind: kind,
+                    paneWorkingDirectories: paneWorkingDirectories,
+                    paneScrollbacks: paneScrollbacks,
+                    paneCommandHistories: paneCommandHistories,
+                    idMap: &idMap
+                ),
+                second: reconstructFreshSplitNode(
+                    from: second,
+                    kind: kind,
+                    paneWorkingDirectories: paneWorkingDirectories,
+                    paneScrollbacks: paneScrollbacks,
+                    paneCommandHistories: paneCommandHistories,
+                    idMap: &idMap
+                )
+            )
         }
     }
 }

@@ -12,6 +12,7 @@ extension TerminalLeafView {
             return
         }
         commandHistory.append(sanitized)
+        pane.commandHistory = commandHistory.entries
         pane.hasUserCommandActivity = true
         pane.markScrollbackDirty()
         handleBootTrigger(bootState.userSubmittedCommand())
@@ -648,6 +649,7 @@ extension TerminalLeafView {
                 merged.append(entry)
             }
             commandHistory = merged
+            pane.commandHistory = merged.entries
         }
     }
 

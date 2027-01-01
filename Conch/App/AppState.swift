@@ -123,6 +123,7 @@ final class AppState {
     var clearScrollbackRequest: ClearScrollbackRequest?
     var searchCommandRequest: SearchCommandRequest?
     var addWorkspacePickerRequestID: UUID?
+    var closedSessionStack = ClosedSessionStack()
     var config: ConchConfig
     var customThemes: [CustomTheme]
     var isSystemDarkMode: Bool
@@ -165,6 +166,10 @@ final class AppState {
 
     var hasActiveProcess: Bool {
         workspaces.contains(where: \.hasActiveProcess)
+    }
+
+    var canReopenClosedItem: Bool {
+        !closedSessionStack.isEmpty
     }
 
     // MARK: Initialization
@@ -269,6 +274,7 @@ final class AppState {
     func removeWorkspace(id: UUID) {
         guard let index = workspaces.firstIndex(where: { $0.id == id }) else { return }
         let removed = workspaces.remove(at: index)
+        closedSessionStack.removeAll(forWorkspaceID: id)
         for tab in removed.tabs {
             notificationCoordinator?.cancelPendingNotification(for: tab.id, evictCooldown: true)
             for pane in tab.allPanes {

@@ -2,19 +2,6 @@ import AppKit
 import Foundation
 import GhosttyTerminal
 
-// MARK: - Scrollback Capture Models
-
-/// Temp-file paths Ghostty wrote for a scrollback/screen dump (consumed and deleted off-main).
-nonisolated struct ScrollbackFilePaths: Sendable {
-    let scrollbackPath: String?
-    let screenPath: String?
-}
-
-nonisolated enum ScrollbackFileCaptureResult: Sendable {
-    case files(ScrollbackFilePaths)
-    case skipped
-}
-
 // MARK: - Terminal Interaction Controller
 
 /// Bridges Ghostty's synchronous `onOpenURL`/`onHoverLink` hooks, `Cmd+Click` file-path fallback,
@@ -24,6 +11,7 @@ final class TerminalInteractionController {
     weak var state: TerminalViewState?
     var fallbackWorkingDirectory: URL
     var externalEditor: String
+    var keybindings: KeybindingMap = .default
     var isDockedInputActive = false
     private(set) var isBlockHoverSuppressed = false
     var onHoveredPreviewChange: ((String?) -> Void)?
@@ -109,6 +97,7 @@ final class TerminalInteractionController {
             view.isInteractionEnabled = isActive
         }
         view.isDockedInputActive = isDockedInputActive
+        view.keybindings = keybindings
 
         view.surfaceMetricsProvider = { [weak state] in
             state?.surfaceSize

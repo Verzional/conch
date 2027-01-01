@@ -125,6 +125,11 @@ struct TerminalLeafView: View {
         self.onWorkingDirectoryChange = onWorkingDirectoryChange
         self.onNotify = onNotify
         self._state = ObservedObject(wrappedValue: pane.terminalState)
+        var initialHistory = CommandHistoryRing()
+        for entry in pane.commandHistory {
+            initialHistory.append(entry)
+        }
+        self._commandHistory = State(initialValue: initialHistory)
         let sanitizedInitialCommand =
             TerminalInputBarPolicy.sanitizedSubmission(pane.initialCommand ?? "")
         let hasInitialCommand = sanitizedInitialCommand != nil
@@ -416,6 +421,7 @@ struct TerminalLeafView: View {
         }
         .onChange(of: appearanceKey) { _, updated in
             interactionController.externalEditor = updated.config.externalEditor
+            interactionController.keybindings = updated.config.keybindings
             TerminalSurfaceBootstrapper.applyAppearance(
                 config: updated.config,
                 theme: updated.effectiveTheme,
@@ -537,6 +543,7 @@ struct TerminalLeafView: View {
         .onDisappear {
             inputBridge.clearActiveOwnerIfNeeded(paneID: pane.id)
             pane.captureScrollbackForPersistence = nil
+            pane.captureScrollbackFilesForUndo = nil
             pane.needsConfirmClose = nil
             interactionController.cancelPendingHoverCapture()
             clearBlockHoverTask?.cancel()

@@ -67,7 +67,8 @@ final class TerminalTab: Identifiable {
         initialCommand: String? = nil,
         iconSymbol: String? = nil,
         lastWorkingDirectory: URL? = nil,
-        restoredScrollback: String? = nil
+        restoredScrollback: String? = nil,
+        commandHistory: [String] = []
     ) {
         self.id = id
         self.name = name
@@ -78,7 +79,8 @@ final class TerminalTab: Identifiable {
             kind: kind,
             initialCommand: initialCommand,
             lastWorkingDirectory: lastWorkingDirectory,
-            restoredScrollback: restoredScrollback
+            restoredScrollback: restoredScrollback,
+            commandHistory: commandHistory
         )
         self.rootNode = .leaf(rootPane)
         self.focusedPaneID = rootPane.id

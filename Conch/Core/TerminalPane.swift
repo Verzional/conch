@@ -8,6 +8,17 @@ nonisolated enum ScrollbackCaptureResult: Equatable, Sendable {
     case skipped
 }
 
+/// Temp-file paths Ghostty wrote for a scrollback/screen dump (consumed and deleted off-main).
+nonisolated struct ScrollbackFilePaths: Equatable, Sendable {
+    let scrollbackPath: String?
+    let screenPath: String?
+}
+
+nonisolated enum ScrollbackFileCaptureResult: Equatable, Sendable {
+    case files(ScrollbackFilePaths)
+    case skipped
+}
+
 nonisolated enum SplitAxis: String, Codable, Equatable, Sendable {
     case horizontal
     case vertical
@@ -18,6 +29,15 @@ nonisolated enum SplitDirection: Equatable, Sendable {
     case right
     case up
     case down
+}
+
+/// Parent split metadata captured before closing a pane so `⌘⇧T` can restore it on the same side
+/// and ratio without disturbing surviving sibling PTYs.
+nonisolated struct ParentSplitInfo: Equatable, Sendable {
+    let siblingPaneID: UUID
+    let axis: SplitAxis
+    let ratio: CGFloat
+    let isFirstChild: Bool
 }
 
 nonisolated indirect enum PersistedSplitNode: Codable, Equatable, Sendable {
@@ -44,6 +64,8 @@ nonisolated indirect enum PersistedSplitNode: Codable, Equatable, Sendable {
 @Observable
 @MainActor
 final class TerminalPane: Identifiable {
+    static let maxCommandHistoryCount = 200
+
     let id: UUID
     var kind: TerminalTab.Kind
     var initialCommand: String?
@@ -52,6 +74,18 @@ final class TerminalPane: Identifiable {
     var hasError: Bool = false
     var isCommandRunning: Bool = false
     var wantsDockedInputBar: Bool
+
+    @ObservationIgnored
+    var commandHistory: [String] = [] {
+        didSet {
+            if commandHistory.count > Self.maxCommandHistoryCount {
+                commandHistory = Array(commandHistory.suffix(Self.maxCommandHistoryCount))
+            }
+        }
+    }
+
+    @ObservationIgnored
+    var cachedScrollback: String? = nil
 
     @ObservationIgnored
     let terminalState = TerminalViewState()
@@ -75,6 +109,9 @@ final class TerminalPane: Identifiable {
 
     @ObservationIgnored
     var captureScrollbackForPersistence: (() -> ScrollbackCaptureResult)?
+
+    @ObservationIgnored
+    var captureScrollbackFilesForUndo: (() -> ScrollbackFileCaptureResult)?
 
     @ObservationIgnored
     var needsConfirmClose: (() -> Bool)?
@@ -107,6 +144,7 @@ final class TerminalPane: Identifiable {
         initialCommand: String? = nil,
         lastWorkingDirectory: URL? = nil,
         restoredScrollback: String? = nil,
+        commandHistory: [String] = [],
         wantsDockedInputBar: Bool = false
     ) {
         self.id = id
@@ -114,6 +152,11 @@ final class TerminalPane: Identifiable {
         self.initialCommand = initialCommand
         self.lastWorkingDirectory = lastWorkingDirectory
         self.restoredScrollback = restoredScrollback
+        self.cachedScrollback = restoredScrollback
+        self.commandHistory =
+            commandHistory.count > Self.maxCommandHistoryCount
+            ? Array(commandHistory.suffix(Self.maxCommandHistoryCount))
+            : commandHistory
         self.wantsDockedInputBar = wantsDockedInputBar
         let hasInitialCommand =
             !(initialCommand?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true)
@@ -171,26 +214,69 @@ indirect enum TerminalSplitNode: Identifiable {
         paneID: UUID,
         axis: SplitAxis,
         newPane: TerminalPane,
-        ratio: CGFloat = 0.5
+        ratio: CGFloat = 0.5,
+        placeNewFirst: Bool = false
     ) -> TerminalSplitNode {
         switch self {
         case .leaf(let pane):
             guard pane.id == paneID else { return self }
+            let clamped = Self.clampedRatio(ratio)
             return .split(
                 id: UUID(),
                 axis: axis,
-                ratio: Self.clampedRatio(ratio),
-                first: .leaf(pane),
-                second: .leaf(newPane)
+                ratio: clamped,
+                first: placeNewFirst ? .leaf(newPane) : .leaf(pane),
+                second: placeNewFirst ? .leaf(pane) : .leaf(newPane)
             )
         case .split(let id, let splitAxis, let splitRatio, let first, let second):
             return .split(
                 id: id,
                 axis: splitAxis,
                 ratio: splitRatio,
-                first: first.splitting(paneID: paneID, axis: axis, newPane: newPane, ratio: ratio),
-                second: second.splitting(paneID: paneID, axis: axis, newPane: newPane, ratio: ratio)
+                first: first.splitting(
+                    paneID: paneID,
+                    axis: axis,
+                    newPane: newPane,
+                    ratio: ratio,
+                    placeNewFirst: placeNewFirst
+                ),
+                second: second.splitting(
+                    paneID: paneID,
+                    axis: axis,
+                    newPane: newPane,
+                    ratio: ratio,
+                    placeNewFirst: placeNewFirst
+                )
             )
+        }
+    }
+
+    func parentSplitInfo(for paneID: UUID) -> ParentSplitInfo? {
+        switch self {
+        case .leaf:
+            return nil
+        case .split(_, let axis, let ratio, let first, let second):
+            if case .leaf(let pane) = first, pane.id == paneID,
+                let sibling = second.allPanes.first
+            {
+                return ParentSplitInfo(
+                    siblingPaneID: sibling.id,
+                    axis: axis,
+                    ratio: Self.clampedRatio(ratio),
+                    isFirstChild: true
+                )
+            }
+            if case .leaf(let pane) = second, pane.id == paneID,
+                let sibling = first.allPanes.last
+            {
+                return ParentSplitInfo(
+                    siblingPaneID: sibling.id,
+                    axis: axis,
+                    ratio: Self.clampedRatio(ratio),
+                    isFirstChild: false
+                )
+            }
+            return first.parentSplitInfo(for: paneID) ?? second.parentSplitInfo(for: paneID)
         }
     }
 

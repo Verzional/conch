@@ -52,6 +52,7 @@ extension TerminalLeafView {
     func configureInteractionController() {
         interactionController.fallbackWorkingDirectory = workingDirectory
         interactionController.externalEditor = config.externalEditor
+        interactionController.keybindings = config.keybindings
         interactionController.isDockedInputActive = shouldShowInputBar
         interactionController.setBlockHoverSuppressed(executionVisibility.isBarHidden)
         interactionController.onHoveredPreviewChange = { preview in
@@ -105,6 +106,18 @@ extension TerminalLeafView {
         }
         interactionController.onContextMenuAction = { action in
             handleContextMenuAction(action)
+        }
+        let controller = interactionController
+        let targetPane = pane
+        pane.captureScrollbackFilesForUndo = { [weak controller, weak targetPane] in
+            guard let controller,
+                let targetPane,
+                targetPane.hasCompletedInitialBoot,
+                targetPane.hasPendingScrollbackCapture
+            else {
+                return .skipped
+            }
+            return controller.captureScrollbackFilesForPersistence()
         }
         interactionController.attach(to: pane.terminalState)
 
@@ -251,6 +264,7 @@ extension TerminalLeafView {
     @discardableResult
     static func preparePaneForClearedScrollback(_ pane: TerminalPane) -> Int {
         pane.restoredScrollback = nil
+        pane.cachedScrollback = nil
         pane.hasUserCommandActivity = true
         pane.markScrollbackDirty()
         return pane.scrollbackGeneration
@@ -294,23 +308,30 @@ extension TerminalLeafView {
             }
 
             // File reads, ANSI sanitization, and the SQLite write all run off `@MainActor`.
-            let persisted = await Task.detached(priority: .utility) { () -> Bool in
+            let result = await Task.detached(priority: .utility) {
+                () -> (captured: Bool, persisted: Bool, content: String?) in
                 guard
                     case .captured(let content) =
                         TerminalInteractionController.readAndSanitizeScrollbackFiles(files)
                 else {
-                    return false
+                    return (false, false, nil)
                 }
                 // Never wipe previously saved scrollback with an empty capture unless the user
                 // actually ran commands in this pane (e.g. `clear`).
                 if (content?.isEmpty ?? true) && !hasActivity {
-                    return false
+                    return (false, false, nil)
                 }
-                return await store.savePaneScrollback(content, paneID: paneID, tabID: tabID)
+                let saved = await store.savePaneScrollback(content, paneID: paneID, tabID: tabID)
+                return (true, saved, content)
             }.value
 
-            guard persisted, !Task.isCancelled else { return }
-            pane.markScrollbackPersisted(generation: capturedGeneration)
+            guard !Task.isCancelled else { return }
+            if result.captured {
+                pane.cachedScrollback = (result.content?.isEmpty == false) ? result.content : nil
+            }
+            if result.persisted {
+                pane.markScrollbackPersisted(generation: capturedGeneration)
+            }
         }
     }
 }
