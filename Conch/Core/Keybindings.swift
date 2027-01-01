@@ -31,6 +31,17 @@ nonisolated struct KeyModifierFlags: OptionSet, Hashable, Sendable {
         return tokens
     }
 
+    /// Carbon `RegisterEventHotKey` modifier bitmask (`cmdKey`, `shiftKey`, `optionKey`,
+    /// `controlKey`) expressed as pure `UInt32` constants so `Core/` stays Foundation-only.
+    var carbonModifierFlags: UInt32 {
+        var mask: UInt32 = 0
+        if contains(.command) { mask |= 1 << 8 }  // cmdKey (0x0100)
+        if contains(.shift) { mask |= 1 << 9 }  // shiftKey (0x0200)
+        if contains(.option) { mask |= 1 << 11 }  // optionKey (0x0800)
+        if contains(.control) { mask |= 1 << 12 }  // controlKey (0x1000)
+        return mask
+    }
+
     static func parseToken(_ raw: String) -> KeyModifierFlags? {
         switch raw.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
         case "cmd", "command", "super":
@@ -60,6 +71,7 @@ nonisolated enum KeyIdentifier: Equatable, Hashable, Sendable {
     case equals
     case plus
     case minus
+    case grave
     case `return`
     case left
     case right
@@ -85,8 +97,12 @@ nonisolated enum KeyIdentifier: Equatable, Hashable, Sendable {
             return .equals
         case "+", "plus":
             return .plus
-        case "-", "minus":
+        case "-":
             return .minus
+        case "minus":
+            return .minus
+        case "`", "grave", "backtick":
+            return .grave
         case "return", "enter":
             return .return
         case "left", "leftarrow", "left_arrow":
@@ -126,6 +142,7 @@ nonisolated enum KeyIdentifier: Equatable, Hashable, Sendable {
         case .equals: "="
         case .plus: "plus"
         case .minus: "-"
+        case .grave: "grave"
         case .return: "return"
         case .left: "left"
         case .right: "right"
@@ -147,6 +164,7 @@ nonisolated enum KeyIdentifier: Equatable, Hashable, Sendable {
         case .equals: "="
         case .plus: "+"
         case .minus: "-"
+        case .grave: "`"
         case .return: "↩"
         case .left: "←"
         case .right: "→"
@@ -180,6 +198,7 @@ nonisolated enum KeyIdentifier: Equatable, Hashable, Sendable {
         case .equals: [24]
         case .plus: [24, 69]
         case .minus: [27, 78]
+        case .grave: [50]
         case .return: [36, 76]
         case .left: [123]
         case .right: [124]
@@ -211,7 +230,66 @@ nonisolated enum KeyIdentifier: Equatable, Hashable, Sendable {
         case .equals: "+"
         case .plus: "="
         case .minus: "_"
+        case .grave: "~"
         default: nil
+        }
+    }
+
+    /// Standard US-ANSI virtual key code for Carbon `RegisterEventHotKey` expressed as pure
+    /// `UInt32` constants so `Core/` stays Foundation-only with zero `Carbon` import.
+    var carbonVirtualKeyCode: UInt32? {
+        switch self {
+        case .letter("a"): 0
+        case .letter("s"): 1
+        case .letter("d"): 2
+        case .letter("f"): 3
+        case .letter("h"): 4
+        case .letter("g"): 5
+        case .letter("z"): 6
+        case .letter("x"): 7
+        case .letter("c"): 8
+        case .letter("v"): 9
+        case .letter("b"): 11
+        case .letter("q"): 12
+        case .letter("w"): 13
+        case .letter("e"): 14
+        case .letter("r"): 15
+        case .letter("y"): 16
+        case .letter("t"): 17
+        case .digit("1"): 18
+        case .digit("2"): 19
+        case .digit("3"): 20
+        case .digit("4"): 21
+        case .digit("6"): 22
+        case .digit("5"): 23
+        case .equals, .plus: 24
+        case .digit("9"): 25
+        case .digit("7"): 26
+        case .minus: 27
+        case .digit("8"): 28
+        case .digit("0"): 29
+        case .rightBracket: 30
+        case .letter("o"): 31
+        case .letter("u"): 32
+        case .leftBracket: 33
+        case .letter("i"): 34
+        case .letter("p"): 35
+        case .return: 36
+        case .letter("l"): 37
+        case .letter("j"): 38
+        case .letter("k"): 40
+        case .comma: 43
+        case .slash: 44
+        case .letter("n"): 45
+        case .letter("m"): 46
+        case .tab: 48
+        case .space: 49
+        case .grave: 50
+        case .left: 123
+        case .right: 124
+        case .down: 125
+        case .up: 126
+        case .letter, .digit: nil
         }
     }
 }
@@ -302,7 +380,7 @@ nonisolated struct KeyCombo: Equatable, Hashable, Sendable {
                 return chars.isEmpty || modifiers.contains(.shift)
             }
             return false
-        case .leftBracket, .rightBracket, .slash, .comma, .equals, .plus, .minus:
+        case .leftBracket, .rightBracket, .slash, .comma, .equals, .plus, .minus, .grave:
             if chars == key.configToken || chars == key.displayToken { return true }
             if modifiers.contains(.shift), let shifted = key.shiftedCharacterAlias, chars == shifted {
                 return true
@@ -367,6 +445,7 @@ nonisolated struct KeyCombo: Equatable, Hashable, Sendable {
         case 24: return .equals
         case 69: return .plus
         case 27, 78: return .minus
+        case 50: return .grave
         case 29: return .digit("0")
         case 18: return .digit("1")
         case 19: return .digit("2")

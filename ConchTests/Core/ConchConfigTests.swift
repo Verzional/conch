@@ -872,4 +872,80 @@ struct ConchConfigTests {
                 == KeybindingAction.toggleSidebar.defaultCombo
         )
     }
+
+    @Test func quickTerminalConfigParsesClampsDiagnosesAndRoundTrips() throws {
+        // Defaults: unbound hotkey, top position, 0.40 size, autohide true.
+        let defaults = ConchConfig.default
+        #expect(defaults.quickTerminalHotkey == nil)
+        #expect(defaults.quickTerminalPosition == .top)
+        #expect(defaults.quickTerminalSize == 0.40)
+        #expect(defaults.quickTerminalAutoHide == true)
+
+        let defaultTOML = defaults.serializedTOML()
+        #expect(defaultTOML.contains("quick_terminal_hotkey = \"\""))
+        #expect(defaultTOML.contains("quick_terminal_position = \"top\""))
+        #expect(defaultTOML.contains("quick_terminal_size = 0.4"))
+        #expect(defaultTOML.contains("quick_terminal_autohide = true"))
+
+        let quickCombo = try #require(KeyCombo.parse("ctrl+`"))
+        var custom = ConchConfig.default
+        custom.quickTerminalHotkey = quickCombo
+        custom.quickTerminalPosition = .bottom
+        custom.quickTerminalSize = 0.55
+        custom.quickTerminalAutoHide = false
+
+        let serialized = custom.serializedTOML()
+        #expect(serialized.contains("quick_terminal_hotkey = \"ctrl+grave\""))
+        #expect(serialized.contains("quick_terminal_position = \"bottom\""))
+        #expect(serialized.contains("quick_terminal_size = 0.55"))
+        #expect(serialized.contains("quick_terminal_autohide = false"))
+
+        let roundTripped = ConchConfig.parseWithDiagnostics(serialized)
+        #expect(roundTripped.warnings.isEmpty)
+        #expect(roundTripped.config == custom)
+
+        // Explicit "none" clears hotkey; kebab-case keys work.
+        let cleared = ConchConfig.parseWithDiagnostics(
+            """
+            quick-terminal-hotkey = "none"
+            quick-terminal-position = "BOTTOM"
+            quick-terminal-size = 0.35
+            quick-terminal-autohide = 0
+            """
+        )
+        #expect(cleared.warnings.isEmpty)
+        #expect(cleared.config.quickTerminalHotkey == nil)
+        #expect(cleared.config.quickTerminalPosition == .bottom)
+        #expect(cleared.config.quickTerminalSize == 0.35)
+        #expect(cleared.config.quickTerminalAutoHide == false)
+
+        // Invalid values, out-of-range size clamping, and reserved chord rejection.
+        let invalidTOML = [
+            "quick_terminal_hotkey = \"cmd+q\"",
+            "quick_terminal_hotkey = \"ctrl+r\"",
+            "quick_terminal_hotkey = \"bare_grave\"",
+            "quick_terminal_position = \"left\"",
+            "quick_terminal_size = \"huge\"",
+            "quick_terminal_size = 0.95",
+            "quick_terminal_autohide = \"maybe\"",
+        ].joined(separator: "\n")
+
+        let diag = ConchConfig.parseWithDiagnostics(invalidTOML)
+        #expect(diag.config.quickTerminalHotkey == nil)
+        #expect(diag.config.quickTerminalPosition == .top)
+        #expect(diag.config.quickTerminalSize == 0.75)
+        #expect(diag.config.quickTerminalAutoHide == true)
+        #expect(diag.warnings.map(\.line) == [1, 2, 3, 4, 5, 6, 7])
+        #expect(
+            diag.warnings.map(\.diagnosticsSummary) == [
+                "Reserved quick_terminal_hotkey",
+                "Reserved quick_terminal_hotkey",
+                "Invalid quick_terminal_hotkey",
+                "Invalid quick_terminal_position",
+                "Invalid quick_terminal_size",
+                "Out-of-range quick_terminal_size",
+                "Invalid boolean value",
+            ]
+        )
+    }
 }

@@ -140,6 +140,20 @@ nonisolated enum CursorStyle: String, CaseIterable, Identifiable, Codable, Senda
     }
 }
 
+nonisolated enum QuickTerminalPosition: String, CaseIterable, Identifiable, Codable, Sendable {
+    case top = "top"
+    case bottom = "bottom"
+
+    var id: String { rawValue }
+
+    var displayName: String {
+        switch self {
+        case .top: "Top"
+        case .bottom: "Bottom"
+        }
+    }
+}
+
 // MARK: - Diagnostics & Config Model
 
 nonisolated struct ConfigDiagnostic: Identifiable, Equatable, Sendable {
@@ -185,6 +199,8 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     static let fallbackBackgroundOpacity = 1.0
     static let notificationThresholdRange: ClosedRange<Int> = 1...300
     static let fallbackNotificationThresholdSeconds = 5
+    static let quickTerminalSizeRange: ClosedRange<Double> = 0.25...0.75
+    static let fallbackQuickTerminalSize = 0.40
     static let `default` = ConchConfig()
 
     static let builtInDefaultPreset: [TabRecipe] = [
@@ -210,6 +226,10 @@ nonisolated struct ConchConfig: Equatable, Sendable {
     var dockedInputBar: Bool = true
     var optionAsAlt: OptionAsAltMode = .off
     var copyOnSelect: Bool = false
+    var quickTerminalHotkey: KeyCombo? = nil
+    var quickTerminalPosition: QuickTerminalPosition = .top
+    var quickTerminalSize: Double = ConchConfig.fallbackQuickTerminalSize
+    var quickTerminalAutoHide: Bool = true
     var keybindings: KeybindingMap = .default
     var presets: [String: [TabRecipe]] = ["default": ConchConfig.builtInDefaultPreset]
 
@@ -372,6 +392,15 @@ nonisolated struct ConchConfig: Equatable, Sendable {
 
     static func clampedNotificationThreshold(_ value: Int) -> Int {
         min(max(value, notificationThresholdRange.lowerBound), notificationThresholdRange.upperBound)
+    }
+
+    static func clampedQuickTerminalSize(_ value: Double) -> Double {
+        guard value.isFinite else { return fallbackQuickTerminalSize }
+        let clamped = min(
+            max(value, quickTerminalSizeRange.lowerBound),
+            quickTerminalSizeRange.upperBound
+        )
+        return (clamped * 100.0).rounded() / 100.0
     }
 
     // MARK: Parsing & Serialization
@@ -783,6 +812,89 @@ nonisolated struct ConchConfig: Equatable, Sendable {
                         )
                     )
                 }
+            case "quick_terminal_hotkey", "quick-terminal-hotkey":
+                let normalizedHotkey = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if normalizedHotkey.isEmpty || normalizedHotkey.lowercased() == "none" {
+                    config.quickTerminalHotkey = nil
+                } else if let combo = KeyCombo.parse(normalizedHotkey) {
+                    if KeybindingMap.isReservedSystemOrTerminalCombo(combo) {
+                        warnings.append(
+                            ConfigDiagnostic(
+                                line: lineNumber,
+                                message:
+                                    "Reserved keybinding '\(combo.configString)' cannot be assigned to 'quick_terminal_hotkey'",
+                                diagnosticsSummary: "Reserved quick_terminal_hotkey",
+                                rawLine: rawLine
+                            )
+                        )
+                    } else {
+                        config.quickTerminalHotkey = combo
+                    }
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid quick_terminal_hotkey '\(value)'",
+                            diagnosticsSummary: "Invalid quick_terminal_hotkey",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "quick_terminal_position", "quick-terminal-position":
+                let normalizedPosition = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                    .lowercased()
+                if let position = QuickTerminalPosition(rawValue: normalizedPosition) {
+                    config.quickTerminalPosition = position
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid quick_terminal_position '\(value)'",
+                            diagnosticsSummary: "Invalid quick_terminal_position",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "quick_terminal_size", "quick-terminal-size":
+                if let size = Double(value), size.isFinite {
+                    let clamped = clampedQuickTerminalSize(size)
+                    config.quickTerminalSize = clamped
+                    if size < quickTerminalSizeRange.lowerBound
+                        || size > quickTerminalSizeRange.upperBound
+                    {
+                        warnings.append(
+                            ConfigDiagnostic(
+                                line: lineNumber,
+                                message:
+                                    "Out-of-range quick_terminal_size '\(value)' (expected 0.25–0.75; clamped to \(TOMLLite.format(clamped)))",
+                                diagnosticsSummary: "Out-of-range quick_terminal_size",
+                                rawLine: rawLine
+                            )
+                        )
+                    }
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid quick_terminal_size '\(value)'",
+                            diagnosticsSummary: "Invalid quick_terminal_size",
+                            rawLine: rawLine
+                        )
+                    )
+                }
+            case "quick_terminal_autohide", "quick-terminal-autohide":
+                if let enabled = parseBool(value) {
+                    config.quickTerminalAutoHide = enabled
+                } else {
+                    warnings.append(
+                        ConfigDiagnostic(
+                            line: lineNumber,
+                            message: "Invalid boolean for '\(key)': '\(value)'",
+                            diagnosticsSummary: "Invalid boolean value",
+                            rawLine: rawLine
+                        )
+                    )
+                }
             default:
                 warnings.append(
                     ConfigDiagnostic(
@@ -876,6 +988,10 @@ nonisolated struct ConchConfig: Equatable, Sendable {
             docked_input_bar = \(dockedInputBar ? "true" : "false")
             option_as_alt = \(TOMLLite.quote(optionAsAlt.rawValue))
             copy_on_select = \(copyOnSelect ? "true" : "false")
+            quick_terminal_hotkey = \(TOMLLite.quote(quickTerminalHotkey?.configString ?? ""))
+            quick_terminal_position = \(TOMLLite.quote(quickTerminalPosition.rawValue))
+            quick_terminal_size = \(TOMLLite.format(Self.clampedQuickTerminalSize(quickTerminalSize)))
+            quick_terminal_autohide = \(quickTerminalAutoHide ? "true" : "false")
 
             """
 

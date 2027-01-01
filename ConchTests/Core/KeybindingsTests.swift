@@ -204,5 +204,34 @@ struct KeybindingsTests {
                 charactersIgnoringModifiers: "\r", keyCode: 76, modifiers: [.command, .shift]
             ) == KeyCombo(modifiers: [.command, .shift], key: .return)
         )
+        #expect(
+            KeyCombo.fromRecordedEvent(
+                charactersIgnoringModifiers: "`", keyCode: 50, modifiers: .control
+            ) == KeyCombo(modifiers: .control, key: .grave)
+        )
+    }
+
+    @Test func graveKeySupportsAliasesCarbonMappingAndEventMatching() throws {
+        let backtick = try #require(KeyCombo.parse("ctrl+`"))
+        let grave = try #require(KeyCombo.parse("ctrl+grave"))
+        let word = try #require(KeyCombo.parse("ctrl+backtick"))
+        #expect(backtick == grave)
+        #expect(grave == word)
+        #expect(grave.configString == "ctrl+grave")
+        #expect(grave.keycapTokens == ["⌃", "`"])
+        #expect(KeyIdentifier.grave.ansiHardwareKeyCodes == [50])
+        #expect(KeyIdentifier.grave.carbonVirtualKeyCode == 50)
+        #expect(KeyModifierFlags.control.carbonModifierFlags == (1 << 12))
+        #expect(
+            grave.matchesEvent(
+                charactersIgnoringModifiers: "`", keyCode: 50, modifiers: .control
+            )
+        )
+        let shifted = KeyCombo(modifiers: [.control, .shift], key: .grave)
+        #expect(
+            shifted.matchesEvent(
+                charactersIgnoringModifiers: "~", keyCode: 50, modifiers: [.control, .shift]
+            )
+        )
     }
 }
