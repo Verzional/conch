@@ -5,5 +5,13 @@
     <link>https://raw.githubusercontent.com/Verzional/conch/main/appcast.xml</link>
     <description>Most recent changes with links to updates for Conch.</description>
     <language>en</language>
+    <item>
+      <title>Conch 1.0.0</title>
+      <pubDate>Fri, 01 Jan 2027 21:34:49 +0700</pubDate>
+      <sparkle:version>1</sparkle:version>
+      <sparkle:shortVersionString>1.0.0</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>15.0</sparkle:minimumSystemVersion>
+      <enclosure url="https://github.com/Verzional/conch/releases/download/v1.0.0/Conch.dmg" length="18211255" type="application/octet-stream" sparkle:edSignature="rE6ub+KYlAKGXg/5jQ2WvBddnO7cyBvtZ7kOOQTUSAehYH1DFez+RZkoHDwv9uF3RkTXA2f+X3y9GMVxgO3QBQ==" />
+    </item>
   </channel>
 </rss>
