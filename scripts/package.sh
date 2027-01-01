@@ -13,13 +13,15 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "🔨 Building Conch (Release)..."
+echo "🔨 Building Conch (Release, Universal arm64 + x86_64)..."
 rm -rf .release-build
 xcodebuild -project Conch.xcodeproj \
     -scheme Conch \
     -configuration Release \
-    -destination 'platform=macOS' \
+    -destination 'generic/platform=macOS' \
     -derivedDataPath .release-build \
+    ARCHS="arm64 x86_64" \
+    ONLY_ACTIVE_ARCH=NO \
     CODE_SIGN_IDENTITY="-" CODE_SIGNING_REQUIRED=NO \
     clean build > /dev/null
 
@@ -27,6 +29,25 @@ APP_SRC=".release-build/Build/Products/Release/Conch.app"
 APP_STAGE=".release-build/Conch.app"
 rm -rf "$APP_STAGE"
 cp -R "$APP_SRC" "$APP_STAGE"
+
+verify_universal_binary() {
+    local binary_path="$1"
+    local label="$2"
+    local archs
+    archs=$(lipo -archs "$binary_path" 2>/dev/null || true)
+    if [[ " $archs " != *" arm64 "* ]] || [[ " $archs " != *" x86_64 "* ]]; then
+        echo "Error: $label is not a universal binary (found architectures: '${archs:-none}', expected: arm64 x86_64)." >&2
+        exit 1
+    fi
+    echo "   Verified universal binary ($label): $archs"
+}
+
+echo "🔍 Verifying universal Mach-O architectures..."
+verify_universal_binary "$APP_STAGE/Contents/MacOS/Conch" "Conch"
+SPARKLE_BIN="$APP_STAGE/Contents/Frameworks/Sparkle.framework/Versions/B/Sparkle"
+if [ -f "$SPARKLE_BIN" ]; then
+    verify_universal_binary "$SPARKLE_BIN" "Sparkle.framework"
+fi
 
 # Detect Developer ID Application signing identity, fallback to ad-hoc (-)
 SIGN_ID=$(security find-identity -p codesigning -v | grep "Developer ID Application:" | head -n 1 | awk -F '"' '{print $2}' || true)
