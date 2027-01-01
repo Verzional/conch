@@ -92,7 +92,7 @@ cp -R "$APP_STAGE" "$DMG_ROOT/"
 ln -s /Applications "$DMG_ROOT/Applications"
 
 rm -f Conch.dmg
-hdiutil create -volname "Conch" -srcfolder "$DMG_ROOT" -ov -format UDZO Conch.dmg > /dev/null
+diskutil image create from --volumeName "Conch" --format UDZO "$DMG_ROOT" Conch.dmg > /dev/null
 rm -rf "$DMG_ROOT"
 
 if [ -n "$SIGN_ID" ]; then

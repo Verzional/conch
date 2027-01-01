@@ -72,7 +72,7 @@ if [[ ! "$TARGET_VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; t
 fi
 
 TAG_NAME="v${TARGET_VERSION}"
-for cmd in git xcodebuild codesign hdiutil gh python3 swift; do
+for cmd in git xcodebuild codesign diskutil gh python3 swift; do
     command -v "$cmd" >/dev/null 2>&1 || { echo "Missing required tool: $cmd"; exit 1; }
 done
 
